@@ -1,7 +1,9 @@
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.auth_session import RefreshTokenSession
 from app.models.email_verification import EmailVerificationToken
 from app.models.plugin import Plugin, PluginStatus
 from app.core.time import utc_now
@@ -270,6 +272,21 @@ async def test_delete_user_cleans_auth_records_but_blocks_business_data(
     db_session.add(plugin)
     await db_session.commit()
 
+    stale_login = await client.post(
+        "/api/v1/auth/login",
+        json={"username": stale_user.username, "password": "Str0ngPass!42"},
+    )
+    assert stale_login.status_code == 401
+
+    stale_user.email_verified_at = utc_now()
+    await db_session.commit()
+    stale_token_response = await client.post(
+        "/api/v1/auth/login",
+        json={"username": stale_user.username, "password": "Str0ngPass!42"},
+    )
+    assert stale_token_response.status_code == 200
+    stale_access_token = stale_token_response.json()["access_token"]
+
     admin_token = await login(client, admin.username)
 
     stale_delete = await client.delete(
@@ -277,6 +294,20 @@ async def test_delete_user_cleans_auth_records_but_blocks_business_data(
         headers={"Authorization": f"Bearer {admin_token}"},
     )
     assert stale_delete.status_code == 200
+    deleted_user = await db_session.get(type(stale_user), stale_user.id)
+    assert deleted_user is None
+    assert await db_session.scalar(
+        select(EmailVerificationToken).where(EmailVerificationToken.user_id == stale_user.id)
+    ) is None
+    assert await db_session.scalar(
+        select(RefreshTokenSession).where(RefreshTokenSession.user_id == stale_user.id)
+    ) is None
+
+    deleted_access = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {stale_access_token}"},
+    )
+    assert deleted_access.status_code == 401
 
     author_delete = await client.delete(
         f"/api/v1/admin/users/{author.id}",

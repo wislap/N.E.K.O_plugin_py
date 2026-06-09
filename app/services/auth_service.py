@@ -18,7 +18,6 @@ from app.core.security import (
 )
 from app.schemas.user import UserCreate
 from app.services.email_verification_service import email_verification_service
-from app.services.transactions import commit_or_rollback
 
 
 class AuthService:
@@ -172,6 +171,7 @@ class AuthService:
                 db,
                 user,
                 raw_verification_token,
+                commit=False,
             )
         except Exception:
             await db.rollback()

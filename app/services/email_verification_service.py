@@ -72,6 +72,8 @@ class EmailVerificationService:
         db: AsyncSession,
         user: User,
         raw_token: str,
+        *,
+        commit: bool = True,
     ) -> bool:
         email_service.set_db_session(db)
         sent = await email_service.send_email_verification(
@@ -90,7 +92,10 @@ class EmailVerificationService:
             )
             token = result.scalar_one_or_none()
             if token:
-                async with commit_or_rollback(db):
+                if commit:
+                    async with commit_or_rollback(db):
+                        token.sent_at = utc_now()
+                else:
                     token.sent_at = utc_now()
         return sent
 

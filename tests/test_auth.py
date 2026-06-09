@@ -83,7 +83,7 @@ async def test_register_creates_hashed_email_verification_token(
 ):
     captured = {}
 
-    async def fake_send(db, user, raw_token):
+    async def fake_send(db, user, raw_token, **kwargs):
         captured["raw_token"] = raw_token
         return True
 
@@ -108,6 +108,34 @@ async def test_register_creates_hashed_email_verification_token(
     assert token.token_hash != captured["raw_token"]
     assert token.used_at is None
     assert token.is_active is True
+
+
+async def test_register_rolls_back_user_and_token_when_email_step_fails_after_mutation(
+    client: AsyncClient,
+    db_session,
+    monkeypatch,
+):
+    async def fake_send(db, user, raw_token, **kwargs):
+        token = await db.scalar(select(EmailVerificationToken))
+        token.sent_at = token.created_at
+        raise RuntimeError("mail transport exploded")
+
+    monkeypatch.setattr(email_verification_service, "send_verification_email", fake_send)
+
+    with pytest.raises(RuntimeError):
+        await client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": "rollback_user",
+                "email": "rollback@example.com",
+                "password": "Str0ngPass!42",
+            },
+        )
+
+    user = await db_session.scalar(select(User).where(User.username == "rollback_user"))
+    assert user is None
+    tokens = (await db_session.execute(select(EmailVerificationToken))).scalars().all()
+    assert tokens == []
 
 
 async def test_register_fails_when_email_delivery_unavailable(
@@ -141,7 +169,7 @@ async def test_verify_email_marks_user_verified_and_consumes_token(
 ):
     captured = {}
 
-    async def fake_send(db, user, raw_token):
+    async def fake_send(db, user, raw_token, **kwargs):
         captured["raw_token"] = raw_token
         return True
 
@@ -218,7 +246,7 @@ async def test_public_resend_verification_email_by_email(
 ):
     captured = {}
 
-    async def fake_send(db, user, raw_token):
+    async def fake_send(db, user, raw_token, **kwargs):
         captured["raw_token"] = raw_token
         return True
 
