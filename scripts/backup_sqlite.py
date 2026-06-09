@@ -8,7 +8,7 @@ import shutil
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 
 def _sqlite_path_from_database_url(database_url: str) -> Path:
@@ -17,7 +17,13 @@ def _sqlite_path_from_database_url(database_url: str) -> Path:
         raise SystemExit("backup_sqlite.py only supports sqlite DATABASE_URL values")
     if parsed.path in {"", "/"}:
         raise SystemExit(f"cannot resolve sqlite database path from {database_url!r}")
-    return Path(unquote(parsed.path))
+    # SQLAlchemy absolute SQLite URLs use four slashes, e.g.
+    # sqlite+aiosqlite:////data/plugin_market.db. urlparse keeps the leading
+    # double slash in path, but sqlite3 URI mode treats //data as an authority.
+    path = unquote(parsed.path)
+    if parsed.netloc == "" and path.startswith("//"):
+        path = path[1:]
+    return Path(path)
 
 
 def _sha256(path: Path) -> str:
@@ -26,6 +32,11 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _readonly_sqlite_uri(path: Path) -> str:
+    resolved = path.resolve()
+    return f"file:{quote(str(resolved))}?mode=ro"
 
 
 def backup_sqlite(source: Path, output_dir: Path, keep_plain: bool = False) -> Path:
@@ -39,7 +50,7 @@ def backup_sqlite(source: Path, output_dir: Path, keep_plain: bool = False) -> P
     gz_tmp = output_dir / f"plugin_market-{stamp}.db.gz.tmp"
     gz_final = output_dir / f"plugin_market-{stamp}.db.gz"
 
-    src_conn = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+    src_conn = sqlite3.connect(_readonly_sqlite_uri(source), uri=True)
     dst_conn = sqlite3.connect(plain_tmp)
     try:
         src_conn.backup(dst_conn)

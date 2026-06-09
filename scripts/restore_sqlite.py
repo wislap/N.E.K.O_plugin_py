@@ -14,7 +14,13 @@ def _sqlite_path_from_database_url(database_url: str) -> Path:
         raise SystemExit("restore_sqlite.py only supports sqlite DATABASE_URL values")
     if parsed.path in {"", "/"}:
         raise SystemExit(f"cannot resolve sqlite database path from {database_url!r}")
-    return Path(unquote(parsed.path))
+    # SQLAlchemy absolute SQLite URLs use four slashes, e.g.
+    # sqlite+aiosqlite:////data/plugin_market.db. urlparse keeps the leading
+    # double slash in path, but sqlite3 URI mode treats //data as an authority.
+    path = unquote(parsed.path)
+    if parsed.netloc == "" and path.startswith("//"):
+        path = path[1:]
+    return Path(path)
 
 
 def restore_sqlite(backup: Path, target: Path, force: bool = False) -> None:
