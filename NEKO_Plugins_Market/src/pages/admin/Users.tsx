@@ -8,6 +8,7 @@ import {
   Edit,
   Mail,
   MoreHorizontal,
+  Plus,
   Search,
   Shield,
   Trash2,
@@ -62,9 +63,21 @@ import { toast } from "sonner";
 type UserForm = {
   username: string;
   email: string;
+  display_name?: string;
+  password?: string;
   is_admin: boolean;
   is_active: boolean;
   role_ids: number[];
+};
+
+const emptyUserForm: UserForm = {
+  username: "",
+  email: "",
+  display_name: "",
+  password: "",
+  is_admin: false,
+  is_active: true,
+  role_ids: []
 };
 
 function roleIds(user: UserType | null) {
@@ -90,15 +103,11 @@ export default function AdminUsers() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [selectedUser, setSelectedUser] = useState<UserType | null>(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [editForm, setEditForm] = useState<UserForm>({
-    username: "",
-    email: "",
-    is_admin: false,
-    is_active: true,
-    role_ids: []
-  });
+  const [createForm, setCreateForm] = useState<UserForm>(emptyUserForm);
+  const [editForm, setEditForm] = useState<UserForm>(emptyUserForm);
 
   const currentLevel = sessionPermissions?.level ?? 0;
   const isSuperAdmin = Boolean(sessionPermissions?.is_super_admin || sessionPermissions?.is_admin);
@@ -208,6 +217,56 @@ export default function AdminUsers() {
     setIsEditOpen(true);
   };
 
+  const handleCreateOpen = () => {
+    setCreateForm(emptyUserForm);
+    setIsCreateOpen(true);
+  };
+
+  const handleCreate = async () => {
+    const username = createForm.username.trim();
+    const email = createForm.email.trim();
+    const password = createForm.password ?? "";
+    const displayName = createForm.display_name?.trim();
+
+    if (!username || !email || !password) {
+      toast.error("请填写用户名、邮箱和初始密码");
+      return;
+    }
+    if (password.length < 6) {
+      toast.error("初始密码至少 6 个字符");
+      return;
+    }
+    if (createForm.is_admin && !isSuperAdmin) {
+      toast.error("只有超级管理员可以创建超级管理员");
+      return;
+    }
+    if (!createForm.is_admin && createForm.role_ids.length > 0 && !canAssignRoles) {
+      toast.error("需要角色管理权限才能分配角色");
+      return;
+    }
+
+    try {
+      await adminApi.createUser({
+        username,
+        email,
+        password,
+        display_name: displayName || null,
+        is_active: createForm.is_active,
+        is_admin: createForm.is_admin,
+        role_ids: createForm.is_admin ? [] : createForm.role_ids
+      });
+      await fetchUsers();
+      setIsCreateOpen(false);
+      notifySuccess("用户已创建");
+    } catch (error) {
+      reportError(error, {
+        title: "创建用户失败",
+        userMessage: "用户创建失败，请检查输入、角色或权限。",
+        context: { module: "admin.users", action: "createUser", username }
+      });
+    }
+  };
+
   const handleSave = async () => {
     if (!selectedUser) return;
     const isSelf = isCurrentUser(selectedUser);
@@ -307,8 +366,17 @@ export default function AdminUsers() {
     }
   };
 
-  const toggleRole = (roleId: number) => {
+  const toggleEditRole = (roleId: number) => {
     setEditForm((prev) => ({
+      ...prev,
+      role_ids: prev.role_ids.includes(roleId)
+        ? prev.role_ids.filter((id) => id !== roleId)
+        : [...prev.role_ids, roleId]
+    }));
+  };
+
+  const toggleCreateRole = (roleId: number) => {
+    setCreateForm((prev) => ({
       ...prev,
       role_ids: prev.role_ids.includes(roleId)
         ? prev.role_ids.filter((id) => id !== roleId)
@@ -360,12 +428,20 @@ export default function AdminUsers() {
     !selectedIsSelf &&
     selectedCanManage &&
     !editForm.is_admin;
+  const showCreateSuperAdminControl = isSuperAdmin;
+  const showCreateRoleControl = canAssignRoles && !createForm.is_admin;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold">用户管理</h2>
-        <p className="text-muted-foreground">管理用户账户、角色和等级边界</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-2xl font-bold">用户管理</h2>
+          <p className="text-muted-foreground">管理用户账户、角色和等级边界</p>
+        </div>
+        <Button onClick={handleCreateOpen}>
+          <Plus className="mr-2 h-4 w-4" />
+          新建用户
+        </Button>
       </div>
 
       <Card>
@@ -635,7 +711,7 @@ export default function AdminUsers() {
                         >
                           <Checkbox
                             checked={editForm.role_ids.includes(role.id)}
-                            onCheckedChange={() => toggleRole(role.id)}
+                            onCheckedChange={() => toggleEditRole(role.id)}
                           />
                           <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-2">
@@ -659,6 +735,131 @@ export default function AdminUsers() {
               取消
             </Button>
             <Button onClick={handleSave}>保存</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>新建用户</DialogTitle>
+            <DialogDescription>创建后台或普通用户账户</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label>用户名</Label>
+                <Input
+                  value={createForm.username}
+                  onChange={(e) =>
+                    setCreateForm({ ...createForm, username: e.target.value })
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>邮箱</Label>
+                <Input
+                  type="email"
+                  value={createForm.email}
+                  onChange={(e) =>
+                    setCreateForm({ ...createForm, email: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label>显示名称</Label>
+                <Input
+                  value={createForm.display_name ?? ""}
+                  onChange={(e) =>
+                    setCreateForm({ ...createForm, display_name: e.target.value })
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>初始密码</Label>
+                <Input
+                  type="password"
+                  value={createForm.password ?? ""}
+                  onChange={(e) =>
+                    setCreateForm({ ...createForm, password: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+
+            {showCreateSuperAdminControl && (
+              <div className="flex items-center justify-between rounded-md border p-3">
+                <div className="space-y-1">
+                  <Label>超级管理员</Label>
+                  <p className="text-xs text-muted-foreground">拥有全部权限和最高管理等级</p>
+                </div>
+                <Switch
+                  checked={createForm.is_admin}
+                  onCheckedChange={(checked) =>
+                    setCreateForm({
+                      ...createForm,
+                      is_admin: checked,
+                      role_ids: checked ? [] : createForm.role_ids
+                    })
+                  }
+                />
+              </div>
+            )}
+
+            <div className="flex items-center justify-between rounded-md border p-3">
+              <Label>账户启用</Label>
+              <Switch
+                checked={createForm.is_active}
+                onCheckedChange={(checked) =>
+                  setCreateForm({ ...createForm, is_active: checked })
+                }
+              />
+            </div>
+
+            {showCreateRoleControl && (
+              <div className="space-y-2">
+                <Label>角色</Label>
+                <ScrollArea className="h-56 rounded-md border">
+                  <div className="space-y-2 p-3">
+                    {isRolesLoading ? (
+                      <div className="py-6 text-center text-sm text-muted-foreground">加载中...</div>
+                    ) : assignableRoles.length === 0 ? (
+                      <div className="py-6 text-center text-sm text-muted-foreground">暂无可分配角色</div>
+                    ) : (
+                      assignableRoles.map((role) => (
+                        <label
+                          key={role.id}
+                          className="flex items-start gap-3 rounded-md border p-3"
+                        >
+                          <Checkbox
+                            checked={createForm.role_ids.includes(role.id)}
+                            onCheckedChange={() => toggleCreateRole(role.id)}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-2">
+                              <span className="font-medium">{role.name}</span>
+                              <Badge variant="outline">等级 {role.level}</Badge>
+                            </span>
+                            <span className="block truncate text-sm text-muted-foreground">
+                              {role.description || role.code}
+                            </span>
+                          </span>
+                        </label>
+                      ))
+                    )}
+                  </div>
+                </ScrollArea>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsCreateOpen(false)}>
+              取消
+            </Button>
+            <Button onClick={handleCreate}>创建</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

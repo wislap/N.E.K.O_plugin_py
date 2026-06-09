@@ -168,6 +168,7 @@ async def get_current_user(
             selectinload(User.permission_groups).selectinload(PermissionGroup.parent),
         )
         .where(User.id == int(user_id))
+        .where(User.deleted_at.is_(None))
         .execution_options(populate_existing=True)
     )
     user = result.scalar_one_or_none()

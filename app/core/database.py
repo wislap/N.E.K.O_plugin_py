@@ -66,6 +66,15 @@ def _ensure_development_columns(sync_connection) -> None:
             )
         )
 
+    if "users" not in inspector.get_table_names():
+        return
+
+    user_columns = {
+        column["name"] for column in inspector.get_columns("users")
+    }
+    if "deleted_at" not in user_columns:
+        sync_connection.execute(text("ALTER TABLE users ADD COLUMN deleted_at DATETIME"))
+
 
 async def ensure_development_schema() -> None:
     """开发环境自动建表，并补齐旧本地库缺失的轻量 schema 变更。"""

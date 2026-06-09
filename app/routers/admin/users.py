@@ -6,7 +6,7 @@ from app.core.database import get_db
 from app.core.security import PermissionChecker
 from app.models.user import User as UserModel
 from app.schemas.common import MessageResponse, PaginatedResponse
-from app.schemas.user import AdminUser, UserUpdate
+from app.schemas.user import AdminUser, AdminUserCreate, UserUpdate
 from app.services.user_lifecycle_service import (
     UserLifecycleConflict,
     UserLifecycleService,
@@ -46,7 +46,8 @@ async def list_users(
         )
 
     query = UserLifecycleService.load_user_query()
-    count_query = select(func.count(UserModel.id))
+    query = query.where(UserModel.deleted_at.is_(None))
+    count_query = select(func.count(UserModel.id)).where(UserModel.deleted_at.is_(None))
     if filters:
         query = query.where(*filters)
         count_query = count_query.where(*filters)
@@ -67,6 +68,29 @@ async def list_users(
         has_next=page < total_pages,
         has_prev=page > 1,
     )
+
+
+@router.post("", response_model=AdminUser, status_code=status.HTTP_201_CREATED)
+async def create_user(
+    create_data: AdminUserCreate,
+    current_user: UserModel = Depends(require_user_management),
+    db: AsyncSession = Depends(get_db),
+):
+    service = UserLifecycleService()
+    try:
+        return await service.create_user(
+            db,
+            username=create_data.username,
+            email=create_data.email,
+            password=create_data.password,
+            display_name=create_data.display_name,
+            is_active=create_data.is_active,
+            is_admin=create_data.is_admin,
+            role_ids=create_data.role_ids,
+            operator=current_user,
+        )
+    except (LookupError, PermissionError, UserLifecycleConflict, ValueError) as e:
+        raise _map_lifecycle_error(e)
 
 
 @router.put("/{user_id}", response_model=AdminUser)

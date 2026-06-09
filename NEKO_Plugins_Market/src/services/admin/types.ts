@@ -1,6 +1,7 @@
 import type { Role as AdminRole } from "@/services/types";
 
 export type {
+  AdminUserCreate,
   DashboardStats,
   LogStats,
   Permission,

@@ -24,6 +24,16 @@ export interface User {
   roles?: RoleSummary[];
 }
 
+export interface AdminUserCreate {
+  username: string;
+  email: string;
+  password: string;
+  display_name?: string | null;
+  is_active: boolean;
+  is_admin: boolean;
+  role_ids: number[];
+}
+
 export interface LatestVersion {
   version: string;
   channel: "stable" | "beta";

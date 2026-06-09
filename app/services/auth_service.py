@@ -108,7 +108,8 @@ class AuthService:
         await AuthService._ensure_login_not_locked(db, username)
         result = await db.execute(
             select(User).where(
-                (User.username == username) | (User.email == username)
+                ((User.username == username) | (User.email == username)),
+                User.deleted_at.is_(None),
             )
         )
         user = result.scalar_one_or_none()
@@ -138,14 +139,20 @@ class AuthService:
         await email_verification_service.ensure_delivery_available(db)
         # 检查用户名是否已存在
         result = await db.execute(
-            select(User).where(User.username == user_data.username)
+            select(User).where(
+                User.username == user_data.username,
+                User.deleted_at.is_(None),
+            )
         )
         if result.scalar_one_or_none():
             raise ValueError("用户名已存在")
         
         # 检查邮箱是否已存在
         result = await db.execute(
-            select(User).where(User.email == user_data.email)
+            select(User).where(
+                User.email == user_data.email,
+                User.deleted_at.is_(None),
+            )
         )
         if result.scalar_one_or_none():
             raise ValueError("邮箱已存在")

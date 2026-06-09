@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.auth_session import RefreshTokenSession
 from app.models.email_verification import EmailVerificationToken
+from app.models.permission import PermissionGroup
 from app.models.plugin import Plugin, PluginStatus
 from app.core.time import utc_now
 from tests.conftest import create_test_user, grant_permission
@@ -175,6 +176,99 @@ async def test_user_management_permission_allows_non_admin_operator(
     assert update_response.json()["username"] == "managed_member_disabled"
 
 
+async def test_admin_create_user_with_role_boundaries(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    admin = await create_test_user(
+        db_session,
+        username="create_admin",
+        email="create-admin@example.com",
+        is_admin=True,
+    )
+    role_operator = await create_test_user(
+        db_session,
+        username="create_operator",
+        email="create-operator@example.com",
+    )
+    user_operator = await create_test_user(
+        db_session,
+        username="create_user_operator",
+        email="create-user-operator@example.com",
+    )
+    await grant_permission(db_session, role_operator, "system:user", level=100)
+    await grant_permission(db_session, role_operator, "system:role", level=100)
+    await grant_permission(db_session, user_operator, "system:user", level=100)
+
+    low_role = PermissionGroup(
+        code="create_low_role",
+        name="创建测试低级角色",
+        level=50,
+        is_active=True,
+        is_system=False,
+    )
+    db_session.add(low_role)
+    await db_session.commit()
+    await db_session.refresh(low_role)
+
+    admin_token = await login(client, admin.username)
+    role_operator_token = await login(client, role_operator.username)
+    user_operator_token = await login(client, user_operator.username)
+
+    created_by_admin = await client.post(
+        "/api/v1/admin/users",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "username": "created_by_admin",
+            "email": "created-by-admin@example.com",
+            "password": "Str0ngPass!42",
+            "is_active": True,
+            "is_admin": False,
+            "role_ids": [low_role.id],
+        },
+    )
+    assert created_by_admin.status_code == 201
+    assert created_by_admin.json()["username"] == "created_by_admin"
+    assert created_by_admin.json()["is_email_verified"] is True
+    assert created_by_admin.json()["roles"][0]["id"] == low_role.id
+
+    created_by_operator = await client.post(
+        "/api/v1/admin/users",
+        headers={"Authorization": f"Bearer {role_operator_token}"},
+        json={
+            "username": "created_by_operator",
+            "email": "created-by-operator@example.com",
+            "password": "Str0ngPass!42",
+            "role_ids": [low_role.id],
+        },
+    )
+    assert created_by_operator.status_code == 201
+
+    create_super = await client.post(
+        "/api/v1/admin/users",
+        headers={"Authorization": f"Bearer {role_operator_token}"},
+        json={
+            "username": "blocked_super_create",
+            "email": "blocked-super-create@example.com",
+            "password": "Str0ngPass!42",
+            "is_admin": True,
+        },
+    )
+    assert create_super.status_code == 403
+
+    create_with_role_without_role_permission = await client.post(
+        "/api/v1/admin/users",
+        headers={"Authorization": f"Bearer {user_operator_token}"},
+        json={
+            "username": "blocked_role_create",
+            "email": "blocked-role-create@example.com",
+            "password": "Str0ngPass!42",
+            "role_ids": [low_role.id],
+        },
+    )
+    assert create_with_role_without_role_permission.status_code == 403
+
+
 async def test_user_management_level_blocks_equal_higher_and_super_admin_targets(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -313,8 +407,23 @@ async def test_delete_user_cleans_auth_records_but_blocks_business_data(
         f"/api/v1/admin/users/{author.id}",
         headers={"Authorization": f"Bearer {admin_token}"},
     )
-    assert author_delete.status_code == 409
-    assert "业务数据" in author_delete.json()["detail"]
+    assert author_delete.status_code == 200
+
+    soft_deleted_author = await db_session.get(type(author), author.id)
+    assert soft_deleted_author is not None
+    assert soft_deleted_author.is_active is False
+    assert soft_deleted_author.deleted_at is not None
+    assert soft_deleted_author.username == f"deleted_user_{author.id}"
+    assert soft_deleted_author.email == f"deleted_user_{author.id}@deleted.local"
+    assert await db_session.get(Plugin, plugin.id) is not None
+
+    list_response = await client.get(
+        "/api/v1/admin/users",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert list_response.status_code == 200
+    listed_ids = {item["id"] for item in list_response.json()["items"]}
+    assert author.id not in listed_ids
 
 
 async def test_category_mutations_require_admin(

@@ -5,11 +5,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.security import get_password_hash
+from app.core.time import utc_now
 from app.models.auth_session import RefreshTokenSession
 from app.models.email_verification import EmailVerificationToken
 from app.models.notification import Notification
 from app.models.permission import PermissionAuditLog, PermissionGroup, user_permission_groups
 from app.models.plugin import Plugin
+from app.models.plugin_like import PluginLike
 from app.models.plugin_rating import PluginRating
 from app.models.plugin_submission import (
     PluginReviewCase,
@@ -118,13 +121,69 @@ class UserLifecycleService:
         updated_user = await self.get_user_for_admin(db, user.id)
         return updated_user or user
 
+    async def create_user(
+        self,
+        db: AsyncSession,
+        *,
+        username: str,
+        email: str,
+        password: str,
+        display_name: str | None = None,
+        is_active: bool = True,
+        is_admin: bool = False,
+        role_ids: list[int] | None = None,
+        operator: User,
+    ) -> User:
+        if is_admin and not operator.is_admin:
+            raise PermissionError("只有超级管理员可以创建超级管理员")
+
+        role_ids = list(dict.fromkeys(role_ids or []))
+        roles: list[PermissionGroup] = []
+        if is_admin and role_ids:
+            raise ValueError("超级管理员不需要分配普通角色")
+        if not is_admin:
+            if role_ids and not operator.has_permission("system:role"):
+                raise PermissionError("需要角色管理权限才能分配角色")
+            roles = await self._resolve_assignable_roles(db, role_ids, operator=operator)
+
+        await self._assert_unique_identity(
+            db,
+            User(username="", email="", hashed_password=""),
+            {"username": username, "email": email},
+        )
+
+        user = User(
+            username=username,
+            email=email,
+            hashed_password=get_password_hash(password),
+            display_name=display_name,
+            is_active=is_active,
+            is_admin=is_admin,
+            email_verified_at=utc_now(),
+        )
+
+        try:
+            async with commit_or_rollback(db):
+                db.add(user)
+                await db.flush()
+                if roles:
+                    await db.execute(
+                        user_permission_groups.insert(),
+                        [{"user_id": user.id, "group_id": role.id} for role in roles],
+                    )
+        except IntegrityError as exc:
+            raise ValueError("用户名或邮箱已存在") from exc
+
+        created_user = await self.get_user_for_admin(db, user.id)
+        return created_user or user
+
     async def delete_user(
         self,
         db: AsyncSession,
         user_id: int,
         *,
         operator: User,
-    ) -> None:
+    ) -> str:
         user = await self.get_user_for_admin(db, user_id)
         if user is None:
             raise LookupError("用户不存在")
@@ -135,19 +194,18 @@ class UserLifecycleService:
         await self._assert_not_deleting_last_admin(db, user)
 
         refs = await self.count_user_business_refs(db, user.id)
-        if refs:
-            detail = "用户存在业务数据，不能直接删除：" + "、".join(
-                f"{label} {count} 条" for label, count in refs.items()
-            )
-            raise UserLifecycleConflict(detail)
-
         async with commit_or_rollback(db):
-            await db.execute(delete(EmailVerificationToken).where(EmailVerificationToken.user_id == user.id))
-            await db.execute(delete(RefreshTokenSession).where(RefreshTokenSession.user_id == user.id))
-            await db.execute(delete(Notification).where(Notification.user_id == user.id))
-            await db.execute(delete(UserPluginInstall).where(UserPluginInstall.user_id == user.id))
-            await db.execute(delete(user_permission_groups).where(user_permission_groups.c.user_id == user.id))
+            await self._clear_user_auth_and_ephemeral_data(db, user.id)
+            if refs:
+                user.is_active = False
+                user.deleted_at = utc_now()
+                user.username = self._deleted_username(user)
+                user.email = self._deleted_email(user)
+                user.display_name = "已删除用户"
+                return "soft_deleted"
+
             await db.delete(user)
+            return "hard_deleted"
 
     async def _assert_unique_identity(
         self,
@@ -156,14 +214,49 @@ class UserLifecycleService:
         update_dict: dict,
     ) -> None:
         if "username" in update_dict and update_dict["username"] != user.username:
-            existing = await db.execute(select(User).where(User.username == update_dict["username"]))
+            existing = await db.execute(
+                select(User).where(
+                    User.username == update_dict["username"],
+                    User.deleted_at.is_(None),
+                )
+            )
             if existing.scalar_one_or_none():
                 raise ValueError("用户名已存在")
 
         if "email" in update_dict and update_dict["email"] != user.email:
-            existing = await db.execute(select(User).where(User.email == update_dict["email"]))
+            existing = await db.execute(
+                select(User).where(
+                    User.email == update_dict["email"],
+                    User.deleted_at.is_(None),
+                )
+            )
             if existing.scalar_one_or_none():
                 raise ValueError("邮箱已存在")
+
+    async def _resolve_assignable_roles(
+        self,
+        db: AsyncSession,
+        role_ids: list[int],
+        *,
+        operator: User,
+    ) -> list[PermissionGroup]:
+        roles: list[PermissionGroup] = []
+        for role_id in role_ids:
+            role = await self.permission_service.get_permission_group_by_id(db, role_id)
+            if role is None:
+                raise ValueError(f"角色不存在: {role_id}")
+            if role.code == "super_admin":
+                raise ValueError("超级管理员身份不能通过角色分配")
+            if not role.is_active:
+                raise ValueError(f"角色已停用: {role.name}")
+
+            self.permission_service.assert_can_manage_role(operator, role)
+            self.permission_service.assert_can_grant_permissions(
+                operator,
+                list(role.get_all_permission_codes()),
+            )
+            roles.append(role)
+        return roles
 
     async def _assert_not_removing_last_admin(
         self,
@@ -206,3 +299,23 @@ class UserLifecycleService:
         ).scalar() or 0
         if admin_count <= 1:
             raise ValueError(message)
+
+    async def _clear_user_auth_and_ephemeral_data(
+        self,
+        db: AsyncSession,
+        user_id: int,
+    ) -> None:
+        await db.execute(delete(EmailVerificationToken).where(EmailVerificationToken.user_id == user_id))
+        await db.execute(delete(RefreshTokenSession).where(RefreshTokenSession.user_id == user_id))
+        await db.execute(delete(Notification).where(Notification.user_id == user_id))
+        await db.execute(delete(UserPluginInstall).where(UserPluginInstall.user_id == user_id))
+        await db.execute(delete(PluginLike).where(PluginLike.user_id == user_id))
+        await db.execute(delete(user_permission_groups).where(user_permission_groups.c.user_id == user_id))
+
+    @staticmethod
+    def _deleted_username(user: User) -> str:
+        return f"deleted_user_{user.id}"
+
+    @staticmethod
+    def _deleted_email(user: User) -> str:
+        return f"deleted_user_{user.id}@deleted.local"

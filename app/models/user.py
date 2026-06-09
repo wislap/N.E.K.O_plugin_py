@@ -30,6 +30,7 @@ class User(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
     last_login = Column(DateTime, nullable=True)
     email_verified_at = Column(DateTime, nullable=True)
+    deleted_at = Column(DateTime, nullable=True)
     
     # 关系
     plugins = relationship("Plugin", back_populates="author")

@@ -13,6 +13,12 @@ class UserCreate(UserBase):
     password: str = Field(..., min_length=6, max_length=100)
 
 
+class AdminUserCreate(UserCreate):
+    is_active: bool = True
+    is_admin: bool = False
+    role_ids: List[int] = Field(default_factory=list)
+
+
 class UserUpdate(BaseModel):
     username: Optional[str] = Field(None, min_length=3, max_length=50)
     email: Optional[EmailStr] = None
