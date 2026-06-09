@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.backend.prod
+      args:
+        PYPI_INDEX_URL: ${PYPI_INDEX_URL:-}
     image: neko-plugin-market-backend:prod
     env_file:
       - .env.production
@@ -16,6 +18,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.backend.prod
+      args:
+        PYPI_INDEX_URL: ${PYPI_INDEX_URL:-}
     env_file:
       - .env.production
     volumes:
@@ -38,6 +42,7 @@ services:
       context: ./NEKO_Plugins_Market
       dockerfile: Dockerfile.frontend.prod
       args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
         VITE_API_BASE_URL: /api/v1
     image: neko-plugin-market-frontend:prod
     expose:
