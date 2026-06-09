@@ -77,7 +77,7 @@ services:
     env_file:
       - .env.production
     volumes:
-      - market_data:/data:ro
+      - market_data:/data
       - market_backups:/backups
     command: python scripts/backup_sqlite.py --output-dir /backups
     profiles:
