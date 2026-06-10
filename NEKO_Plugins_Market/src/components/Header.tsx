@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Search, Github, Menu, X, Cat, LogOut, Package, Upload, ShieldCheck, Bell } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -26,6 +28,7 @@ export function Header() {
   const [canAccessAdmin, setCanAccessAdmin] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const prefersReducedMotion = useReducedMotion();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -35,6 +38,36 @@ export function Header() {
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) {
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsMobileMenuOpen(false);
+      }
+    };
+
+    const handleResize = () => {
+      if (window.innerWidth >= 768) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [isMobileMenuOpen]);
 
   useEffect(() => {
     let isMounted = true;
@@ -168,8 +201,10 @@ export function Header() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (searchQuery.trim()) {
-      navigate(`/plugins?search=${encodeURIComponent(searchQuery.trim())}`);
+    const query = searchQuery.trim();
+    if (query) {
+      setIsMobileMenuOpen(false);
+      navigate(`/plugins?search=${encodeURIComponent(query)}`);
     }
   };
 
@@ -252,256 +287,220 @@ export function Header() {
 
   const userLabel = currentUser?.display_name || currentUser?.username;
   const userInitial = userLabel?.slice(0, 1).toUpperCase() || 'U';
+  const closeMobileMenu = () => setIsMobileMenuOpen(false);
+  const drawerTransition = prefersReducedMotion
+    ? { duration: 0.01 }
+    : { type: 'spring' as const, stiffness: 360, damping: 36 };
+  const drawerExitTransition = prefersReducedMotion
+    ? { duration: 0.01 }
+    : { duration: 0.2, ease: 'easeIn' as const };
+  const overlayTransition = prefersReducedMotion
+    ? { duration: 0.01 }
+    : { duration: 0.2, ease: 'easeOut' as const };
+
+  const mobileMenuPortal = typeof document === 'undefined'
+    ? null
+    : createPortal(
+      <AnimatePresence>
+        {isMobileMenuOpen && (
+          <>
+            <motion.div
+              aria-hidden="true"
+              className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-md md:hidden"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={overlayTransition}
+              onClick={closeMobileMenu}
+            />
+            <motion.aside
+              id="mobile-navigation"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="mobile-navigation-title"
+              className="fixed inset-y-0 right-0 z-[100] flex w-full flex-col overflow-y-auto overscroll-contain border-l border-white/10 bg-[#10101D]/95 text-slate-200 shadow-2xl shadow-black/60 backdrop-blur-2xl md:hidden sm:max-w-sm"
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: '100%' }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: '100%' }}
+              transition={isMobileMenuOpen ? drawerTransition : drawerExitTransition}
+            >
+              <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/10 px-4">
+                <Link to="/" onClick={closeMobileMenu} className="flex min-w-0 items-center gap-2">
+                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-accent">
+                    <Cat className="h-6 w-6 text-white" />
+                  </div>
+                  <span
+                    id="mobile-navigation-title"
+                    className="truncate text-xl font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent"
+                  >
+                    N.E.K.O.
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  autoFocus
+                  aria-label="关闭菜单"
+                  className="grid h-10 w-10 place-items-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:border-primary/40 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  onClick={closeMobileMenu}
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="flex flex-1 flex-col gap-5 px-4 py-5">
+                {currentUser && (
+                  <div className="flex min-w-0 items-center gap-3 rounded-lg border border-white/10 bg-white/[0.04] p-3">
+                    <Avatar className="h-10 w-10 shrink-0">
+                      <AvatarImage src={currentUser.avatar_url ?? undefined} alt={userLabel} />
+                      <AvatarFallback className="bg-primary text-primary-foreground">
+                        {userInitial}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-white">{userLabel}</div>
+                      <div className="truncate text-xs text-slate-400">{currentUser.email}</div>
+                    </div>
+                  </div>
+                )}
+
+                <form onSubmit={handleSearch}>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <Input
+                      type="text"
+                      placeholder="搜索插件..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="h-12 w-full rounded-xl border-slate-700 bg-[#1A1A2E] pl-10 pr-4 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20"
+                    />
+                  </div>
+                </form>
+
+                <nav className="flex flex-col gap-1">
+                  {authedNavLinks.map((link) => (
+                    link.external ? (
+                      <a
+                        key={link.label}
+                        href={link.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={closeMobileMenu}
+                        className="rounded-lg px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
+                      >
+                        {link.label}
+                      </a>
+                    ) : (
+                      <Link
+                        key={link.label}
+                        to={link.href}
+                        onClick={closeMobileMenu}
+                        className="rounded-lg px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
+                      >
+                        {link.label}
+                      </Link>
+                    )
+                  ))}
+                  <a
+                    href="https://github.com/Project-N-E-K-O/N.E.K.O"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={closeMobileMenu}
+                    className="flex items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
+                  >
+                    <Github className="h-4 w-4" />
+                    GitHub
+                  </a>
+                </nav>
+
+                <div className="mt-auto border-t border-white/10 pt-4">
+                  {currentUser ? (
+                    <div className="flex flex-col gap-1">
+                      {canAccessAdmin && (
+                        <Link
+                          to="/admin"
+                          onClick={closeMobileMenu}
+                          className="flex items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium text-primary transition-colors hover:bg-primary/10 hover:text-primary"
+                        >
+                          <ShieldCheck className="h-4 w-4" />
+                          管理员面板
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeMobileMenu();
+                          void logout();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-4 py-3 text-left text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
+                      >
+                        <LogOut className="h-4 w-4" />
+                        退出登录
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Link
+                        to="/login"
+                        onClick={closeMobileMenu}
+                        className="rounded-lg border border-slate-700 px-3 py-3 text-center text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
+                      >
+                        登录
+                      </Link>
+                      <Link
+                        to="/register"
+                        onClick={closeMobileMenu}
+                        className="rounded-lg bg-primary px-3 py-3 text-center text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                      >
+                        注册
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>,
+      document.body
+    );
 
   return (
-    <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-        isScrolled
-          ? 'bg-[#0F0F1A]/90 backdrop-blur-lg shadow-lg'
-          : 'bg-transparent'
-      }`}
-    >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <Link to="/" className="flex items-center gap-2 group">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center group-hover:shadow-[0_0_20px_oklch(var(--primary)/0.5)] transition-shadow">
-              <Cat className="w-6 h-6 text-white" />
-            </div>
-            <span className="text-xl font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
-              N.E.K.O.
-            </span>
-          </Link>
-
-          {/* Desktop Search */}
-          <form onSubmit={handleSearch} className="hidden md:flex flex-1 max-w-md mx-8">
-            <div className="relative w-full">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <Input
-                type="text"
-                placeholder="搜索插件..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 bg-[#1A1A2E] border-slate-700 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20 rounded-full"
-              />
-            </div>
-          </form>
-
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1">
-            {authedNavLinks.map((link) => (
-              link.external ? (
-                <a
-                  key={link.label}
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white transition-colors rounded-lg hover:bg-white/5"
-                >
-                  {link.label}
-                </a>
-              ) : (
-                <Link
-                  key={link.label}
-                  to={link.href}
-                  className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white transition-colors rounded-lg hover:bg-white/5"
-                >
-                  {link.label}
-                </Link>
-              )
-            ))}
-            <a
-              href="https://github.com/Project-N-E-K-O/N.E.K.O"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ml-2 p-2 text-slate-300 hover:text-white transition-colors rounded-lg hover:bg-white/5"
-            >
-              <Github className="w-5 h-5" />
-            </a>
-            {currentUser ? (
-              <div className="ml-2 flex items-center gap-2">
-                <DropdownMenu onOpenChange={(open) => {
-                  if (open) {
-                    window.dispatchEvent(new Event('notifications:changed'));
-                  }
-                }}>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      className="relative rounded-full border border-white/10 bg-white/5 p-2 text-slate-300 transition-colors hover:border-primary/40 hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-primary/40"
-                      aria-label="打开通知"
-                    >
-                      <Bell className="h-5 w-5" />
-                      {unreadCount > 0 && (
-                        <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1.5 text-center text-[10px] font-bold leading-5 text-primary-foreground">
-                          {unreadCount > 99 ? '99+' : unreadCount}
-                        </span>
-                      )}
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="end"
-                    sideOffset={10}
-                    className="w-80 border-slate-800 bg-[#111827]/95 p-2 text-slate-200 shadow-2xl shadow-black/40 backdrop-blur-xl"
-                  >
-                    <DropdownMenuLabel className="flex items-center justify-between px-3 py-2">
-                      <span>通知</span>
-                      {unreadCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={markAllNotificationsRead}
-                          className="text-xs font-normal text-primary hover:text-primary/80"
-                        >
-                          全部已读
-                        </button>
-                      )}
-                    </DropdownMenuLabel>
-                    <DropdownMenuSeparator className="bg-slate-800" />
-                    {notifications.length === 0 ? (
-                      <div className="px-3 py-8 text-center text-sm text-slate-500">
-                        暂无通知
-                      </div>
-                    ) : (
-                      notifications.map((notification) => (
-                        <DropdownMenuItem
-                          key={notification.id}
-                          className="cursor-pointer items-start rounded-lg px-3 py-3 text-slate-300 focus:bg-white/10 focus:text-white"
-                          onClick={() => openNotification(notification)}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              {!notification.is_read && (
-                                <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
-                              )}
-                              <span className="truncate text-sm font-medium text-white">
-                                {notification.title}
-                              </span>
-                            </div>
-                            {notification.content && (
-                              <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-400">
-                                {notification.content}
-                              </p>
-                            )}
-                          </div>
-                        </DropdownMenuItem>
-                      ))
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 p-1 pr-3 text-sm text-slate-200 transition-colors hover:border-primary/40 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary/40"
-                      aria-label="打开用户菜单"
-                    >
-                      <Avatar className="h-8 w-8">
-                        <AvatarImage src={currentUser.avatar_url ?? undefined} alt={userLabel} />
-                        <AvatarFallback className="bg-primary text-primary-foreground text-sm">
-                          {userInitial}
-                        </AvatarFallback>
-                      </Avatar>
-                      <span className="hidden max-w-28 truncate lg:inline">{userLabel}</span>
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="end"
-                    sideOffset={10}
-                    className="w-64 border-slate-800 bg-[#111827]/95 p-2 text-slate-200 shadow-2xl shadow-black/40 backdrop-blur-xl"
-                  >
-                  <DropdownMenuLabel className="px-3 py-2">
-                    <div className="flex items-center gap-3">
-                      <Avatar className="h-10 w-10">
-                        <AvatarImage src={currentUser.avatar_url ?? undefined} alt={userLabel} />
-                        <AvatarFallback className="bg-primary text-primary-foreground">
-                          {userInitial}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-white">{userLabel}</div>
-                        <div className="truncate text-xs font-normal text-slate-400">{currentUser.email}</div>
-                      </div>
-                    </div>
-                  </DropdownMenuLabel>
-                  <DropdownMenuSeparator className="bg-slate-800" />
-                  <DropdownMenuItem
-                    className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
-                    onClick={() => navigate('/my/plugins')}
-                  >
-                    <Package className="h-4 w-4" />
-                    我的插件
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
-                    onClick={() => navigate('/upload')}
-                  >
-                    <Upload className="h-4 w-4" />
-                    上传插件
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
-                    onClick={logout}
-                  >
-                    <LogOut className="h-4 w-4" />
-                    退出登录
-                  </DropdownMenuItem>
-                  {canAccessAdmin && (
-                    <>
-                      <DropdownMenuSeparator className="bg-slate-800" />
-                      <DropdownMenuItem
-                        className="cursor-pointer rounded-lg border border-primary/20 bg-primary/10 px-3 py-2 text-primary focus:bg-primary/20 focus:text-primary"
-                        onClick={() => navigate('/admin')}
-                      >
-                        <ShieldCheck className="h-4 w-4" />
-                        管理员面板
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+    <>
+      <header
+        className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+          isScrolled || isMobileMenuOpen
+            ? 'bg-[#0F0F1A]/90 backdrop-blur-lg shadow-lg'
+            : 'bg-transparent'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16">
+            {/* Logo */}
+            <Link to="/" className="flex items-center gap-2 group">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center group-hover:shadow-[0_0_20px_oklch(var(--primary)/0.5)] transition-shadow">
+                <Cat className="w-6 h-6 text-white" />
               </div>
-            ) : (
-              <div className="ml-2 flex items-center gap-2">
-                <Link to="/login">
-                  <Button variant="ghost" className="text-slate-300 hover:text-white hover:bg-white/5">
-                    登录
-                  </Button>
-                </Link>
-                <Link to="/register">
-                  <Button className="bg-primary hover:bg-primary/90 text-primary-foreground">
-                    注册
-                  </Button>
-                </Link>
-              </div>
-            )}
-          </nav>
+              <span className="text-xl font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
+                N.E.K.O.
+              </span>
+            </Link>
 
-          {/* Mobile Menu Button */}
-          <button
-            className="md:hidden p-2 text-slate-300 hover:text-white"
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          >
-            {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-          </button>
-        </div>
-
-        {/* Mobile Menu */}
-        {isMobileMenuOpen && (
-          <div className="md:hidden py-4 border-t border-slate-800">
-            <form onSubmit={handleSearch} className="mb-4">
-              <div className="relative">
+            {/* Desktop Search */}
+            <form onSubmit={handleSearch} className="hidden md:flex flex-1 max-w-md mx-8">
+              <div className="relative w-full">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <Input
                   type="text"
                   placeholder="搜索插件..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 bg-[#1A1A2E] border-slate-700 text-slate-200 placeholder:text-slate-500 rounded-lg"
+                  className="w-full pl-10 pr-4 py-2 bg-[#1A1A2E] border-slate-700 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20 rounded-full"
                 />
               </div>
             </form>
-            <nav className="flex flex-col gap-2">
+
+            {/* Desktop Navigation */}
+            <nav className="hidden md:flex items-center gap-1">
               {authedNavLinks.map((link) => (
                 link.external ? (
                   <a
@@ -509,7 +508,7 @@ export function Header() {
                     href={link.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
+                    className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white transition-colors rounded-lg hover:bg-white/5"
                   >
                     {link.label}
                   </a>
@@ -517,8 +516,7 @@ export function Header() {
                   <Link
                     key={link.label}
                     to={link.href}
-                    className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white hover:bg-white/5 rounded-lg transition-colors"
-                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white transition-colors rounded-lg hover:bg-white/5"
                   >
                     {link.label}
                   </Link>
@@ -528,57 +526,196 @@ export function Header() {
                 href="https://github.com/Project-N-E-K-O/N.E.K.O"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white hover:bg-white/5 rounded-lg transition-colors flex items-center gap-2"
+                className="ml-2 p-2 text-slate-300 hover:text-white transition-colors rounded-lg hover:bg-white/5"
               >
-                <Github className="w-4 h-4" />
-                GitHub
+                <Github className="w-5 h-5" />
               </a>
               {currentUser ? (
-                <>
-                  {canAccessAdmin && (
-                    <Link
-                      to="/admin"
-                      onClick={() => setIsMobileMenuOpen(false)}
-                      className="px-4 py-2 text-sm font-medium text-primary hover:text-primary hover:bg-primary/10 rounded-lg transition-colors flex items-center gap-2"
+                <div className="ml-2 flex items-center gap-2">
+                  <DropdownMenu onOpenChange={(open) => {
+                    if (open) {
+                      window.dispatchEvent(new Event('notifications:changed'));
+                    }
+                  }}>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        className="relative rounded-full border border-white/10 bg-white/5 p-2 text-slate-300 transition-colors hover:border-primary/40 hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-primary/40"
+                        aria-label="打开通知"
+                      >
+                        <Bell className="h-5 w-5" />
+                        {unreadCount > 0 && (
+                          <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1.5 text-center text-[10px] font-bold leading-5 text-primary-foreground">
+                            {unreadCount > 99 ? '99+' : unreadCount}
+                          </span>
+                        )}
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      sideOffset={10}
+                      className="w-80 border-slate-800 bg-[#111827]/95 p-2 text-slate-200 shadow-2xl shadow-black/40 backdrop-blur-xl"
                     >
-                      <ShieldCheck className="w-4 h-4" />
-                      管理员面板
-                    </Link>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      logout();
-                      setIsMobileMenuOpen(false);
-                    }}
-                    className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white hover:bg-white/5 rounded-lg transition-colors flex items-center gap-2"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    退出登录
-                  </button>
-                </>
+                      <DropdownMenuLabel className="flex items-center justify-between px-3 py-2">
+                        <span>通知</span>
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={markAllNotificationsRead}
+                            className="text-xs font-normal text-primary hover:text-primary/80"
+                          >
+                            全部已读
+                          </button>
+                        )}
+                      </DropdownMenuLabel>
+                      <DropdownMenuSeparator className="bg-slate-800" />
+                      {notifications.length === 0 ? (
+                        <div className="px-3 py-8 text-center text-sm text-slate-500">
+                          暂无通知
+                        </div>
+                      ) : (
+                        notifications.map((notification) => (
+                          <DropdownMenuItem
+                            key={notification.id}
+                            className="cursor-pointer items-start rounded-lg px-3 py-3 text-slate-300 focus:bg-white/10 focus:text-white"
+                            onClick={() => openNotification(notification)}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                {!notification.is_read && (
+                                  <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                                )}
+                                <span className="truncate text-sm font-medium text-white">
+                                  {notification.title}
+                                </span>
+                              </div>
+                              {notification.content && (
+                                <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-400">
+                                  {notification.content}
+                                </p>
+                              )}
+                            </div>
+                          </DropdownMenuItem>
+                        ))
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 p-1 pr-3 text-sm text-slate-200 transition-colors hover:border-primary/40 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                        aria-label="打开用户菜单"
+                      >
+                        <Avatar className="h-8 w-8">
+                          <AvatarImage src={currentUser.avatar_url ?? undefined} alt={userLabel} />
+                          <AvatarFallback className="bg-primary text-primary-foreground text-sm">
+                            {userInitial}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="hidden max-w-28 truncate lg:inline">{userLabel}</span>
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      sideOffset={10}
+                      className="w-64 border-slate-800 bg-[#111827]/95 p-2 text-slate-200 shadow-2xl shadow-black/40 backdrop-blur-xl"
+                    >
+                    <DropdownMenuLabel className="px-3 py-2">
+                      <div className="flex items-center gap-3">
+                        <Avatar className="h-10 w-10">
+                          <AvatarImage src={currentUser.avatar_url ?? undefined} alt={userLabel} />
+                          <AvatarFallback className="bg-primary text-primary-foreground">
+                            {userInitial}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold text-white">{userLabel}</div>
+                          <div className="truncate text-xs font-normal text-slate-400">{currentUser.email}</div>
+                        </div>
+                      </div>
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator className="bg-slate-800" />
+                    <DropdownMenuItem
+                      className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
+                      onClick={() => navigate('/my/plugins')}
+                    >
+                      <Package className="h-4 w-4" />
+                      我的插件
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
+                      onClick={() => navigate('/upload')}
+                    >
+                      <Upload className="h-4 w-4" />
+                      上传插件
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
+                      onClick={logout}
+                    >
+                      <LogOut className="h-4 w-4" />
+                      退出登录
+                    </DropdownMenuItem>
+                    {canAccessAdmin && (
+                      <>
+                        <DropdownMenuSeparator className="bg-slate-800" />
+                        <DropdownMenuItem
+                          className="cursor-pointer rounded-lg border border-primary/20 bg-primary/10 px-3 py-2 text-primary focus:bg-primary/20 focus:text-primary"
+                          onClick={() => navigate('/admin')}
+                        >
+                          <ShieldCheck className="h-4 w-4" />
+                          管理员面板
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               ) : (
-                <div className="grid grid-cols-2 gap-2 px-4 pt-2">
-                  <Link
-                    to="/login"
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="rounded-lg border border-slate-700 px-3 py-2 text-center text-sm text-slate-300 hover:bg-white/5"
-                  >
-                    登录
+                <div className="ml-2 flex items-center gap-2">
+                  <Link to="/login">
+                    <Button variant="ghost" className="text-slate-300 hover:text-white hover:bg-white/5">
+                      登录
+                    </Button>
                   </Link>
-                  <Link
-                    to="/register"
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="rounded-lg bg-primary px-3 py-2 text-center text-sm text-primary-foreground"
-                  >
-                    注册
+                  <Link to="/register">
+                    <Button className="bg-primary hover:bg-primary/90 text-primary-foreground">
+                      注册
+                    </Button>
                   </Link>
                 </div>
               )}
             </nav>
+
+            {/* Mobile Menu Button */}
+            <button
+              type="button"
+              id="mobile-menu-trigger"
+              aria-label={isMobileMenuOpen ? '关闭菜单' : '打开菜单'}
+              aria-controls="mobile-navigation"
+              aria-expanded={isMobileMenuOpen}
+              className="relative grid h-10 w-10 place-items-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:border-primary/40 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 md:hidden"
+              onClick={() => setIsMobileMenuOpen((open) => !open)}
+            >
+              <AnimatePresence initial={false} mode="wait">
+                <motion.span
+                  key={isMobileMenuOpen ? 'close' : 'open'}
+                  initial={prefersReducedMotion ? false : { opacity: 0, rotate: -20, scale: 0.85 }}
+                  animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                  exit={prefersReducedMotion ? undefined : { opacity: 0, rotate: 20, scale: 0.85 }}
+                  transition={{ duration: prefersReducedMotion ? 0.01 : 0.16 }}
+                  className="absolute"
+                >
+                  {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+                </motion.span>
+              </AnimatePresence>
+            </button>
           </div>
-        )}
-      </div>
-    </header>
+        </div>
+      </header>
+      {mobileMenuPortal}
+    </>
   );
 }
