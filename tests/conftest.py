@@ -5,8 +5,11 @@ from pathlib import Path
 
 import pytest_asyncio
 from httpx import AsyncClient
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import selectinload
 from sqlalchemy.pool import StaticPool
 
 os.environ.setdefault("ENVIRONMENT", "development")
@@ -16,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.database import Base, get_db
 from app.main import app
 from app.models import User
-from app.core.security import get_password_hash
+from app.models.permission import PermissionGroup
+from app.core.security import get_current_user, get_current_user_optional, get_password_hash, security
 from app.core.time import utc_now
 from app.services.permission_service import PermissionService
 
@@ -52,7 +56,46 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
     async def override_get_db() -> AsyncIterator[AsyncSession]:
         yield db_session
 
+    async def override_current_user(
+        credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    ) -> User:
+        if credentials is None or not credentials.credentials.startswith("test-ory-token:"):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="test token required",
+            )
+        username = credentials.credentials.removeprefix("test-ory-token:")
+        result = await db_session.execute(
+            select(User)
+            .options(
+                selectinload(User.permission_groups).selectinload(PermissionGroup.permissions),
+                selectinload(User.permission_groups)
+                .selectinload(PermissionGroup.inherited_groups)
+                .selectinload(PermissionGroup.permissions),
+                selectinload(User.permission_groups).selectinload(PermissionGroup.parent),
+            )
+            .where(User.username == username)
+            .where(User.deleted_at.is_(None))
+            .execution_options(populate_existing=True)
+        )
+        user = result.scalar_one_or_none()
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="test user not found",
+            )
+        return user
+
+    async def override_current_user_optional(
+        credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    ) -> User | None:
+        if credentials is None:
+            return None
+        return await override_current_user(credentials)
+
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = override_current_user
+    app.dependency_overrides[get_current_user_optional] = override_current_user_optional
     async with AsyncClient(app=app, base_url="http://test") as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -69,6 +112,7 @@ async def create_test_user(
     user = User(
         username=username,
         email=email,
+        ory_subject=f"test:{username}",
         hashed_password=get_password_hash(password),
         is_admin=is_admin,
         is_active=True,
@@ -233,10 +277,5 @@ async def make_plugin(db_session: AsyncSession):
 
 
 async def login(client, username: str, password: str = "Str0ngPass!42") -> str:
-    """登录并返回 access_token。"""
-    response = await client.post(
-        "/api/v1/auth/login",
-        json={"username": username, "password": password},
-    )
-    assert response.status_code == 200, response.text
-    return response.json()["access_token"]
+    """Return a test-only bearer token; product auth is Ory-only."""
+    return f"test-ory-token:{username}"

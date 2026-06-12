@@ -56,8 +56,5 @@ export const adminMenuItems = withMenuIcons(adminModules);
 export const flatAdminMenuItems = flattenAdminMenu(adminMenuItems);
 
 export function getAdminTitle(pathname: string) {
-  if (pathname === "/admin/change-password") {
-    return "修改初始密码";
-  }
   return flatAdminMenuItems.find((item) => item.path === pathname)?.label ?? "管理后台";
 }

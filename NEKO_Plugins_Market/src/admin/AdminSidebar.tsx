@@ -55,9 +55,7 @@ export function AdminSidebar({ onNavigate, onLogout, onPreloadRoute }: AdminSide
   const { user, permissions } = useAdminSession();
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
-  const visibleMenuItems = user?.must_change_password
-    ? []
-    : adminMenuItems.reduce<AdminMenuItem[]>((items, item) => {
+  const visibleMenuItems = adminMenuItems.reduce<AdminMenuItem[]>((items, item) => {
       const children = item.children?.filter((child) => canAccessAdminPermission(permissions, child.permission));
       if (!canAccessAdminPermission(permissions, item.permission) && (!children || children.length === 0)) {
         return items;
@@ -227,12 +225,6 @@ export function AdminSidebar({ onNavigate, onLogout, onPreloadRoute }: AdminSide
             </Link>
           );
         })}
-
-        {user?.must_change_password && (
-          <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-sm text-amber-600">
-            请先修改初始密码
-          </div>
-        )}
       </nav>
 
       <div className="border-t p-4">

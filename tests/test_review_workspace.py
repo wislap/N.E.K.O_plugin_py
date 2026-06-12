@@ -11,12 +11,7 @@ pytestmark = pytest.mark.asyncio
 
 
 async def login(client: AsyncClient, username: str, password: str = "Str0ngPass!42") -> str:
-    response = await client.post(
-        "/api/v1/auth/login",
-        json={"username": username, "password": password},
-    )
-    assert response.status_code == 200
-    return response.json()["access_token"]
+    return f"test-ory-token:{username}"
 
 
 def auth(token: str) -> dict[str, str]:

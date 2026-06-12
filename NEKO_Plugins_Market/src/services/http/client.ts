@@ -1,4 +1,5 @@
 import { logError } from "@/lib/error-reporting";
+import { refreshOryAccessToken } from "@/services/oauth";
 import type { RequestBody } from "@/services/types";
 import { ApiError, parseErrorResponse } from "./errors";
 
@@ -39,40 +40,15 @@ function clearSession() {
   window.dispatchEvent(new Event("auth:changed"));
 }
 
-async function refreshAccessToken(requestId: string) {
-  const refreshToken = localStorage.getItem("refreshToken");
-  if (!refreshToken) {
-    clearSession();
-    return null;
-  }
-
+async function refreshAccessToken() {
   try {
-    const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        [REQUEST_ID_HEADER]: requestId
-      },
-      body: JSON.stringify({ refresh_token: refreshToken })
-    });
-
-    if (!response.ok) {
+    const token = await refreshOryAccessToken();
+    if (!token) {
       clearSession();
       return null;
-    }
-
-    const data = await response.json() as { access_token?: string; refresh_token?: string | null };
-    if (!data.access_token) {
-      clearSession();
-      return null;
-    }
-
-    localStorage.setItem("token", data.access_token);
-    if (data.refresh_token) {
-      localStorage.setItem("refreshToken", data.refresh_token);
     }
     window.dispatchEvent(new Event("auth:changed"));
-    return data.access_token;
+    return token;
   } catch {
     clearSession();
     return null;
@@ -122,8 +98,8 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
 
   const responseRequestId = response.headers.get(REQUEST_ID_HEADER) ?? requestId;
 
-  if (response.status === 401 && path !== "/auth/refresh" && token) {
-    const newToken = await refreshAccessToken(responseRequestId);
+  if (response.status === 401 && token) {
+    const newToken = await refreshAccessToken();
     if (newToken) {
       const retryHeaders = new Headers(headers);
       retryHeaders.set("Authorization", `Bearer ${newToken}`);

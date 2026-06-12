@@ -67,11 +67,6 @@ export function AdminShell() {
       navigate("/", { replace: true });
       return;
     }
-    if (session.user.must_change_password && location.pathname !== "/admin/change-password") {
-      navigate("/admin/change-password", { replace: true });
-      return;
-    }
-
     const currentItem = flatAdminMenuItems.find((item) => item.path === location.pathname);
     if (currentItem && !canAccessAdminPermission(session.permissions, currentItem.permission)) {
       const firstAllowed = flatAdminMenuItems.find((item) => canAccessAdminPermission(session.permissions, item.permission));
@@ -80,7 +75,7 @@ export function AdminShell() {
   }, [location.pathname, navigate, session.permissions, session.user]);
 
   useEffect(() => {
-    if (!session.user || !session.permissions || session.user.must_change_password) {
+    if (!session.user || !session.permissions) {
       return;
     }
     if (warmedRoutesRef.current || document.visibilityState !== "visible") {

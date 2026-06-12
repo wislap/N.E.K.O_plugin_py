@@ -5,7 +5,6 @@ import { AdminSessionProvider } from "@/admin/auth";
 import { AdminShell } from "@/admin/AdminShell";
 import { adminPageModules } from "@/admin/preload";
 import AdminLogin from "@/pages/admin/Login";
-import AdminChangePassword from "@/pages/admin/ChangePassword";
 
 const AdminDashboard = lazy(adminPageModules.dashboard);
 const ReviewOverview = lazy(adminPageModules.reviewOverview);
@@ -67,7 +66,6 @@ function AdminRouteTree() {
         <Route path="categories" element={withPageSuspense(<AdminCategories />)} />
         <Route path="zones" element={withPageSuspense(<AdminZones />)} />
         <Route path="signatures" element={withPageSuspense(<AdminSignatures />)} />
-        <Route path="change-password" element={<AdminChangePassword />} />
       </Route>
     </Routes>
   );

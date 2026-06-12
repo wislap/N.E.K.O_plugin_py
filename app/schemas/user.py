@@ -55,14 +55,12 @@ class User(UserBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    ory_subject: Optional[str] = None
     avatar_url: Optional[str]
     bio: Optional[str]
     website: Optional[str]
     is_active: bool
     is_admin: bool
-    must_change_password: bool
-    email_verified_at: Optional[datetime] = None
-    is_email_verified: bool = False
     created_at: datetime
     updated_at: datetime
     last_login: Optional[datetime]

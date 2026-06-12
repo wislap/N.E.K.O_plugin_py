@@ -308,7 +308,7 @@ class NekoBridge {
   // ─── OAuth 辅助 ──────────────────────────────────────────────
 
   /**
-   * 生成 Market OAuth 授权 URL（供 N.E.K.O 客户端使用）。
+   * 生成 Hydra OAuth 授权 URL（供 N.E.K.O 客户端使用）。
    */
   static buildOAuthUrl(params: {
     marketBaseUrl: string
@@ -316,13 +316,14 @@ class NekoBridge {
     state: string
     codeChallenge: string
   }): string {
-    const url = new URL("/oauth/authorize", params.marketBaseUrl)
-    url.searchParams.set("client_id", params.clientId || "neko-desktop")
+    const url = new URL("/oauth2/auth", params.marketBaseUrl)
+    url.searchParams.set("client_id", params.clientId || "neko-desktop-dev")
     url.searchParams.set("redirect_uri", "neko://auth/callback")
     url.searchParams.set("state", params.state)
     url.searchParams.set("code_challenge", params.codeChallenge)
     url.searchParams.set("code_challenge_method", "S256")
     url.searchParams.set("response_type", "code")
+    url.searchParams.set("scope", "openid email profile offline")
     return url.toString()
   }
 }

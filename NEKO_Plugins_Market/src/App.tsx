@@ -13,10 +13,18 @@ const Plugins = lazy(() => import('@/pages/Plugins').then((module) => ({ default
 const PluginDetail = lazy(() => import('@/pages/PluginDetail').then((module) => ({ default: module.PluginDetail })));
 const Upload = lazy(() => import('@/pages/Upload').then((module) => ({ default: module.Upload })));
 const Auth = lazy(() => import('@/pages/Auth').then((module) => ({ default: module.Auth })));
-const OAuthAuthorize = lazy(() => import('@/pages/OAuthAuthorize').then((module) => ({ default: module.OAuthAuthorize })));
-const VerifyEmail = lazy(() => import('@/pages/VerifyEmail').then((module) => ({ default: module.VerifyEmail })));
+const OAuthCallback = lazy(() => import('@/pages/OAuthCallback').then((module) => ({ default: module.OAuthCallback })));
+const LogoutComplete = lazy(() => import('@/pages/LogoutComplete').then((module) => ({ default: module.LogoutComplete })));
 const MyPlugins = lazy(() => import('@/pages/MyPlugins').then((module) => ({ default: module.MyPlugins })));
 const AdminApp = lazy(() => import('@/admin/AdminApp').then((module) => ({ default: module.AdminApp })));
+
+function normalizeOAuthCallbackPath() {
+  if (window.location.pathname === '/oauth/callback' && !window.location.hash) {
+    window.location.replace(`${window.location.origin}/#/oauth/callback${window.location.search}`);
+  }
+}
+
+normalizeOAuthCallbackPath();
 
 function PageFallback() {
   return (
@@ -50,8 +58,8 @@ function PublicRoutes() {
           <Route path="/my/plugins" element={withPublicSuspense(<MyPlugins />)} />
           <Route path="/login" element={withPublicSuspense(<Auth />)} />
           <Route path="/register" element={withPublicSuspense(<Auth />)} />
-          <Route path="/oauth/authorize" element={withPublicSuspense(<OAuthAuthorize />)} />
-          <Route path="/verify-email" element={withPublicSuspense(<VerifyEmail />)} />
+          <Route path="/oauth/callback" element={withPublicSuspense(<OAuthCallback />)} />
+          <Route path="/logout/complete" element={withPublicSuspense(<LogoutComplete />)} />
         </Routes>
       </AnimatePresence>
       <Footer />

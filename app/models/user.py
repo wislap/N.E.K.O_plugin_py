@@ -12,7 +12,10 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(50), unique=True, nullable=False, index=True)
     email = Column(String(100), unique=True, nullable=False, index=True)
-    hashed_password = Column(String(255), nullable=False)
+    # Local passwords are no longer used; this remains nullable for old schema
+    # compatibility while Ory is the source of account truth.
+    hashed_password = Column(String(255), nullable=True)
+    ory_subject = Column(String(255), unique=True, nullable=True, index=True)
     
     # 用户信息
     display_name = Column(String(100), nullable=True)

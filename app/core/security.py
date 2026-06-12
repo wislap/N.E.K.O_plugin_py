@@ -1,187 +1,78 @@
-from datetime import datetime, timedelta
-import secrets
-from typing import Optional, Union
-from jose import JWTError, jwt
-from passlib.context import CryptContext
+from __future__ import annotations
+
+import re
+from datetime import timedelta
+from typing import Any, Optional
+
+import httpx
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from passlib.context import CryptContext
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
-from app.core.time import utc_now
 from app.core.database import get_db
-from app.models.user import User
+from app.core.time import utc_now
 from app.models.permission import PermissionGroup
+from app.models.user import User
 
-# 密码加密上下文
+
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-# HTTP Bearer 认证
 security = HTTPBearer(auto_error=False)
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """验证密码"""
+    """Legacy helper kept for non-auth tests and old data inspection."""
     return pwd_context.verify(plain_password, hashed_password)
 
 
 def get_password_hash(password: str) -> str:
-    """获取密码哈希"""
+    """Legacy helper kept for tests that build business users directly."""
     return pwd_context.hash(password)
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-    """创建 JWT 访问令牌（使用当前主密钥）"""
-    from app.core.jwt_key_manager import jwt_key_manager
-    
-    to_encode = data.copy()
-    if expires_delta:
-        expire = utc_now() + expires_delta
-    else:
-        expire = utc_now() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    
-    to_encode.update({
-        "exp": expire,
-        "type": "access",
-        "kid": jwt_key_manager.get_key_id()  # 添加密钥ID
-    })
-    
-    # 使用当前主密钥签名
-    secret_key = jwt_key_manager.get_current_key()
-    encoded_jwt = jwt.encode(to_encode, secret_key, algorithm=settings.ALGORITHM)
-    return encoded_jwt
+    raise RuntimeError("Local JWT access tokens have been removed; use Ory Hydra tokens.")
 
 
 def create_refresh_token(data: dict, jti: str | None = None) -> str:
-    """创建 JWT 刷新令牌（使用当前主密钥）"""
-    from app.core.jwt_key_manager import jwt_key_manager
-    
-    to_encode = data.copy()
-    expire = utc_now() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
-    to_encode.update({
-        "exp": expire,
-        "type": "refresh",
-        "jti": jti or secrets.token_urlsafe(32),
-        "kid": jwt_key_manager.get_key_id()  # 添加密钥ID
-    })
-    
-    # 使用当前主密钥签名
-    secret_key = jwt_key_manager.get_current_key()
-    encoded_jwt = jwt.encode(to_encode, secret_key, algorithm=settings.ALGORITHM)
-    return encoded_jwt
-
-
-def decode_token(token: str) -> Optional[dict]:
-    """解码 JWT 令牌（使用配置密钥，向后兼容）"""
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        return payload
-    except JWTError:
-        return None
+    raise RuntimeError("Local JWT refresh tokens have been removed; use Ory Hydra tokens.")
 
 
 async def decode_token_with_key_rotation(token: str, db: AsyncSession) -> Optional[dict]:
-    """
-    解码 JWT 令牌（支持密钥轮换）
-    首先尝试使用当前密钥，如果失败则根据 kid 查找对应密钥
-    """
-    from app.core.jwt_key_manager import jwt_key_manager
-    
-    # 首先尝试不解码头部获取 kid
-    try:
-        # 解析 JWT 头部获取密钥ID
-        header = jwt.get_unverified_header(token)
-        key_id = header.get("kid")
-        
-        if key_id:
-            # 使用对应密钥验证
-            secret = await jwt_key_manager.get_key_by_id(db, key_id)
-            if secret:
-                try:
-                    payload = jwt.decode(token, secret, algorithms=[settings.ALGORITHM])
-                    return payload
-                except JWTError:
-                    pass
-    except Exception:
-        pass
-    
-    # 尝试使用当前主密钥
-    try:
-        secret_key = jwt_key_manager.get_current_key()
-        payload = jwt.decode(token, secret_key, algorithms=[settings.ALGORITHM])
-        return payload
-    except JWTError:
-        pass
-    
-    # 最后尝试使用配置中的密钥（向后兼容）
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        return payload
-    except JWTError:
-        return None
+    return None
 
 
 async def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ) -> User:
-    """获取当前登录用户（支持密钥轮换）"""
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="无法验证凭据",
+        detail="无法验证 Ory 凭据",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    
-    if credentials is None:
-        if settings.debug_auth_enabled:
-            return await get_or_create_debug_user(db)
+
+    if credentials is None or not credentials.credentials:
         raise credentials_exception
-    
+
     token = credentials.credentials
-    
-    # 使用支持密钥轮换的解码方法
-    payload = await decode_token_with_key_rotation(token, db)
-    
-    if payload is None:
-        if settings.debug_auth_enabled:
-            return await get_or_create_debug_user(db)
+    token_data = await _introspect_token(token)
+    if not token_data.get("active"):
         raise credentials_exception
-    
-    # 检查令牌类型
-    if payload.get("type") != "access":
-        raise credentials_exception
-    
-    user_id: str = payload.get("sub")
-    if user_id is None:
-        raise credentials_exception
-    
-    # 查询用户
-    result = await db.execute(
-        select(User)
-        .options(
-            selectinload(User.permission_groups).selectinload(PermissionGroup.permissions),
-            selectinload(User.permission_groups).selectinload(
-                PermissionGroup.inherited_groups
-            ).selectinload(PermissionGroup.permissions),
-            selectinload(User.permission_groups).selectinload(PermissionGroup.parent),
-        )
-        .where(User.id == int(user_id))
-        .where(User.deleted_at.is_(None))
-        .execution_options(populate_existing=True)
-    )
-    user = result.scalar_one_or_none()
-    
-    if user is None:
-        raise credentials_exception
-    
+
+    _require_scopes(token_data)
+    claims = await _claims_from_token_data(token, token_data)
+    user = await _get_or_create_ory_user(db, claims)
+
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="用户已被禁用"
+            detail="用户已被禁用",
         )
-    
+
     return user
 
 
@@ -189,7 +80,6 @@ async def get_current_user_optional(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: AsyncSession = Depends(get_db),
 ) -> Optional[User]:
-    """Return the logged-in user when a valid bearer token is present."""
     if credentials is None:
         return None
 
@@ -200,147 +90,301 @@ async def get_current_user_optional(
 
 
 def require_verified_user(current_user: User = Depends(get_current_user)) -> User:
-    """Require a verified email address for creator/publishing actions."""
-    if current_user.is_admin or current_user.email_verified_at is not None:
-        return current_user
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="请先完成邮箱验证",
-    )
+    """Ory-authenticated users are accepted for Market publishing actions."""
+    return current_user
 
 
 async def get_or_create_debug_user(db: AsyncSession) -> User:
-    """获取或创建调试用户。仅在 settings.debug_auth_enabled 为 True 时调用。"""
-    result = await db.execute(
-        select(User)
-        .options(
-            selectinload(User.permission_groups).selectinload(PermissionGroup.permissions),
-            selectinload(User.permission_groups).selectinload(
-                PermissionGroup.inherited_groups
-            ).selectinload(PermissionGroup.permissions),
-            selectinload(User.permission_groups).selectinload(PermissionGroup.parent),
-        )
-        .where(User.username == settings.DEBUG_AUTH_USERNAME)
-        .execution_options(populate_existing=True)
-    )
-    user = result.scalar_one_or_none()
-
-    if user is None:
-        user = User(
-            username=settings.DEBUG_AUTH_USERNAME,
-            email=settings.DEBUG_AUTH_EMAIL,
-            hashed_password=pwd_context.hash("debug-password"),
-            display_name="调试用户",
-            is_active=True,
-            is_admin=settings.DEBUG_AUTH_IS_ADMIN,
-        )
-        db.add(user)
-        await db.commit()
-        await db.refresh(user)
-    elif (
-        user.email != settings.DEBUG_AUTH_EMAIL
-        or user.is_admin != settings.DEBUG_AUTH_IS_ADMIN
-        or not user.is_active
-    ):
-        user.email = settings.DEBUG_AUTH_EMAIL
-        user.is_admin = settings.DEBUG_AUTH_IS_ADMIN
-        user.is_active = True
-        await db.commit()
-        await db.refresh(user)
-
-    return user
+    raise RuntimeError("Debug auth has been removed; use Ory Auth Web.")
 
 
 async def get_current_active_user(current_user: User = Depends(get_current_user)) -> User:
-    """获取当前活跃用户"""
     if not current_user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="用户未激活"
+            detail="用户未激活",
         )
     return current_user
 
 
 async def get_current_admin_user(current_user: User = Depends(get_current_user)) -> User:
-    """获取当前管理员用户"""
     if not current_user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="需要管理员权限"
+            detail="需要管理员权限",
         )
     return current_user
 
 
 class RoleChecker:
-    """角色检查依赖类"""
-    
     def __init__(self, allowed_roles: list):
         self.allowed_roles = allowed_roles
-    
+
     def __call__(self, user: User = Depends(get_current_user)):
         if not user.is_admin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="权限不足"
+                detail="权限不足",
             )
         return user
 
 
 class PermissionChecker:
-    """权限检查依赖类"""
-    
     def __init__(self, permission_code: str):
         self.permission_code = permission_code
-    
+
     def __call__(self, user: User = Depends(get_current_user)):
         if not user.has_permission(self.permission_code):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"需要权限: {self.permission_code}"
+                detail=f"需要权限: {self.permission_code}",
             )
         return user
 
 
 class AnyPermissionChecker:
-    """任意权限检查依赖类"""
-    
     def __init__(self, permission_codes: list):
         self.permission_codes = permission_codes
-    
+
     def __call__(self, user: User = Depends(get_current_user)):
         if not user.has_any_permission(self.permission_codes):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"需要以下任意权限: {', '.join(self.permission_codes)}"
+                detail=f"需要以下任意权限: {', '.join(self.permission_codes)}",
             )
         return user
 
 
 class AllPermissionsChecker:
-    """所有权限检查依赖类"""
-    
     def __init__(self, permission_codes: list):
         self.permission_codes = permission_codes
-    
+
     def __call__(self, user: User = Depends(get_current_user)):
         if not user.has_all_permissions(self.permission_codes):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"需要以下所有权限: {', '.join(self.permission_codes)}"
+                detail=f"需要以下所有权限: {', '.join(self.permission_codes)}",
             )
         return user
 
 
 def require_permission(permission_code: str):
-    """装饰器：需要指定权限"""
     return Depends(PermissionChecker(permission_code))
 
 
 def require_any_permission(permission_codes: list):
-    """装饰器：需要任意一个权限"""
     return Depends(AnyPermissionChecker(permission_codes))
 
 
 def require_all_permissions(permission_codes: list):
-    """装饰器：需要所有权限"""
     return Depends(AllPermissionsChecker(permission_codes))
+
+
+async def _introspect_token(token: str) -> dict[str, Any]:
+    url = f"{settings.ORY_HYDRA_ADMIN_URL.rstrip('/')}/admin/oauth2/introspect"
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.post(
+                url,
+                data={"token": token},
+                headers={"accept": "application/json"},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Ory Hydra introspection 不可用",
+        ) from exc
+
+    if response.status_code in {400, 401, 403}:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="无法验证 Ory 凭据",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not response.is_success:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Ory Hydra introspection 失败",
+        )
+    return response.json()
+
+
+async def _claims_from_token_data(token: str, token_data: dict[str, Any]) -> dict[str, Any]:
+    ext = token_data.get("ext")
+    claims: dict[str, Any] = ext if isinstance(ext, dict) else {}
+    subject = _string_claim(claims, "sub") or _string_claim(claims, "identity_id") or _string_claim(token_data, "sub")
+
+    if not subject:
+        userinfo = await _fetch_userinfo(token)
+        claims = {**userinfo, **claims}
+        subject = _string_claim(claims, "sub") or _string_claim(claims, "identity_id")
+
+    if not subject:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Ory token 缺少 subject",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return {
+        "sub": subject,
+        "email": _string_claim(claims, "email"),
+        "email_verified": _bool_claim(claims, "email_verified"),
+        "name": _string_claim(claims, "name"),
+        "preferred_username": _string_claim(claims, "preferred_username"),
+        "client_id": _string_claim(token_data, "client_id"),
+        "scope": _string_claim(token_data, "scope"),
+    }
+
+
+async def _fetch_userinfo(token: str) -> dict[str, Any]:
+    url = f"{settings.ORY_HYDRA_PUBLIC_URL.rstrip('/')}/userinfo"
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(
+                url,
+                headers={"accept": "application/json", "authorization": f"Bearer {token}"},
+            )
+    except httpx.HTTPError:
+        return {}
+
+    if not response.is_success:
+        return {}
+    payload = response.json()
+    return payload if isinstance(payload, dict) else {}
+
+
+def _require_scopes(token_data: dict[str, Any]) -> None:
+    required = {scope.strip() for scope in settings.ORY_REQUIRED_SCOPES if scope.strip()}
+    if not required:
+        return
+
+    granted = set((_string_claim(token_data, "scope") or "").split())
+    missing = required - granted
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Ory token 缺少 scope: {', '.join(sorted(missing))}",
+        )
+
+
+async def _get_or_create_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
+    subject = claims["sub"]
+    now = utc_now()
+    user = await _load_user_by_subject(db, subject)
+    email = _email_from_claims(claims)
+    is_bootstrap_admin = _is_bootstrap_admin_email(claims.get("email"))
+
+    if user is None and claims.get("email_verified"):
+        user = await _load_user_by_email(db, email)
+        if user is not None and not user.ory_subject:
+            user.ory_subject = subject
+
+    if user is None:
+        user = User(
+            ory_subject=subject,
+            username=await _unique_username(db, _username_from_claims(claims)),
+            email=email,
+            display_name=claims.get("name") or claims.get("preferred_username"),
+            hashed_password="",
+            is_active=True,
+            is_admin=is_bootstrap_admin,
+            must_change_password=False,
+            email_verified_at=now if claims.get("email_verified") else None,
+            last_login=now,
+        )
+        db.add(user)
+        await db.commit()
+        return await _load_user_by_subject(db, subject) or user
+
+    user.email = email
+    user.display_name = claims.get("name") or user.display_name
+    user.last_login = now
+    if claims.get("email_verified") and user.email_verified_at is None:
+        user.email_verified_at = now
+    if is_bootstrap_admin and not user.is_admin:
+        user.is_admin = True
+
+    await db.commit()
+    return await _load_user_by_subject(db, subject) or user
+
+
+def _user_load_options():
+    return (
+        selectinload(User.permission_groups).selectinload(PermissionGroup.permissions),
+        selectinload(User.permission_groups)
+        .selectinload(PermissionGroup.inherited_groups)
+        .selectinload(PermissionGroup.permissions),
+        selectinload(User.permission_groups).selectinload(PermissionGroup.parent),
+    )
+
+
+async def _load_user_by_subject(db: AsyncSession, subject: str) -> User | None:
+    result = await db.execute(
+        select(User)
+        .options(*_user_load_options())
+        .where(User.ory_subject == subject)
+        .where(User.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
+async def _load_user_by_email(db: AsyncSession, email: str) -> User | None:
+    result = await db.execute(
+        select(User)
+        .options(*_user_load_options())
+        .where(User.email == email)
+        .where(User.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
+async def _unique_username(db: AsyncSession, desired: str) -> str:
+    base = desired[:50]
+    candidate = base
+    suffix = 2
+    while await db.scalar(select(User.id).where(User.username == candidate)):
+        suffix_text = f"-{suffix}"
+        candidate = f"{base[:50 - len(suffix_text)]}{suffix_text}"
+        suffix += 1
+    return candidate
+
+
+def _username_from_claims(claims: dict[str, Any]) -> str:
+    raw = claims.get("preferred_username") or claims.get("email") or claims["sub"]
+    raw = str(raw).split("@", 1)[0]
+    username = re.sub(r"[^A-Za-z0-9_-]+", "-", raw).strip("-_").lower()
+    if len(username) < 3:
+        username = f"ory-{username or 'user'}"
+    return username
+
+
+def _email_from_claims(claims: dict[str, Any]) -> str:
+    email = claims.get("email")
+    if isinstance(email, str) and email.strip():
+        return email.strip().lower()
+    subject = re.sub(r"[^A-Za-z0-9._-]+", "-", str(claims["sub"])).strip("-")
+    return f"{subject or 'ory-user'}@ory.local".lower()
+
+
+def _is_bootstrap_admin_email(email: Any) -> bool:
+    if not isinstance(email, str) or not email.strip():
+        return False
+    admin_emails = {item.strip().lower() for item in settings.MARKET_BOOTSTRAP_ADMIN_EMAILS}
+    return email.strip().lower() in admin_emails
+
+
+def _string_claim(source: dict[str, Any], key: str) -> str | None:
+    value = source.get(key)
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _bool_claim(source: dict[str, Any], key: str) -> bool:
+    value = source.get(key)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.lower() in {"true", "1", "yes"}
+    return False

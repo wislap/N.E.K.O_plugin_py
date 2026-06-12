@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Search, Github, Menu, X, Cat, LogOut, Package, Upload, ShieldCheck, Bell } from 'lucide-react';
+import { Search, Github, Menu, X, Cat, LogOut, Package, Upload, ShieldCheck, Bell, Settings } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { authApi } from '@/services/auth';
+import { authAccountUrl, authLogoutUrl, clearOrySession } from '@/services/oauth';
 import { notificationsApi } from '@/services/notifications';
 import type { Notification, User as ApiUser } from '@/services/types';
 import { adminApi, hasAnyAdminAccess } from '@/services/adminApi';
@@ -231,14 +232,11 @@ export function Header() {
         }
       });
     }
-    localStorage.removeItem('token');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('currentUser');
+    clearOrySession();
     setCurrentUser(null);
     setNotifications([]);
     setUnreadCount(0);
-    window.dispatchEvent(new Event('auth:changed'));
-    navigate('/');
+    window.location.assign(authLogoutUrl(`${window.location.origin}/#/`));
   };
 
   const openNotification = async (notification: Notification) => {
@@ -425,6 +423,17 @@ export function Header() {
                           管理员面板
                         </Link>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeMobileMenu();
+                          window.location.assign(authAccountUrl());
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-4 py-3 text-left text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
+                      >
+                        <Settings className="h-4 w-4" />
+                        账号设置
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -650,6 +659,13 @@ export function Header() {
                     >
                       <Upload className="h-4 w-4" />
                       上传插件
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
+                      onClick={() => window.location.assign(authAccountUrl())}
+                    >
+                      <Settings className="h-4 w-4" />
+                      账号设置
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"

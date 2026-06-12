@@ -19,7 +19,6 @@ from app.routers import (
     versions,
     zones,
 )
-from app.routers.oauth import router as oauth_router
 from app.routers.admin import categories as admin_categories
 from app.routers.admin import dashboard as admin_dashboard
 from app.routers.admin import logs as admin_logs
@@ -96,7 +95,6 @@ app.include_router(versions.router, prefix="/api/v1", tags=["versions"])
 app.include_router(signatures.router, prefix="/api/v1/signatures", tags=["signatures"])
 app.include_router(notifications.router, prefix="/api/v1/notifications", tags=["notifications"])
 app.include_router(submissions.router, prefix="/api/v1", tags=["review-submissions"])
-app.include_router(oauth_router, prefix="/api/v1", tags=["oauth"])
 app.include_router(me_installs.router, prefix="/api/v1", tags=["me-installs"])
 app.include_router(admin_dashboard.router, prefix="/api/v1/admin", tags=["admin-dashboard"])
 app.include_router(admin_review.router, prefix="/api/v1/admin", tags=["admin-review"])

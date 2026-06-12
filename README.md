@@ -8,7 +8,7 @@
 - **SQLAlchemy 2.0**: ORM 数据库工具
 - **SQLite**: 轻量级数据库（使用 aiosqlite 支持异步）
 - **Pydantic**: 数据验证和序列化
-- **JWT**: 身份认证
+- **Ory Hydra/Kratos**: OAuth2/OIDC 身份认证（本地 PoC）
 - **GitHub API**: 拉取仓库代码
 - **OpenAI API**: AI 自动审核
 - **ECDSA (P-256)**: 椭圆曲线数字签名
@@ -23,7 +23,7 @@
 │   ├── core/                # 核心配置
 │   │   ├── config.py        # 应用配置
 │   │   ├── database.py      # 数据库连接
-│   │   ├── security.py      # JWT 认证
+│   │   ├── security.py      # Ory bearer token 认证
 │   │   └── crypto.py        # EC 签名加密
 │   ├── models/              # 数据模型
 │   │   ├── plugin.py        # 插件模型
@@ -40,7 +40,6 @@
 │   │   ├── category_service.py
 │   │   ├── review_service.py
 │   │   ├── version_service.py
-│   │   ├── auth_service.py
 │   │   ├── github_service.py
 │   │   ├── ai_review_service.py
 │   │   ├── plugin_review_service.py

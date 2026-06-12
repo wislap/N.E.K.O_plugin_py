@@ -81,6 +81,14 @@ class Settings(BaseSettings):
     SMTP_SSL: bool = False
     SMTP_TLS: bool = True
     SMTP_FROM: Optional[str] = None  # 发件人地址
+
+    # Ory local PoC integration. Hydra admin is used for token introspection,
+    # and Hydra public is used for userinfo/token endpoints from trusted code.
+    ORY_HYDRA_ADMIN_URL: str = "http://127.0.0.1:4445"
+    ORY_HYDRA_PUBLIC_URL: str = "http://127.0.0.1:4444"
+    ORY_ISSUER: str = "http://127.0.0.1:4444/"
+    ORY_REQUIRED_SCOPES: List[str] = ["openid"]
+    MARKET_BOOTSTRAP_ADMIN_EMAILS: List[str] = []
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

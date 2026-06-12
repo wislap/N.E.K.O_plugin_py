@@ -5,8 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.security import PermissionChecker
 from app.models.user import User as UserModel
-from app.schemas.common import MessageResponse, PaginatedResponse
-from app.schemas.user import AdminUser, AdminUserCreate, UserUpdate
+from app.schemas.common import PaginatedResponse
+from app.schemas.user import AdminUser, UserUpdate
 from app.services.user_lifecycle_service import (
     UserLifecycleConflict,
     UserLifecycleService,
@@ -70,29 +70,6 @@ async def list_users(
     )
 
 
-@router.post("", response_model=AdminUser, status_code=status.HTTP_201_CREATED)
-async def create_user(
-    create_data: AdminUserCreate,
-    current_user: UserModel = Depends(require_user_management),
-    db: AsyncSession = Depends(get_db),
-):
-    service = UserLifecycleService()
-    try:
-        return await service.create_user(
-            db,
-            username=create_data.username,
-            email=create_data.email,
-            password=create_data.password,
-            display_name=create_data.display_name,
-            is_active=create_data.is_active,
-            is_admin=create_data.is_admin,
-            role_ids=create_data.role_ids,
-            operator=current_user,
-        )
-    except (LookupError, PermissionError, UserLifecycleConflict, ValueError) as e:
-        raise _map_lifecycle_error(e)
-
-
 @router.put("/{user_id}", response_model=AdminUser)
 async def update_user(
     user_id: int,
@@ -101,22 +78,18 @@ async def update_user(
     db: AsyncSession = Depends(get_db),
 ):
     service = UserLifecycleService()
-    update_dict = update_data.model_dump(exclude_unset=True)
+    allowed_fields = {"is_active", "is_admin"}
+    update_dict = {
+        key: value
+        for key, value in update_data.model_dump(exclude_unset=True).items()
+        if key in allowed_fields
+    }
+    if not update_dict:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="只能调整 Market 访问状态或超级管理员标记",
+        )
     try:
         return await service.update_user(db, user_id, update_dict, operator=current_user)
     except (LookupError, PermissionError, UserLifecycleConflict, ValueError) as e:
         raise _map_lifecycle_error(e)
-
-
-@router.delete("/{user_id}", response_model=MessageResponse)
-async def delete_user(
-    user_id: int,
-    current_user: UserModel = Depends(require_user_management),
-    db: AsyncSession = Depends(get_db),
-):
-    service = UserLifecycleService()
-    try:
-        await service.delete_user(db, user_id, operator=current_user)
-    except (LookupError, PermissionError, UserLifecycleConflict, ValueError) as e:
-        raise _map_lifecycle_error(e)
-    return MessageResponse(message="用户已删除")

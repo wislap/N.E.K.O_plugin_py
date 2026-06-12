@@ -3,26 +3,17 @@ import {
   Ban,
   Calendar,
   CheckCircle,
-  ChevronLeft,
-  ChevronRight,
   Edit,
   Mail,
-  MoreHorizontal,
-  Plus,
   Search,
   Shield,
-  Trash2,
   User
 } from "lucide-react";
 import { useAdminSession } from "@/admin/session";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardHeader
-} from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -31,12 +22,17 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger
-} from "@/components/ui/dropdown-menu";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -45,40 +41,9 @@ import {
   TableHeader,
   TableRow
 } from "@/components/ui/table";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Switch } from "@/components/ui/switch";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from "@/components/ui/select";
 import { adminApi, type Role, type User as UserType } from "@/services/adminApi";
 import { notifySuccess, reportError } from "@/lib/error-reporting";
 import { toast } from "sonner";
-
-type UserForm = {
-  username: string;
-  email: string;
-  display_name?: string;
-  password?: string;
-  is_admin: boolean;
-  is_active: boolean;
-  role_ids: number[];
-};
-
-const emptyUserForm: UserForm = {
-  username: "",
-  email: "",
-  display_name: "",
-  password: "",
-  is_admin: false,
-  is_active: true,
-  role_ids: []
-};
 
 function roleIds(user: UserType | null) {
   return user?.roles?.map((role) => role.id) ?? [];
@@ -103,11 +68,10 @@ export default function AdminUsers() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [selectedUser, setSelectedUser] = useState<UserType | null>(null);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [createForm, setCreateForm] = useState<UserForm>(emptyUserForm);
-  const [editForm, setEditForm] = useState<UserForm>(emptyUserForm);
+  const [editIsAdmin, setEditIsAdmin] = useState(false);
+  const [editIsActive, setEditIsActive] = useState(true);
+  const [editRoleIds, setEditRoleIds] = useState<number[]>([]);
 
   const currentLevel = sessionPermissions?.level ?? 0;
   const isSuperAdmin = Boolean(sessionPermissions?.is_super_admin || sessionPermissions?.is_admin);
@@ -136,12 +100,12 @@ export default function AdminUsers() {
   }, [searchQuery]);
 
   useEffect(() => {
-    fetchUsers();
+    void fetchUsers();
   }, [debouncedSearch, page, pageSize]);
 
   useEffect(() => {
     if (canAssignRoles) {
-      fetchRoles();
+      void fetchRoles();
     }
   }, [canAssignRoles]);
 
@@ -157,12 +121,7 @@ export default function AdminUsers() {
     return (user.level ?? 0) < currentLevel;
   };
 
-  const canEditUser = (user: UserType | null) => {
-    if (!user) return false;
-    return isCurrentUser(user) || canManageUser(user);
-  };
-
-  const fetchUsers = async () => {
+  async function fetchUsers() {
     try {
       setIsLoading(true);
       const data = await adminApi.getUsers({
@@ -175,8 +134,8 @@ export default function AdminUsers() {
       setTotalPages(data.total_pages ?? 0);
     } catch (error) {
       reportError(error, {
-        title: "获取用户列表失败",
-        userMessage: "无法加载用户列表，请稍后重试。",
+        title: "获取成员列表失败",
+        userMessage: "无法加载 Market 成员，请稍后重试。",
         context: { module: "admin.users", action: "fetchUsers", debouncedSearch, page, pageSize }
       });
       setUsers([]);
@@ -185,9 +144,9 @@ export default function AdminUsers() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }
 
-  const fetchRoles = async () => {
+  async function fetchRoles() {
     try {
       setIsRolesLoading(true);
       const data = await adminApi.getRoles();
@@ -202,193 +161,86 @@ export default function AdminUsers() {
     } finally {
       setIsRolesLoading(false);
     }
-  };
+  }
 
-  const handleEdit = (user: UserType) => {
-    if (!canEditUser(user)) return;
+  function handleEdit(user: UserType) {
+    if (!isCurrentUser(user) && !canManageUser(user)) {
+      return;
+    }
     setSelectedUser(user);
-    setEditForm({
-      username: user.username,
-      email: user.email,
-      is_admin: user.is_admin,
-      is_active: user.is_active,
-      role_ids: roleIds(user)
-    });
+    setEditIsAdmin(user.is_admin);
+    setEditIsActive(user.is_active);
+    setEditRoleIds(roleIds(user));
     setIsEditOpen(true);
-  };
+  }
 
-  const handleCreateOpen = () => {
-    setCreateForm(emptyUserForm);
-    setIsCreateOpen(true);
-  };
-
-  const handleCreate = async () => {
-    const username = createForm.username.trim();
-    const email = createForm.email.trim();
-    const password = createForm.password ?? "";
-    const displayName = createForm.display_name?.trim();
-
-    if (!username || !email || !password) {
-      toast.error("请填写用户名、邮箱和初始密码");
-      return;
-    }
-    if (password.length < 6) {
-      toast.error("初始密码至少 6 个字符");
-      return;
-    }
-    if (createForm.is_admin && !isSuperAdmin) {
-      toast.error("只有超级管理员可以创建超级管理员");
-      return;
-    }
-    if (!createForm.is_admin && createForm.role_ids.length > 0 && !canAssignRoles) {
-      toast.error("需要角色管理权限才能分配角色");
-      return;
-    }
-
-    try {
-      await adminApi.createUser({
-        username,
-        email,
-        password,
-        display_name: displayName || null,
-        is_active: createForm.is_active,
-        is_admin: createForm.is_admin,
-        role_ids: createForm.is_admin ? [] : createForm.role_ids
-      });
-      await fetchUsers();
-      setIsCreateOpen(false);
-      notifySuccess("用户已创建");
-    } catch (error) {
-      reportError(error, {
-        title: "创建用户失败",
-        userMessage: "用户创建失败，请检查输入、角色或权限。",
-        context: { module: "admin.users", action: "createUser", username }
-      });
-    }
-  };
-
-  const handleSave = async () => {
+  async function handleSave() {
     if (!selectedUser) return;
     const isSelf = isCurrentUser(selectedUser);
 
-    if (isSelf && selectedUser.is_admin && !editForm.is_admin) {
+    if (isSelf && selectedUser.is_admin && !editIsAdmin) {
       toast.error("不能降级当前登录用户");
-      setEditForm((form) => ({ ...form, is_admin: true }));
+      setEditIsAdmin(true);
       return;
     }
-    if (isSelf && selectedUser.is_active && !editForm.is_active) {
+    if (isSelf && selectedUser.is_active && !editIsActive) {
       toast.error("不能禁用当前登录用户");
-      setEditForm((form) => ({ ...form, is_active: true }));
+      setEditIsActive(true);
       return;
     }
     if (!isSelf && !canManageUser(selectedUser)) {
-      toast.error("只能管理等级低于自己的用户");
+      toast.error("只能管理等级低于自己的成员");
       return;
     }
 
     try {
-      const payload: Partial<UserType> = {
-        username: editForm.username,
-        email: editForm.email
-      };
+      const payload: Partial<UserType> = {};
       if (!isSelf) {
-        payload.is_active = editForm.is_active;
+        payload.is_active = editIsActive;
       }
       if (isSuperAdmin && !isSelf) {
-        payload.is_admin = editForm.is_admin;
+        payload.is_admin = editIsAdmin;
       }
 
-      await adminApi.updateUser(selectedUser.id, payload);
+      if (Object.keys(payload).length > 0) {
+        await adminApi.updateUser(selectedUser.id, payload);
+      }
 
       const originalRoleIds = roleIds(selectedUser);
       const shouldAssignRoles =
         canAssignRoles &&
         !isSelf &&
-        !editForm.is_admin &&
-        !sameIds(originalRoleIds, editForm.role_ids);
+        !editIsAdmin &&
+        !sameIds(originalRoleIds, editRoleIds);
       if (shouldAssignRoles) {
-        await adminApi.assignRolesToUser(selectedUser.id, editForm.role_ids);
+        await adminApi.assignRolesToUser(selectedUser.id, editRoleIds);
       }
 
       await fetchUsers();
       setIsEditOpen(false);
-      notifySuccess("用户已更新");
+      notifySuccess("成员权限已更新");
     } catch (error) {
       reportError(error, {
-        title: "更新用户失败",
-        userMessage: "用户信息保存失败，请检查输入或权限。",
+        title: "更新成员失败",
+        userMessage: "成员权限保存失败，请检查角色或权限边界。",
         context: { module: "admin.users", action: "updateUser", userId: selectedUser.id }
       });
     }
-  };
+  }
 
-  const handleDelete = async () => {
-    if (!selectedUser) return;
-    if (isCurrentUser(selectedUser)) {
-      toast.error("不能删除当前登录用户");
-      setIsDeleteOpen(false);
-      return;
-    }
-    if (!canManageUser(selectedUser)) {
-      toast.error("只能删除等级低于自己的用户");
-      setIsDeleteOpen(false);
-      return;
-    }
-    try {
-      await adminApi.deleteUser(selectedUser.id);
-      await fetchUsers();
-      setIsDeleteOpen(false);
-      notifySuccess("用户已删除");
-    } catch (error) {
-      reportError(error, {
-        title: "删除用户失败",
-        userMessage: "删除用户失败，请检查权限或用户状态。",
-        context: { module: "admin.users", action: "deleteUser", userId: selectedUser.id }
-      });
-    }
-  };
+  function toggleEditRole(roleId: number) {
+    setEditRoleIds((prev) => (
+      prev.includes(roleId)
+        ? prev.filter((id) => id !== roleId)
+        : [...prev, roleId]
+    ));
+  }
 
-  const handleToggleActive = async (user: UserType) => {
-    if (!canManageUser(user)) {
-      toast.error("只能管理等级低于自己的用户");
-      return;
-    }
-    try {
-      await adminApi.updateUser(user.id, { is_active: !user.is_active });
-      await fetchUsers();
-      notifySuccess(user.is_active ? "用户已禁用" : "用户已启用");
-    } catch (error) {
-      reportError(error, {
-        title: "切换用户状态失败",
-        userMessage: "用户状态切换失败，请检查权限。",
-        context: { module: "admin.users", action: "toggleActive", userId: user.id }
-      });
-    }
-  };
-
-  const toggleEditRole = (roleId: number) => {
-    setEditForm((prev) => ({
-      ...prev,
-      role_ids: prev.role_ids.includes(roleId)
-        ? prev.role_ids.filter((id) => id !== roleId)
-        : [...prev.role_ids, roleId]
-    }));
-  };
-
-  const toggleCreateRole = (roleId: number) => {
-    setCreateForm((prev) => ({
-      ...prev,
-      role_ids: prev.role_ids.includes(roleId)
-        ? prev.role_ids.filter((id) => id !== roleId)
-        : [...prev.role_ids, roleId]
-    }));
-  };
-
-  const renderUserRoles = (user: UserType) => {
+  function renderUserRoles(user: UserType) {
     if (user.is_admin) {
       return (
-        <Badge className="bg-violet-500/10 text-violet-600 border-violet-500/20 hover:bg-violet-500/10">
-          <Shield className="h-3 w-3 mr-1" />
+        <Badge className="border-violet-500/20 bg-violet-500/10 text-violet-600 hover:bg-violet-500/10">
+          <Shield className="mr-1 h-3 w-3" />
           超级管理员
         </Badge>
       );
@@ -398,8 +250,8 @@ export default function AdminUsers() {
     if (userRoles.length === 0) {
       return (
         <Badge variant="outline">
-          <User className="h-3 w-3 mr-1" />
-          普通用户
+          <User className="mr-1 h-3 w-3" />
+          普通成员
         </Badge>
       );
     }
@@ -416,7 +268,7 @@ export default function AdminUsers() {
         )}
       </div>
     );
-  };
+  }
 
   const selectedIsSelf = isCurrentUser(selectedUser);
   const selectedCanManage = canManageUser(selectedUser);
@@ -427,21 +279,15 @@ export default function AdminUsers() {
     canAssignRoles &&
     !selectedIsSelf &&
     selectedCanManage &&
-    !editForm.is_admin;
-  const showCreateSuperAdminControl = isSuperAdmin;
-  const showCreateRoleControl = canAssignRoles && !createForm.is_admin;
+    !editIsAdmin;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">用户管理</h2>
-          <p className="text-muted-foreground">管理用户账户、角色和等级边界</p>
-        </div>
-        <Button onClick={handleCreateOpen}>
-          <Plus className="mr-2 h-4 w-4" />
-          新建用户
-        </Button>
+      <div>
+        <h2 className="text-2xl font-bold">Market 成员</h2>
+        <p className="text-muted-foreground">
+          账号由 Ory 管理，这里只管理 Market 业务权限。
+        </p>
       </div>
 
       <Card>
@@ -451,7 +297,7 @@ export default function AdminUsers() {
             <Input
               placeholder="搜索用户名或邮箱..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(event) => setSearchQuery(event.target.value)}
               className="pl-10"
             />
           </div>
@@ -459,7 +305,7 @@ export default function AdminUsers() {
         <CardContent>
           <div className="mb-4 flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
             <div>
-              共 {total} 个用户
+              共 {total} 个成员
               {debouncedSearch && <span>，正在搜索 “{debouncedSearch}”</span>}
             </div>
             <div className="flex items-center gap-2">
@@ -485,43 +331,43 @@ export default function AdminUsers() {
           </div>
 
           {isLoading ? (
-            <div className="text-center py-8">加载中...</div>
+            <div className="py-8 text-center">加载中...</div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>用户</TableHead>
+                  <TableHead>成员</TableHead>
                   <TableHead>邮箱</TableHead>
+                  <TableHead>Ory Subject</TableHead>
                   <TableHead>角色</TableHead>
-                  <TableHead>等级</TableHead>
                   <TableHead>状态</TableHead>
-                  <TableHead>注册时间</TableHead>
+                  <TableHead>加入时间</TableHead>
                   <TableHead className="text-right">操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {users.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8">
-                      暂无用户数据
+                    <TableCell colSpan={7} className="py-8 text-center">
+                      暂无成员数据
                     </TableCell>
                   </TableRow>
                 ) : (
                   users.map((user) => {
                     const isSelf = isCurrentUser(user);
-                    const canManage = canManageUser(user);
-                    const canEdit = canEditUser(user);
-                    const hasActions = canEdit || canManage;
+                    const canEdit = isSelf || canManageUser(user);
                     return (
                       <TableRow key={user.id}>
                         <TableCell>
                           <div className="flex items-center gap-3">
-                            <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
+                            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
                               <User className="h-4 w-4 text-primary" />
                             </div>
                             <div>
-                              <div className="font-medium">{user.username}</div>
-                              {isSelf && <div className="text-xs text-muted-foreground">当前登录</div>}
+                              <div className="font-medium">{user.display_name || user.username}</div>
+                              <div className="text-xs text-muted-foreground">
+                                @{user.username}{isSelf ? " · 当前登录" : ""}
+                              </div>
                             </div>
                           </div>
                         </TableCell>
@@ -531,73 +377,37 @@ export default function AdminUsers() {
                             {user.email}
                           </div>
                         </TableCell>
+                        <TableCell>
+                          <code className="line-clamp-1 max-w-48 rounded bg-muted px-1.5 py-0.5 text-xs">
+                            {user.ory_subject || "-"}
+                          </code>
+                        </TableCell>
                         <TableCell>{renderUserRoles(user)}</TableCell>
                         <TableCell>
-                          <Badge variant="outline">等级 {user.level ?? 0}</Badge>
-                        </TableCell>
-                        <TableCell>
                           {user.is_active ? (
-                            <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-500/20">
-                              <CheckCircle className="h-3 w-3 mr-1" />
-                              正常
+                            <Badge variant="outline" className="border-green-500/20 bg-green-500/10 text-green-600">
+                              <CheckCircle className="mr-1 h-3 w-3" />
+                              可访问 Market
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-500/20">
-                              <Ban className="h-3 w-3 mr-1" />
-                              已禁用
+                            <Badge variant="outline" className="border-red-500/20 bg-red-500/10 text-red-600">
+                              <Ban className="mr-1 h-3 w-3" />
+                              已阻止
                             </Badge>
                           )}
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-1 text-muted-foreground text-sm">
+                          <div className="flex items-center gap-1 text-sm text-muted-foreground">
                             <Calendar className="h-3 w-3" />
                             {new Date(user.created_at).toLocaleDateString()}
                           </div>
                         </TableCell>
                         <TableCell className="text-right">
-                          {hasActions && (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon">
-                                  <MoreHorizontal className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                {canEdit && (
-                                  <DropdownMenuItem onClick={() => handleEdit(user)}>
-                                    <Edit className="h-4 w-4 mr-2" />
-                                    编辑
-                                  </DropdownMenuItem>
-                                )}
-                                {canManage && (
-                                  <DropdownMenuItem onClick={() => handleToggleActive(user)}>
-                                    {user.is_active ? (
-                                      <>
-                                        <Ban className="h-4 w-4 mr-2" />
-                                        禁用
-                                      </>
-                                    ) : (
-                                      <>
-                                        <CheckCircle className="h-4 w-4 mr-2" />
-                                        启用
-                                      </>
-                                    )}
-                                  </DropdownMenuItem>
-                                )}
-                                {canManage && (
-                                  <DropdownMenuItem
-                                    className="text-red-500"
-                                    onClick={() => {
-                                      setSelectedUser(user);
-                                      setIsDeleteOpen(true);
-                                    }}
-                                  >
-                                    <Trash2 className="h-4 w-4 mr-2" />
-                                    删除
-                                  </DropdownMenuItem>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
+                          {canEdit && (
+                            <Button variant="ghost" size="sm" onClick={() => handleEdit(user)}>
+                              <Edit className="mr-2 h-4 w-4" />
+                              权限
+                            </Button>
                           )}
                         </TableCell>
                       </TableRow>
@@ -620,7 +430,6 @@ export default function AdminUsers() {
                   onClick={() => setPage((current) => Math.max(1, current - 1))}
                   disabled={page <= 1}
                 >
-                  <ChevronLeft className="h-4 w-4 mr-1" />
                   上一页
                 </Button>
                 <Button
@@ -630,7 +439,6 @@ export default function AdminUsers() {
                   disabled={page >= totalPages}
                 >
                   下一页
-                  <ChevronRight className="h-4 w-4 ml-1" />
                 </Button>
               </div>
             </div>
@@ -639,246 +447,86 @@ export default function AdminUsers() {
       </Card>
 
       <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>编辑用户</DialogTitle>
-            <DialogDescription>修改用户资料和后台角色</DialogDescription>
+            <DialogTitle>Market 权限</DialogTitle>
+            <DialogDescription>
+              账号资料来自 Ory，这里只调整 Market 内部访问和角色。
+            </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>用户名</Label>
-                <Input
-                  value={editForm.username}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, username: e.target.value })
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>邮箱</Label>
-                <Input
-                  type="email"
-                  value={editForm.email}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, email: e.target.value })
-                  }
-                />
-              </div>
-            </div>
 
-            {showSuperAdminControl && (
-              <div className="flex items-center justify-between rounded-md border p-3">
-                <div className="space-y-1">
-                  <Label>超级管理员</Label>
-                  <p className="text-xs text-muted-foreground">拥有全部权限和最高管理等级</p>
-                </div>
-                <Switch
-                  checked={editForm.is_admin}
-                  onCheckedChange={(checked) =>
-                    setEditForm({ ...editForm, is_admin: checked })
-                  }
-                />
+          {selectedUser && (
+            <div className="space-y-5">
+              <div className="rounded-lg border bg-muted/30 p-4 text-sm">
+                <div className="font-medium">{selectedUser.display_name || selectedUser.username}</div>
+                <div className="mt-1 text-muted-foreground">{selectedUser.email}</div>
+                <code className="mt-2 block break-all rounded bg-background px-2 py-1 text-xs">
+                  {selectedUser.ory_subject || "-"}
+                </code>
               </div>
-            )}
 
-            {showActiveControl && (
-              <div className="flex items-center justify-between rounded-md border p-3">
-                <Label>账户启用</Label>
-                <Switch
-                  checked={editForm.is_active}
-                  onCheckedChange={(checked) =>
-                    setEditForm({ ...editForm, is_active: checked })
-                  }
-                />
-              </div>
-            )}
-
-            {showRoleControl && (
-              <div className="space-y-2">
-                <Label>角色</Label>
-                <ScrollArea className="h-56 rounded-md border">
-                  <div className="space-y-2 p-3">
-                    {isRolesLoading ? (
-                      <div className="py-6 text-center text-sm text-muted-foreground">加载中...</div>
-                    ) : assignableRoles.length === 0 ? (
-                      <div className="py-6 text-center text-sm text-muted-foreground">暂无可分配角色</div>
-                    ) : (
-                      assignableRoles.map((role) => (
-                        <label
-                          key={role.id}
-                          className="flex items-start gap-3 rounded-md border p-3"
-                        >
-                          <Checkbox
-                            checked={editForm.role_ids.includes(role.id)}
-                            onCheckedChange={() => toggleEditRole(role.id)}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-2">
-                              <span className="font-medium">{role.name}</span>
-                              <Badge variant="outline">等级 {role.level}</Badge>
-                            </span>
-                            <span className="block truncate text-sm text-muted-foreground">
-                              {role.description || role.code}
-                            </span>
-                          </span>
-                        </label>
-                      ))
-                    )}
+              {showActiveControl && (
+                <div className="flex items-center justify-between rounded-lg border p-4">
+                  <div>
+                    <Label>Market 访问</Label>
+                    <p className="text-sm text-muted-foreground">只影响 Market，不影响 Ory 账号。</p>
                   </div>
-                </ScrollArea>
-              </div>
-            )}
-          </div>
+                  <Switch checked={editIsActive} onCheckedChange={setEditIsActive} />
+                </div>
+              )}
+
+              {showSuperAdminControl && (
+                <div className="flex items-center justify-between rounded-lg border p-4">
+                  <div>
+                    <Label>Market 超级管理员</Label>
+                    <p className="text-sm text-muted-foreground">拥有 Market 内所有业务权限。</p>
+                  </div>
+                  <Switch checked={editIsAdmin} onCheckedChange={setEditIsAdmin} />
+                </div>
+              )}
+
+              {showRoleControl && (
+                <div className="space-y-3">
+                  <Label>业务角色</Label>
+                  <ScrollArea className="h-56 rounded-lg border p-3">
+                    {isRolesLoading ? (
+                      <div className="py-6 text-center text-sm text-muted-foreground">角色加载中...</div>
+                    ) : assignableRoles.length === 0 ? (
+                      <div className="py-6 text-center text-sm text-muted-foreground">没有可分配角色</div>
+                    ) : (
+                      <div className="space-y-2">
+                        {assignableRoles.map((role) => (
+                          <label
+                            key={role.id}
+                            className="flex cursor-pointer items-start gap-3 rounded-lg p-2 hover:bg-muted"
+                          >
+                            <Checkbox
+                              checked={editRoleIds.includes(role.id)}
+                              onCheckedChange={() => toggleEditRole(role.id)}
+                              className="mt-1"
+                            />
+                            <span className="flex-1">
+                              <span className="font-medium">{role.name}</span>
+                              <span className="ml-2 text-xs text-muted-foreground">等级 {role.level}</span>
+                              {role.description && (
+                                <span className="block text-sm text-muted-foreground">{role.description}</span>
+                              )}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </ScrollArea>
+                </div>
+              )}
+            </div>
+          )}
+
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsEditOpen(false)}>
               取消
             </Button>
             <Button onClick={handleSave}>保存</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader>
-            <DialogTitle>新建用户</DialogTitle>
-            <DialogDescription>创建后台或普通用户账户</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>用户名</Label>
-                <Input
-                  value={createForm.username}
-                  onChange={(e) =>
-                    setCreateForm({ ...createForm, username: e.target.value })
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>邮箱</Label>
-                <Input
-                  type="email"
-                  value={createForm.email}
-                  onChange={(e) =>
-                    setCreateForm({ ...createForm, email: e.target.value })
-                  }
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>显示名称</Label>
-                <Input
-                  value={createForm.display_name ?? ""}
-                  onChange={(e) =>
-                    setCreateForm({ ...createForm, display_name: e.target.value })
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>初始密码</Label>
-                <Input
-                  type="password"
-                  value={createForm.password ?? ""}
-                  onChange={(e) =>
-                    setCreateForm({ ...createForm, password: e.target.value })
-                  }
-                />
-              </div>
-            </div>
-
-            {showCreateSuperAdminControl && (
-              <div className="flex items-center justify-between rounded-md border p-3">
-                <div className="space-y-1">
-                  <Label>超级管理员</Label>
-                  <p className="text-xs text-muted-foreground">拥有全部权限和最高管理等级</p>
-                </div>
-                <Switch
-                  checked={createForm.is_admin}
-                  onCheckedChange={(checked) =>
-                    setCreateForm({
-                      ...createForm,
-                      is_admin: checked,
-                      role_ids: checked ? [] : createForm.role_ids
-                    })
-                  }
-                />
-              </div>
-            )}
-
-            <div className="flex items-center justify-between rounded-md border p-3">
-              <Label>账户启用</Label>
-              <Switch
-                checked={createForm.is_active}
-                onCheckedChange={(checked) =>
-                  setCreateForm({ ...createForm, is_active: checked })
-                }
-              />
-            </div>
-
-            {showCreateRoleControl && (
-              <div className="space-y-2">
-                <Label>角色</Label>
-                <ScrollArea className="h-56 rounded-md border">
-                  <div className="space-y-2 p-3">
-                    {isRolesLoading ? (
-                      <div className="py-6 text-center text-sm text-muted-foreground">加载中...</div>
-                    ) : assignableRoles.length === 0 ? (
-                      <div className="py-6 text-center text-sm text-muted-foreground">暂无可分配角色</div>
-                    ) : (
-                      assignableRoles.map((role) => (
-                        <label
-                          key={role.id}
-                          className="flex items-start gap-3 rounded-md border p-3"
-                        >
-                          <Checkbox
-                            checked={createForm.role_ids.includes(role.id)}
-                            onCheckedChange={() => toggleCreateRole(role.id)}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-2">
-                              <span className="font-medium">{role.name}</span>
-                              <Badge variant="outline">等级 {role.level}</Badge>
-                            </span>
-                            <span className="block truncate text-sm text-muted-foreground">
-                              {role.description || role.code}
-                            </span>
-                          </span>
-                        </label>
-                      ))
-                    )}
-                  </div>
-                </ScrollArea>
-              </div>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsCreateOpen(false)}>
-              取消
-            </Button>
-            <Button onClick={handleCreate}>创建</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>确认删除</DialogTitle>
-            <DialogDescription>
-              确定要删除用户 "{selectedUser?.username}" 吗？此操作不可撤销。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDeleteOpen(false)}>
-              取消
-            </Button>
-            <Button variant="destructive" onClick={handleDelete}>
-              删除
-            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
