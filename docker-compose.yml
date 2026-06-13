@@ -9,6 +9,10 @@ services:
       DATABASE_URL: sqlite+aiosqlite:////data/plugin_market.db
       DEV_AUTO_CREATE_TABLES: "true"
       FRONTEND_BASE_URL: http://localhost:5173
+      ORY_HYDRA_ADMIN_URL: http://hydra:4445
+      ORY_HYDRA_PUBLIC_URL: http://hydra:4444
+      ORY_ISSUER: http://127.0.0.1:4444/
+      ORY_REQUIRED_SCOPES: '["openid"]'
       EMAIL_DELIVERY_MODE: log
       INITIAL_ADMIN_USERNAME: root
       INITIAL_ADMIN_EMAIL: root@example.com
@@ -20,6 +24,9 @@ services:
       - backend_data:/data
     ports:
       - "8000:8000"
+    networks:
+      - default
+      - auth_net
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
   frontend:
@@ -40,3 +47,8 @@ services:
 volumes:
   backend_data:
   frontend_node_modules:
+
+networks:
+  auth_net:
+    external: true
+    name: neko-auth-net

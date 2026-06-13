@@ -6,6 +6,12 @@ const STATE_KEY = "oryOAuthState";
 const VERIFIER_KEY = "oryOAuthCodeVerifier";
 const NEXT_KEY = "oryOAuthNext";
 
+type AuthScreen = "login" | "registration";
+
+type StartOryLoginOptions = {
+  screen?: AuthScreen;
+};
+
 type TokenResponse = {
   access_token?: string;
   refresh_token?: string;
@@ -36,11 +42,12 @@ export function clearOrySession() {
   window.dispatchEvent(new Event("auth:changed"));
 }
 
-export async function startOryLogin(nextPath: string = "/") {
+export async function startOryLogin(nextPath: string = "/", options: StartOryLoginOptions = {}) {
   const state = randomString();
   const verifier = randomString();
   const challenge = await pkceChallenge(verifier);
   const redirectUri = oauthRedirectUri();
+  const screen = options.screen ?? "login";
 
   sessionStorage.setItem(STATE_KEY, state);
   sessionStorage.setItem(VERIFIER_KEY, verifier);
@@ -53,7 +60,8 @@ export async function startOryLogin(nextPath: string = "/") {
     redirect_uri: redirectUri,
     state,
     code_challenge: challenge,
-    code_challenge_method: "S256"
+    code_challenge_method: "S256",
+    screen,
   });
 
   window.location.assign(`${HYDRA_PUBLIC_URL}/oauth2/auth?${params.toString()}`);

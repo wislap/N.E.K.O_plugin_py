@@ -8,6 +8,7 @@ import httpx
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from passlib.context import CryptContext
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -294,7 +295,14 @@ async def _get_or_create_ory_user(db: AsyncSession, claims: dict[str, Any]) -> U
             last_login=now,
         )
         db.add(user)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            existing = await _load_user_by_subject(db, subject)
+            if existing is not None:
+                return existing
+            raise
         return await _load_user_by_subject(db, subject) or user
 
     user.email = email

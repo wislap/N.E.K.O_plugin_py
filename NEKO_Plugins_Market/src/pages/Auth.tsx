@@ -4,9 +4,14 @@ import { Cat, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { startOryLogin } from "@/services/oauth";
 
-export function Auth() {
+type AuthProps = {
+  screen?: "login" | "registration";
+};
+
+export function Auth({ screen = "login" }: AuthProps) {
   const location = useLocation();
   const [error, setError] = useState("");
+  const isRegistration = screen === "registration";
   const searchParams = new URLSearchParams(location.search);
   const requestedNext = searchParams.get("next") || "/upload";
   const nextPath = requestedNext.startsWith("/") && !requestedNext.startsWith("//")
@@ -15,7 +20,7 @@ export function Auth() {
 
   const handleContinue = () => {
     setError("");
-    void startOryLogin(nextPath).catch((reason) => {
+    void startOryLogin(nextPath, { screen: isRegistration ? "registration" : "login" }).catch((reason) => {
       setError(reason instanceof Error ? reason.message : "无法启动 Ory 登录");
     });
   };
@@ -36,9 +41,9 @@ export function Auth() {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
             <LogIn className="h-6 w-6 text-primary" />
           </div>
-          <h1 className="text-2xl font-bold text-white">确认登录</h1>
+          <h1 className="text-2xl font-bold text-white">{isRegistration ? "确认注册" : "确认登录"}</h1>
           <p className="mt-2 text-sm text-slate-400">
-            点击继续后才会前往 Ory 账号系统，登录完成后回到当前 Market 页面。
+            点击继续后才会前往 Ory 账号系统，完成后回到当前 Market 页面。
           </p>
 
           {error && (
@@ -48,7 +53,7 @@ export function Auth() {
           )}
 
           <Button className="mt-6 w-full" onClick={handleContinue}>
-            继续登录
+            {isRegistration ? "继续注册" : "继续登录"}
           </Button>
         </div>
       </div>

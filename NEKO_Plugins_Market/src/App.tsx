@@ -24,7 +24,18 @@ function normalizeOAuthCallbackPath() {
   }
 }
 
-normalizeOAuthCallbackPath();
+function normalizeHashRoutePath() {
+  if (window.location.pathname === '/' || window.location.hash) {
+    return;
+  }
+  if (window.location.pathname === '/oauth/callback') {
+    normalizeOAuthCallbackPath();
+    return;
+  }
+  window.location.replace(`${window.location.origin}/#${window.location.pathname}${window.location.search}`);
+}
+
+normalizeHashRoutePath();
 
 function PageFallback() {
   return (
@@ -56,8 +67,8 @@ function PublicRoutes() {
           <Route path="/plugin/:id" element={withPublicSuspense(<PluginDetail />)} />
           <Route path="/upload" element={withPublicSuspense(<Upload />)} />
           <Route path="/my/plugins" element={withPublicSuspense(<MyPlugins />)} />
-          <Route path="/login" element={withPublicSuspense(<Auth />)} />
-          <Route path="/register" element={withPublicSuspense(<Auth />)} />
+          <Route path="/login" element={withPublicSuspense(<Auth screen="login" />)} />
+          <Route path="/register" element={withPublicSuspense(<Auth screen="registration" />)} />
           <Route path="/oauth/callback" element={withPublicSuspense(<OAuthCallback />)} />
           <Route path="/logout/complete" element={withPublicSuspense(<LogoutComplete />)} />
         </Routes>
