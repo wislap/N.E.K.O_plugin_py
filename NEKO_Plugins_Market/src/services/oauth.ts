@@ -5,6 +5,7 @@ const SCOPES = import.meta.env.VITE_OAUTH_SCOPES ?? "openid email profile offlin
 const STATE_KEY = "oryOAuthState";
 const VERIFIER_KEY = "oryOAuthCodeVerifier";
 const NEXT_KEY = "oryOAuthNext";
+let refreshInFlight: Promise<string | null> | null = null;
 
 type AuthScreen = "login" | "registration";
 
@@ -100,6 +101,17 @@ export async function completeOryCallback(search: string) {
 }
 
 export async function refreshOryAccessToken() {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+
+  refreshInFlight = refreshOryAccessTokenOnce().finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
+async function refreshOryAccessTokenOnce() {
   const refreshToken = localStorage.getItem("refreshToken");
   if (!refreshToken) {
     return null;
