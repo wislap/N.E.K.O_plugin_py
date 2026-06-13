@@ -89,6 +89,7 @@ class Settings(BaseSettings):
     ORY_ISSUER: str = "http://127.0.0.1:4444/"
     ORY_REQUIRED_SCOPES: List[str] = ["openid"]
     MARKET_BOOTSTRAP_ADMIN_EMAILS: List[str] = []
+    ACCOUNT_SUMMARY_INTERNAL_TOKEN: str = "local-dev-account-summary-token"
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -103,6 +104,11 @@ class Settings(BaseSettings):
                     "生产环境必须设置 SECRET_KEY 环境变量！"
                     "请运行: export SECRET_KEY=$(openssl rand -hex 32)"
                 )
+        if (
+            self.ENVIRONMENT != "development"
+            and self.ACCOUNT_SUMMARY_INTERNAL_TOKEN == "local-dev-account-summary-token"
+        ):
+            raise ValueError("生产环境必须设置 ACCOUNT_SUMMARY_INTERNAL_TOKEN 环境变量！")
 
     @property
     def debug_auth_enabled(self) -> bool:

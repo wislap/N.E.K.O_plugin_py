@@ -9,6 +9,7 @@ from app.errors.version_errors import VersionDomainError, ERROR_CODE_TO_HTTP
 from app.routers import (
     auth,
     categories,
+    internal_account_summary,
     me_installs,
     notifications,
     plugins,
@@ -96,6 +97,7 @@ app.include_router(signatures.router, prefix="/api/v1/signatures", tags=["signat
 app.include_router(notifications.router, prefix="/api/v1/notifications", tags=["notifications"])
 app.include_router(submissions.router, prefix="/api/v1", tags=["review-submissions"])
 app.include_router(me_installs.router, prefix="/api/v1", tags=["me-installs"])
+app.include_router(internal_account_summary.router, prefix="/api/v1", tags=["internal-account-summary"])
 app.include_router(admin_dashboard.router, prefix="/api/v1/admin", tags=["admin-dashboard"])
 app.include_router(admin_review.router, prefix="/api/v1/admin", tags=["admin-review"])
 app.include_router(admin_users.router, prefix="/api/v1/admin", tags=["admin-users"])

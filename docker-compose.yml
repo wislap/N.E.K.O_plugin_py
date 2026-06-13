@@ -13,6 +13,7 @@ services:
       ORY_HYDRA_PUBLIC_URL: http://hydra:4444
       ORY_ISSUER: http://127.0.0.1:4444/
       ORY_REQUIRED_SCOPES: '["openid"]'
+      ACCOUNT_SUMMARY_INTERNAL_TOKEN: local-dev-account-summary-token
       EMAIL_DELIVERY_MODE: log
       INITIAL_ADMIN_USERNAME: root
       INITIAL_ADMIN_EMAIL: root@example.com
