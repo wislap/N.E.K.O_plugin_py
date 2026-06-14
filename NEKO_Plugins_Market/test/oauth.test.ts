@@ -106,7 +106,7 @@ describe("Ory OAuth browser client", () => {
     assert.equal(session.getItem("oryOAuthNext"), "/");
   });
 
-  it("falls back to plain PKCE when SubtleCrypto is unavailable on temporary HTTP origins", async () => {
+  it("keeps S256 PKCE when SubtleCrypto is unavailable on temporary HTTP origins", async () => {
     Object.defineProperty(globalThis, "crypto", {
       configurable: true,
       value: {
@@ -120,8 +120,9 @@ describe("Ory OAuth browser client", () => {
     await startOryLogin("/upload");
 
     const url = new URL(assignedUrl);
-    assert.equal(url.searchParams.get("code_challenge_method"), "plain");
-    assert.equal(url.searchParams.get("code_challenge"), session.getItem("oryOAuthCodeVerifier"));
+    assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(url.searchParams.get("code_challenge"), "3Ev4DHdHPRMPoN6GukAY_pi7IUAF5qWJHRK6kURvnoE");
+    assert.equal(session.getItem("oryOAuthCodeVerifier"), "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc");
   });
 
   it("exchanges a valid callback once, stores tokens, clears transient state, and returns the next path", async () => {
