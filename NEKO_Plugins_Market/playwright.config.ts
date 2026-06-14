@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  globalSetup: './e2e/global-setup.ts',
   timeout: 30_000,
   expect: {
     timeout: 8_000
@@ -23,13 +24,26 @@ export default defineConfig({
       command: 'npm run dev -- --host 127.0.0.1 --port 5173',
       url: 'http://127.0.0.1:5173',
       reuseExistingServer: true,
-      timeout: 30_000
+      timeout: 30_000,
+      env: {
+        VITE_API_BASE_URL: 'http://localhost:8000/api/v1',
+        VITE_ORY_HYDRA_PUBLIC_URL: 'http://127.0.0.1:4444',
+        VITE_ORY_AUTH_WEB_URL: 'http://127.0.0.1:4455',
+        VITE_OAUTH_CLIENT_ID: 'neko-plugin-market-web-dev',
+        VITE_OAUTH_SCOPES: 'openid email profile offline',
+        VITE_OAUTH_REDIRECT_URI: 'http://127.0.0.1:5173/oauth/callback'
+      }
     }
   ],
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] }
+      use: {
+        ...devices['Desktop Chrome'],
+        launchOptions: {
+          executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? '/usr/bin/google-chrome-stable'
+        }
+      }
     }
   ]
 });

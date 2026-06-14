@@ -1,7 +1,8 @@
-const HYDRA_PUBLIC_URL = (import.meta.env.VITE_ORY_HYDRA_PUBLIC_URL ?? "http://127.0.0.1:4444").replace(/\/+$/, "");
-const AUTH_WEB_URL = (import.meta.env.VITE_ORY_AUTH_WEB_URL ?? "http://127.0.0.1:4455").replace(/\/+$/, "");
-const CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID ?? "neko-plugin-market-web-dev";
-const SCOPES = import.meta.env.VITE_OAUTH_SCOPES ?? "openid email profile offline";
+const viteEnv = (import.meta as { readonly env?: Record<string, string | undefined> }).env ?? {};
+const HYDRA_PUBLIC_URL = (viteEnv.VITE_ORY_HYDRA_PUBLIC_URL ?? "http://127.0.0.1:4444").replace(/\/+$/, "");
+const AUTH_WEB_URL = (viteEnv.VITE_ORY_AUTH_WEB_URL ?? "http://127.0.0.1:4455").replace(/\/+$/, "");
+const CLIENT_ID = viteEnv.VITE_OAUTH_CLIENT_ID ?? "neko-plugin-market-web-dev";
+const SCOPES = viteEnv.VITE_OAUTH_SCOPES ?? "openid email profile offline";
 const STATE_KEY = "oryOAuthState";
 const VERIFIER_KEY = "oryOAuthCodeVerifier";
 const NEXT_KEY = "oryOAuthNext";
@@ -177,7 +178,7 @@ async function exchangeCode(code: string, verifier: string) {
 }
 
 function oauthRedirectUri() {
-  return import.meta.env.VITE_OAUTH_REDIRECT_URI ?? `${window.location.origin}/oauth/callback`;
+  return viteEnv.VITE_OAUTH_REDIRECT_URI ?? `${window.location.origin}/oauth/callback`;
 }
 
 function marketLogoutCompleteUrl(returnTo: string) {
