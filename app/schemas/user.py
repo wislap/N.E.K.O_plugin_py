@@ -2,6 +2,8 @@ from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from typing import List, Optional
 from datetime import datetime
 
+from app.schemas.account_summary import AccountSummary
+
 
 class UserBase(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
@@ -64,7 +66,15 @@ class User(UserBase):
     created_at: datetime
     updated_at: datetime
     last_login: Optional[datetime]
+    email_verified: bool = False
     plugin_count: Optional[int] = 0
+
+
+class CurrentUser(User):
+    level: int = 0
+    roles: List[UserRoleSummary] = Field(default_factory=list)
+    permissions: List[str] = Field(default_factory=list)
+    account_summary: Optional[AccountSummary] = None
 
 
 class AdminUser(User):

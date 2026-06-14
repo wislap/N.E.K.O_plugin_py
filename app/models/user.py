@@ -91,6 +91,10 @@ class User(Base):
     def is_email_verified(self) -> bool:
         return self.email_verified_at is not None
 
+    @property
+    def email_verified(self) -> bool:
+        return self.is_email_verified
+
     def get_all_permissions(self):
         """获取用户的所有权限代码"""
         if self.is_admin:

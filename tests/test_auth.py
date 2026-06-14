@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from app.core import security as security_module
 from app.core.config import settings
 from app.core.security import get_current_user
+from app.core.time import utc_now
 from app.models import User
 
 
@@ -115,6 +116,80 @@ async def test_ory_login_links_existing_verified_email_user(db_session, monkeypa
     assert await db_session.scalar(select(func.count(User.id))) == 1
 
 
+async def test_ory_login_rejects_email_bound_to_different_identity(db_session, monkeypatch):
+    existing = User(
+        username="existing",
+        email="same@example.com",
+        ory_subject="kratos-existing",
+        hashed_password="legacy-hash",
+        is_active=True,
+    )
+    db_session.add(existing)
+    await db_session.commit()
+
+    async def fake_introspect(token: str):
+        return {
+            "active": True,
+            "sub": "kratos-new",
+            "scope": "openid email profile",
+            "client_id": "neko-plugin-market-web-dev",
+            "ext": {
+                "sub": "kratos-new",
+                "email": "same@example.com",
+                "email_verified": True,
+                "preferred_username": "new-user",
+            },
+        }
+
+    monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await get_current_user(
+            credentials=HTTPAuthorizationCredentials(scheme="Bearer", credentials="ory-token"),
+            db=db_session,
+        )
+
+    assert exc_info.value.status_code == 409
+    assert "另一个 Ory 身份" in exc_info.value.detail
+
+
+async def test_ory_email_change_clears_verification_until_new_email_verified(db_session, monkeypatch):
+    user = User(
+        username="alice",
+        email="alice@example.com",
+        ory_subject="kratos-alice",
+        hashed_password="legacy-hash",
+        is_active=True,
+        email_verified_at=utc_now(),
+    )
+    db_session.add(user)
+    await db_session.commit()
+
+    async def fake_introspect(token: str):
+        return {
+            "active": True,
+            "sub": "kratos-alice",
+            "scope": "openid email profile",
+            "client_id": "neko-plugin-market-web-dev",
+            "ext": {
+                "sub": "kratos-alice",
+                "email": "alice-new@example.com",
+                "email_verified": False,
+                "preferred_username": "alice",
+            },
+        }
+
+    monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
+
+    current_user = await get_current_user(
+        credentials=HTTPAuthorizationCredentials(scheme="Bearer", credentials="ory-token"),
+        db=db_session,
+    )
+
+    assert current_user.email == "alice-new@example.com"
+    assert current_user.email_verified is False
+
+
 async def test_inactive_ory_token_is_rejected(db_session, monkeypatch):
     async def fake_introspect(token: str):
         return {"active": False}
@@ -144,14 +219,21 @@ async def test_local_auth_endpoints_are_removed(client: AsyncClient):
         assert response.status_code == 404
 
 
-async def test_auth_me_uses_current_ory_projection(client: AsyncClient, db_session):
+async def test_auth_me_uses_current_ory_projection(client: AsyncClient, db_session, make_plugin):
     user = User(
         username="projected",
         email="projected@example.com",
         ory_subject="test:projected",
         is_active=True,
+        email_verified_at=utc_now(),
     )
     db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+    plugin = await make_plugin(author=user, slug="sync-tools", name="Sync Tools")
+    plugin.download_count = 7
+    plugin.likes = 3
+    db_session.add(plugin)
     await db_session.commit()
 
     response = await client.get(
@@ -160,4 +242,12 @@ async def test_auth_me_uses_current_ory_projection(client: AsyncClient, db_sessi
     )
 
     assert response.status_code == 200
-    assert response.json()["ory_subject"] == "test:projected"
+    body = response.json()
+    assert body["ory_subject"] == "test:projected"
+    assert body["email_verified"] is True
+    assert body["permissions"] == []
+    assert body["account_summary"]["market_user"]["username"] == "projected"
+    assert body["account_summary"]["creator"]["published_plugins"] == 1
+    assert body["account_summary"]["creator"]["total_downloads"] == 7
+    assert body["account_summary"]["creator"]["total_likes"] == 3
+    assert body["account_summary"]["creator"]["latest_plugin"]["slug"] == "sync-tools"

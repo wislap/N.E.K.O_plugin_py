@@ -7,6 +7,54 @@ export interface RoleSummary {
   is_system?: boolean;
 }
 
+export interface AccountSummaryAction {
+  id: string;
+  title: string;
+  description: string;
+  tone: "info" | "warning" | "danger";
+  action_label: string;
+  action_href: string;
+}
+
+export interface AccountSummaryMarketUser {
+  id: number;
+  username: string;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  created_at: string;
+  member_days: number;
+}
+
+export interface AccountSummaryPluginPreview {
+  id: number;
+  name: string;
+  slug: string;
+  icon_url?: string | null;
+  published_at?: string | null;
+}
+
+export interface AccountSummaryCreator {
+  published_plugins: number;
+  total_downloads: number;
+  total_likes: number;
+  draft_submissions: number;
+  pending_submissions: number;
+  rejected_submissions: number;
+  latest_plugin?: AccountSummaryPluginPreview | null;
+}
+
+export interface AccountSummaryLibrary {
+  installed_plugins: number;
+  last_seen_at?: string | null;
+}
+
+export interface AccountSummary {
+  market_user: AccountSummaryMarketUser;
+  creator: AccountSummaryCreator;
+  library: AccountSummaryLibrary;
+  attention: AccountSummaryAction[];
+}
+
 export interface User {
   id: number;
   ory_subject?: string | null;
@@ -18,8 +66,12 @@ export interface User {
   is_active: boolean;
   created_at: string;
   updated_at?: string;
+  last_login?: string | null;
+  email_verified?: boolean;
   level?: number;
   roles?: RoleSummary[];
+  permissions?: string[];
+  account_summary?: AccountSummary | null;
 }
 
 export interface AdminUserCreate {
