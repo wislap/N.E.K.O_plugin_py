@@ -22,6 +22,11 @@ type TokenResponse = {
   scope?: string;
 };
 
+type PkceChallenge = {
+  method: "S256" | "plain";
+  value: string;
+};
+
 export function authAccountUrl() {
   const url = new URL(`${AUTH_WEB_URL}/account`);
   url.searchParams.set("return_to", window.location.href);
@@ -61,8 +66,8 @@ export async function startOryLogin(nextPath: string = "/", options: StartOryLog
     scope: SCOPES,
     redirect_uri: redirectUri,
     state,
-    code_challenge: challenge,
-    code_challenge_method: "S256",
+    code_challenge: challenge.value,
+    code_challenge_method: challenge.method,
     screen,
   });
 
@@ -134,12 +139,18 @@ async function refreshOryAccessTokenOnce() {
   });
 
   if (!response.ok) {
+    clearOrySession();
     return null;
   }
 
-  const token = await response.json() as TokenResponse;
-  storeToken(token);
-  return token.access_token ?? null;
+  try {
+    const token = await response.json() as TokenResponse;
+    storeToken(token);
+    return token.access_token ?? null;
+  } catch {
+    clearOrySession();
+    return null;
+  }
 }
 
 function storeToken(token: TokenResponse) {
@@ -206,10 +217,14 @@ function randomString() {
   return base64Url(values);
 }
 
-async function pkceChallenge(verifier: string) {
+async function pkceChallenge(verifier: string): Promise<PkceChallenge> {
+  if (!crypto.subtle) {
+    return { method: "plain", value: verifier };
+  }
+
   const data = new TextEncoder().encode(verifier);
   const digest = await crypto.subtle.digest("SHA-256", data);
-  return base64Url(new Uint8Array(digest));
+  return { method: "S256", value: base64Url(new Uint8Array(digest)) };
 }
 
 function base64Url(bytes: Uint8Array) {

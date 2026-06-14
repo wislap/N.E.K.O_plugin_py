@@ -34,6 +34,7 @@ const local = new MemoryStorage();
 const session = new MemoryStorage();
 let assignedUrl = "";
 let dispatchedEvents: string[] = [];
+const originalCrypto = globalThis.crypto;
 
 function installBrowserGlobals(origin = "http://market.neko.test") {
   assignedUrl = "";
@@ -70,6 +71,10 @@ function uninstallBrowserGlobals() {
   Reflect.deleteProperty(globalThis, "localStorage");
   Reflect.deleteProperty(globalThis, "sessionStorage");
   Reflect.deleteProperty(globalThis, "fetch");
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: originalCrypto,
+  });
 }
 
 beforeEach(() => {
@@ -99,6 +104,24 @@ describe("Ory OAuth browser client", () => {
     assert.ok(url.searchParams.get("code_challenge"));
     assert.ok(session.getItem("oryOAuthCodeVerifier"));
     assert.equal(session.getItem("oryOAuthNext"), "/");
+  });
+
+  it("falls back to plain PKCE when SubtleCrypto is unavailable on temporary HTTP origins", async () => {
+    Object.defineProperty(globalThis, "crypto", {
+      configurable: true,
+      value: {
+        getRandomValues(values: Uint8Array) {
+          values.fill(7);
+          return values;
+        },
+      },
+    });
+
+    await startOryLogin("/upload");
+
+    const url = new URL(assignedUrl);
+    assert.equal(url.searchParams.get("code_challenge_method"), "plain");
+    assert.equal(url.searchParams.get("code_challenge"), session.getItem("oryOAuthCodeVerifier"));
   });
 
   it("exchanges a valid callback once, stores tokens, clears transient state, and returns the next path", async () => {
@@ -184,6 +207,26 @@ describe("Ory OAuth browser client", () => {
     assert.equal(fetchCount, 1);
     assert.equal(local.getItem("token"), "access-2");
     assert.equal(local.getItem("refreshToken"), "refresh-2");
+  });
+
+  it("clears stale local tokens when refresh-token exchange is rejected", async () => {
+    local.setItem("token", "stale-access");
+    local.setItem("refreshToken", "stale-refresh");
+    local.setItem("currentUser", "{}");
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async () => new Response(
+        JSON.stringify({ error: "invalid_grant" }),
+        { status: 400, headers: { "content-type": "application/json" } },
+      ),
+    });
+
+    assert.equal(await refreshOryAccessToken(), null);
+    assert.equal(local.getItem("token"), null);
+    assert.equal(local.getItem("refreshToken"), null);
+    assert.equal(local.getItem("currentUser"), null);
+    assert.deepEqual(dispatchedEvents, ["auth:changed"]);
   });
 
   it("builds account and logout URLs without trusting foreign return targets", () => {
