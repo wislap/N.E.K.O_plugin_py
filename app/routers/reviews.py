@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
 
 from app.core.database import get_db
-from app.core.security import get_current_user
+from app.core.security import require_verified_user
 from app.models.user import User
 from app.schemas.review import Review, ReviewCreate, ReviewUpdate
 from app.schemas.common import PaginatedResponse, MessageResponse
@@ -62,7 +62,7 @@ async def get_rating_distribution(
 async def create_review(
     plugin_id: int,
     review_data: ReviewCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -97,7 +97,7 @@ async def create_review(
 async def update_review(
     review_id: int,
     update_data: ReviewUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -128,7 +128,7 @@ async def update_review(
 @router.delete("/reviews/{review_id}", response_model=MessageResponse)
 async def delete_review(
     review_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_user),
     db: AsyncSession = Depends(get_db)
 ):
     """

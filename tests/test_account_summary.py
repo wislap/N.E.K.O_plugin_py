@@ -20,6 +20,15 @@ async def test_account_summary_rejects_missing_internal_token(client: AsyncClien
     assert response.status_code == 403
 
 
+async def test_account_summary_rejects_invalid_internal_token(client: AsyncClient):
+    response = await client.get(
+        "/api/v1/internal/account-summary/by-ory-subject/test:owner",
+        headers={"x-internal-token": "not-the-shared-token"},
+    )
+
+    assert response.status_code == 403
+
+
 async def test_account_summary_returns_market_activity(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -78,6 +87,22 @@ async def test_account_summary_returns_market_activity(
 async def test_account_summary_returns_404_for_unknown_subject(client: AsyncClient):
     response = await client.get(
         "/api/v1/internal/account-summary/by-ory-subject/missing-subject",
+        headers={"x-internal-token": settings.ACCOUNT_SUMMARY_INTERNAL_TOKEN},
+    )
+
+    assert response.status_code == 404
+
+
+async def test_account_summary_does_not_expose_soft_deleted_market_user(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    user = await create_test_user(db_session, username="deleted-owner")
+    user.deleted_at = utc_now()
+    await db_session.commit()
+
+    response = await client.get(
+        f"/api/v1/internal/account-summary/by-ory-subject/{user.ory_subject}",
         headers={"x-internal-token": settings.ACCOUNT_SUMMARY_INTERNAL_TOKEN},
     )
 

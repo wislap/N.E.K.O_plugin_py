@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import get_current_user, require_verified_user
+from app.core.security import require_verified_user
 from app.errors.version_errors import VersionDomainError
 from app.models.plugin import Plugin
 from app.models.user import User
@@ -215,7 +215,7 @@ async def yank_plugin_version(
     plugin_id: int,
     version_id: int,
     body: VersionYankRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_user),
     db: AsyncSession = Depends(get_db),
 ):
     """撤回单向。如被撤回的是 latest，自动晋级该 channel 的次新非 yanked 版本。"""

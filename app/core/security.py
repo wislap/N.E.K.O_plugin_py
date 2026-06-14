@@ -92,7 +92,12 @@ async def get_current_user_optional(
 
 
 def require_verified_user(current_user: User = Depends(get_current_user)) -> User:
-    """Ory-authenticated users are accepted for Market publishing actions."""
+    """Require an active Ory-backed Market user with a verified email address."""
+    if not current_user.email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="请先验证邮箱",
+        )
     return current_user
 
 

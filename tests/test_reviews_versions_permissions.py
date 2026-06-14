@@ -238,6 +238,52 @@ async def test_plugin_like_toggle_updates_user_state_and_count(
     ) is None
 
 
+async def test_unverified_email_blocks_user_write_actions(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "verified_owner", "verified-owner@example.com")
+    await create_test_user(
+        db_session,
+        "unverified_member",
+        "unverified-member@example.com",
+        email_verified=False,
+    )
+    await create_test_user(db_session, "verified_admin", "verified-admin@example.com", is_admin=True)
+
+    owner_token = await login(client, "verified_owner")
+    unverified_token = await login(client, "unverified_member")
+    admin_token = await login(client, "verified_admin")
+    plugin = await create_plugin(client, owner_token, admin_token, "unverified-write-target")
+
+    draft_response = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers={"Authorization": f"Bearer {unverified_token}"},
+        json={
+            "repo_url": "https://github.com/neko/n.e.k.o_plugin_unverified",
+            "plugin_name": "Unverified Plugin",
+            "plugin_slug": "unverified-plugin",
+        },
+    )
+    assert draft_response.status_code == 403
+    assert draft_response.json()["detail"] == "请先验证邮箱"
+
+    like_response = await client.put(
+        f"/api/v1/plugins/{plugin['id']}/like?liked=true",
+        headers={"Authorization": f"Bearer {unverified_token}"},
+    )
+    assert like_response.status_code == 403
+    assert like_response.json()["detail"] == "请先验证邮箱"
+
+    review_response = await client.post(
+        f"/api/v1/plugins/{plugin['id']}/reviews",
+        headers={"Authorization": f"Bearer {unverified_token}"},
+        json={"title": "Blocked"},
+    )
+    assert review_response.status_code == 403
+    assert review_response.json()["detail"] == "请先验证邮箱"
+
+
 async def test_versions_require_plugin_owner_or_admin(
     client: AsyncClient,
     db_session: AsyncSession,

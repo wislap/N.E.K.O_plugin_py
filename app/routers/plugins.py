@@ -204,7 +204,7 @@ async def update_plugin(
 @router.delete("/plugins/{plugin_id}", response_model=MessageResponse)
 async def delete_plugin(
     plugin_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
