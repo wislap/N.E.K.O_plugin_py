@@ -234,26 +234,26 @@ describe("Ory OAuth browser client", () => {
   it("builds account and logout URLs without trusting foreign return targets", () => {
     assert.equal(
       authAccountUrl(),
-      "http://127.0.0.1:4455/account?intent=market_account&return_to=http%3A%2F%2Fmarket.neko.test%2F%23%2Fcurrent",
+      "http://127.0.0.1:4455/account?intent=market_account&back_to=http%3A%2F%2Fmarket.neko.test%2F%23%2Fcurrent",
     );
     assert.equal(
       authLogoutUrl("https://evil.example/phish"),
-      "http://127.0.0.1:4455/logout?intent=market&return_to=http%3A%2F%2Fmarket.neko.test%2F%23%2Flogout%2Fcomplete%3Freturn_to%3Dhttp%253A%252F%252Fmarket.neko.test%252F%2523%252F",
+      "http://127.0.0.1:4455/logout?intent=market&post_logout=http%3A%2F%2Fmarket.neko.test%2F%23%2Flogout%2Fcomplete%3Fnext%3Dhttp%253A%252F%252Fmarket.neko.test%252F%2523%252F",
     );
     assert.equal(
       authLogoutUrl("http://market.neko.test/#/my/plugins"),
-      "http://127.0.0.1:4455/logout?intent=market&return_to=http%3A%2F%2Fmarket.neko.test%2F%23%2Flogout%2Fcomplete%3Freturn_to%3Dhttp%253A%252F%252Fmarket.neko.test%252F%2523%252Fmy%252Fplugins",
+      "http://127.0.0.1:4455/logout?intent=market&post_logout=http%3A%2F%2Fmarket.neko.test%2F%23%2Flogout%2Fcomplete%3Fnext%3Dhttp%253A%252F%252Fmarket.neko.test%252F%2523%252Fmy%252Fplugins",
     );
   });
 
   it("builds a Market logout completion URL that only returns within Market", () => {
     assert.equal(
       marketLogoutCompleteUrl("http://market.neko.test/#/my/plugins"),
-      "http://market.neko.test/#/logout/complete?return_to=http%3A%2F%2Fmarket.neko.test%2F%23%2Fmy%2Fplugins",
+      "http://market.neko.test/#/logout/complete?next=http%3A%2F%2Fmarket.neko.test%2F%23%2Fmy%2Fplugins",
     );
     assert.equal(
       marketLogoutCompleteUrl("https://evil.example/phish"),
-      "http://market.neko.test/#/logout/complete?return_to=http%3A%2F%2Fmarket.neko.test%2F%23%2F",
+      "http://market.neko.test/#/logout/complete?next=http%3A%2F%2Fmarket.neko.test%2F%23%2F",
     );
   });
 

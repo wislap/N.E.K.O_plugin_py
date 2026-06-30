@@ -30,14 +30,14 @@ type PkceChallenge = {
 export function authAccountUrl() {
   const url = new URL(`${AUTH_WEB_URL}/account`);
   url.searchParams.set("intent", "market_account");
-  url.searchParams.set("return_to", window.location.href);
+  url.searchParams.set("back_to", window.location.href);
   return url.toString();
 }
 
 export function authLogoutUrl(returnTo: string = `${window.location.origin}/#/`) {
   const url = new URL(`${AUTH_WEB_URL}/logout`);
   url.searchParams.set("intent", "market");
-  url.searchParams.set("return_to", marketLogoutCompleteUrl(returnTo));
+  url.searchParams.set("post_logout", marketLogoutCompleteUrl(returnTo));
   return url.toString();
 }
 
@@ -196,7 +196,7 @@ function oauthRedirectUri() {
 
 export function marketLogoutCompleteUrl(returnTo: string) {
   const url = new URL(window.location.origin);
-  url.hash = `/logout/complete?return_to=${encodeURIComponent(sanitizeMarketReturnTo(returnTo))}`;
+  url.hash = `/logout/complete?next=${encodeURIComponent(sanitizeMarketReturnTo(returnTo))}`;
   return url.toString();
 }
 
