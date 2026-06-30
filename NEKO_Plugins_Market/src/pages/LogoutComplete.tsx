@@ -24,7 +24,7 @@ export function LogoutComplete() {
   const location = useLocation();
   const returnTo = useMemo(() => {
     const params = new URLSearchParams(location.search);
-    return safeReturnTo(params.get("next") ?? params.get("return_to"));
+    return safeReturnTo(params.get("next"));
   }, [location.search]);
 
   useEffect(() => {
