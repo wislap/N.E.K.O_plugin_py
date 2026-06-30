@@ -29,12 +29,14 @@ type PkceChallenge = {
 
 export function authAccountUrl() {
   const url = new URL(`${AUTH_WEB_URL}/account`);
+  url.searchParams.set("intent", "market_account");
   url.searchParams.set("return_to", window.location.href);
   return url.toString();
 }
 
 export function authLogoutUrl(returnTo: string = `${window.location.origin}/#/`) {
   const url = new URL(`${AUTH_WEB_URL}/logout`);
+  url.searchParams.set("intent", "market");
   url.searchParams.set("return_to", marketLogoutCompleteUrl(returnTo));
   return url.toString();
 }
@@ -192,7 +194,7 @@ function oauthRedirectUri() {
   return viteEnv.VITE_OAUTH_REDIRECT_URI ?? `${window.location.origin}/oauth/callback`;
 }
 
-function marketLogoutCompleteUrl(returnTo: string) {
+export function marketLogoutCompleteUrl(returnTo: string) {
   const url = new URL(window.location.origin);
   url.hash = `/logout/complete?return_to=${encodeURIComponent(sanitizeMarketReturnTo(returnTo))}`;
   return url.toString();
