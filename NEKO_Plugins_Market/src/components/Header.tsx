@@ -210,13 +210,12 @@ export function Header() {
   };
 
   const navLinks = [
-    { label: '首页', href: '/' },
     { label: '插件', href: '/plugins' },
     { label: '上传', href: '/upload' },
     { label: '文档', href: 'https://project-neko.online/plugins/', external: true },
   ];
   const authedNavLinks = currentUser
-    ? [...navLinks.slice(0, 3), { label: '我的插件', href: '/my/plugins' }, navLinks[3]]
+    ? [...navLinks.slice(0, 2), { label: '我的插件', href: '/my/plugins' }, navLinks[2]]
     : navLinks;
 
   const logout = async () => {

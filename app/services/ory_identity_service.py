@@ -30,7 +30,7 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
     if user is None and email_owner is not None:
         if email_owner.ory_subject and email_owner.ory_subject != subject:
             raise OryIdentityConflictError("邮箱已绑定到另一个 Ory 身份")
-        if not email_verified:
+        if settings.REQUIRE_EMAIL_VERIFICATION and not email_verified:
             raise OryIdentityConflictError("邮箱未验证，不能绑定已有 Market 用户")
         email_owner.ory_subject = subject
         user = email_owner
