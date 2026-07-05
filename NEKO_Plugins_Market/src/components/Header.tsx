@@ -28,11 +28,14 @@ import type { Notification, User as ApiUser } from '@/services/types';
 import { adminApi, hasAnyAdminAccess } from '@/services/adminApi';
 import { logError, reportError } from '@/lib/error-reporting';
 
+const AUTH_CHECK_TIMEOUT_MS = 5000;
+
 export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [currentUser, setCurrentUser] = useState<ApiUser | null>(null);
+  const [isAuthChecking, setIsAuthChecking] = useState(() => Boolean(getStoredAccessToken()));
   const [canAccessAdmin, setCanAccessAdmin] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -149,6 +152,7 @@ export function Header() {
       const token = getStoredAccessToken();
       if (!token) {
         if (isMounted) {
+          setIsAuthChecking(false);
           setCurrentUser(null);
           setCanAccessAdmin(false);
           setNotifications([]);
@@ -157,12 +161,21 @@ export function Header() {
         return;
       }
 
+      setIsAuthChecking(true);
+      const timeout = window.setTimeout(() => {
+        if (isMounted && version === syncVersion) {
+          setIsAuthChecking(false);
+        }
+      }, AUTH_CHECK_TIMEOUT_MS);
+
       try {
         const [user, permissions] = await Promise.all([
           authApi.getCurrentUser(),
           adminApi.getMyPermissions().catch(() => null)
         ]);
         if (isMounted && version === syncVersion) {
+          window.clearTimeout(timeout);
+          setIsAuthChecking(false);
           setCurrentUser(user);
           setCanAccessAdmin(hasAnyAdminAccess(permissions));
           storeCurrentUser(user);
@@ -177,6 +190,8 @@ export function Header() {
           }
         });
         if (isMounted && version === syncVersion) {
+          window.clearTimeout(timeout);
+          setIsAuthChecking(false);
           setCurrentUser(null);
           setCanAccessAdmin(false);
           clearStoredCurrentUser();
@@ -282,6 +297,7 @@ export function Header() {
 
   const userLabel = currentUser?.display_name || currentUser?.username;
   const userInitial = userLabel?.slice(0, 1).toUpperCase() || 'U';
+  const showAuthChecking = isAuthChecking && !currentUser;
   const closeMobileMenu = () => setIsMobileMenuOpen(false);
   const authNextPath = currentMarketPath(location);
   const loginPath = authRoute('login', authNextPath);
@@ -443,6 +459,16 @@ export function Header() {
                       >
                         <LogOut className="h-4 w-4" />
                         取消授权
+                      </button>
+                    </div>
+                  ) : showAuthChecking ? (
+                    <div className="grid gap-2">
+                      <button
+                        type="button"
+                        disabled
+                        className="cursor-not-allowed rounded-lg border border-white/10 bg-white/5 px-3 py-3 text-center text-sm font-medium text-slate-400"
+                      >
+                        授权登录中
                       </button>
                     </div>
                   ) : (
@@ -680,6 +706,15 @@ export function Header() {
                     )}
                     </DropdownMenuContent>
                   </DropdownMenu>
+                </div>
+              ) : showAuthChecking ? (
+                <div className="ml-2 flex items-center gap-2">
+                  <Button
+                    disabled
+                    className="cursor-not-allowed border border-white/10 bg-white/5 text-slate-400 opacity-100 hover:bg-white/5"
+                  >
+                    授权登录中
+                  </Button>
                 </div>
               ) : (
                 <div className="ml-2 flex items-center gap-2">
