@@ -3,11 +3,15 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 
 import {
   authAccountUrl,
-  authLogoutUrl,
+  authRoute,
+  cancelOryAuthorization,
   clearOrySession,
   completeOryCallback,
+  currentMarketPath,
   marketLogoutCompleteUrl,
   refreshOryAccessToken,
+  revokeMarketAuthorization,
+  sanitizeAuthNext,
   startOryLogin,
 } from "../src/services/oauth.js";
 
@@ -26,6 +30,14 @@ class MemoryStorage {
     this.values.delete(key);
   }
 
+  key(index: number) {
+    return [...this.values.keys()][index] ?? null;
+  }
+
+  get length() {
+    return this.values.size;
+  }
+
   clear() {
     this.values.clear();
   }
@@ -34,11 +46,13 @@ class MemoryStorage {
 const local = new MemoryStorage();
 const session = new MemoryStorage();
 let assignedUrl = "";
+let assignedUrls: string[] = [];
 let dispatchedEvents: string[] = [];
 const originalCrypto = globalThis.crypto;
 
 function installBrowserGlobals(origin = "http://market.neko.test") {
   assignedUrl = "";
+  assignedUrls = [];
   dispatchedEvents = [];
 
   Object.defineProperty(globalThis, "window", {
@@ -49,6 +63,7 @@ function installBrowserGlobals(origin = "http://market.neko.test") {
         origin,
         assign: (url: string) => {
           assignedUrl = url;
+          assignedUrls.push(url);
         },
       },
       dispatchEvent: (event: Event) => {
@@ -89,6 +104,29 @@ afterEach(() => {
 });
 
 describe("Ory OAuth browser client", () => {
+  it("builds auth routes from the current Market path and falls back away from auth pages", () => {
+    assert.equal(
+      authRoute("login", currentMarketPath({ pathname: "/plugins", search: "?search=chat", hash: "#top" })),
+      "/login?next=%2Fplugins%3Fsearch%3Dchat%23top",
+    );
+    assert.equal(
+      authRoute("registration", currentMarketPath({ pathname: "/", hash: "#/plugin/42?tab=versions" })),
+      "/register?next=%2Fplugin%2F42%3Ftab%3Dversions",
+    );
+    assert.equal(authRoute("login", "/login?next=%2Fupload"), "/login");
+    assert.equal(authRoute("login", "/oauth/callback?code=abc"), "/login");
+  });
+
+  it("sanitizes auth next targets to prevent loops and external redirects", () => {
+    assert.equal(sanitizeAuthNext("/upload?draft=1"), "/upload?draft=1");
+    assert.equal(sanitizeAuthNext("https://evil.example/phish"), "/");
+    assert.equal(sanitizeAuthNext("//evil.example/phish"), "/");
+    assert.equal(sanitizeAuthNext("/register"), "/");
+    assert.equal(sanitizeAuthNext("/logout/complete?next=%2Fplugins"), "/");
+    assert.equal(sanitizeAuthNext("/plugin/1", "/upload"), "/plugin/1");
+    assert.equal(sanitizeAuthNext("", "/upload"), "/upload");
+  });
+
   it("starts Hydra authorization with PKCE, state, screen, and sanitized next path", async () => {
     await startOryLogin("https://evil.example/phish", { screen: "registration" });
 
@@ -126,6 +164,21 @@ describe("Ory OAuth browser client", () => {
     assert.equal(session.getItem("oryOAuthCodeVerifier"), "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc");
   });
 
+  it("deduplicates concurrent authorization starts so browser navigation is not throttled", async () => {
+    const [firstUrl, secondUrl] = await Promise.all([
+      startOryLogin("/upload"),
+      startOryLogin("/upload"),
+    ]);
+
+    assert.equal(firstUrl, secondUrl);
+    assert.deepEqual(assignedUrls, [firstUrl]);
+    assert.equal(session.getItem("oryOAuthNext"), "/upload");
+
+    const state = new URL(firstUrl).searchParams.get("state");
+    assert.ok(state);
+    assert.ok(session.getItem(`oryOAuthTx:${state}`));
+  });
+
   it("exchanges a valid callback once, stores tokens, clears transient state, and returns the next path", async () => {
     session.setItem("oryOAuthState", "expected-state");
     session.setItem("oryOAuthCodeVerifier", "verifier-1");
@@ -159,6 +212,50 @@ describe("Ory OAuth browser client", () => {
     assert.equal(body.get("code"), "code-1");
     assert.equal(body.get("code_verifier"), "verifier-1");
     assert.equal(body.get("redirect_uri"), "http://market.neko.test/oauth/callback");
+  });
+
+  it("returns the state-bound next path even when legacy next storage is stale", async () => {
+    await startOryLogin("/plugins?search=chat");
+    const state = session.getItem("oryOAuthState");
+    const verifier = session.getItem("oryOAuthCodeVerifier");
+    assert.ok(state);
+    assert.ok(verifier);
+    session.setItem("oryOAuthNext", "/upload");
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async (_url: string, init: RequestInit) => {
+        const body = new URLSearchParams(String(init.body));
+        assert.equal(body.get("code_verifier"), verifier);
+        return Response.json({
+          access_token: "access-transaction",
+          refresh_token: "refresh-transaction",
+          token_type: "bearer",
+        });
+      },
+    });
+
+    const nextPath = await completeOryCallback(`?code=code-1&state=${encodeURIComponent(state)}`);
+
+    assert.equal(nextPath, "/plugins?search=chat");
+    assert.equal(local.getItem("token"), "access-transaction");
+    assert.equal(session.getItem(`oryOAuthTx:${state}`), null);
+    assert.equal(session.getItem("oryOAuthNext"), null);
+  });
+
+  it("clears an OAuth transaction after the resource owner cancels authorization", async () => {
+    await startOryLogin("/upload");
+    const state = session.getItem("oryOAuthState");
+    assert.ok(state);
+    assert.ok(session.getItem(`oryOAuthTx:${state}`));
+
+    const retryNext = cancelOryAuthorization(`?error=access_denied&state=${encodeURIComponent(state)}`);
+
+    assert.equal(retryNext, "/upload");
+    assert.equal(session.getItem("oryOAuthState"), null);
+    assert.equal(session.getItem("oryOAuthCodeVerifier"), null);
+    assert.equal(session.getItem("oryOAuthNext"), null);
+    assert.equal(session.getItem(`oryOAuthTx:${state}`), null);
   });
 
   it("rejects mismatched callback state before contacting Hydra", async () => {
@@ -231,18 +328,10 @@ describe("Ory OAuth browser client", () => {
     assert.deepEqual(dispatchedEvents, ["auth:changed"]);
   });
 
-  it("builds account and logout URLs without trusting foreign return targets", () => {
+  it("builds account URLs without trusting foreign return targets", () => {
     assert.equal(
       authAccountUrl(),
       "http://127.0.0.1:4455/account?intent=market_account&back_to=http%3A%2F%2Fmarket.neko.test%2F%23%2Fcurrent",
-    );
-    assert.equal(
-      authLogoutUrl("https://evil.example/phish"),
-      "http://127.0.0.1:4455/logout?intent=market&post_logout=http%3A%2F%2Fmarket.neko.test%2F%23%2Flogout%2Fcomplete%3Fnext%3Dhttp%253A%252F%252Fmarket.neko.test%252F%2523%252F",
-    );
-    assert.equal(
-      authLogoutUrl("http://market.neko.test/#/my/plugins"),
-      "http://127.0.0.1:4455/logout?intent=market&post_logout=http%3A%2F%2Fmarket.neko.test%2F%23%2Flogout%2Fcomplete%3Fnext%3Dhttp%253A%252F%252Fmarket.neko.test%252F%2523%252Fmy%252Fplugins",
     );
   });
 
@@ -273,6 +362,33 @@ describe("Ory OAuth browser client", () => {
     assert.equal(session.getItem("oryOAuthState"), null);
     assert.equal(session.getItem("oryOAuthCodeVerifier"), null);
     assert.equal(session.getItem("oryOAuthNext"), null);
+    assert.deepEqual(dispatchedEvents, ["auth:changed"]);
+  });
+
+  it("revokes Market tokens locally without starting an Auth service logout", async () => {
+    local.setItem("token", "access-1");
+    local.setItem("refreshToken", "refresh-1");
+    local.setItem("currentUser", "{}");
+
+    const revokeBodies: string[] = [];
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async (url: string, init: RequestInit) => {
+        assert.equal(url, "http://127.0.0.1:4444/oauth2/revoke");
+        assert.equal(init.method, "POST");
+        revokeBodies.push(String(init.body));
+        return new Response(null, { status: 200 });
+      },
+    });
+
+    await revokeMarketAuthorization();
+
+    assert.equal(local.getItem("token"), null);
+    assert.equal(local.getItem("refreshToken"), null);
+    assert.equal(local.getItem("currentUser"), null);
+    assert.equal(revokeBodies.length, 2);
+    const hints = revokeBodies.map((body) => new URLSearchParams(body).get("token_type_hint")).sort();
+    assert.deepEqual(hints, ["access_token", "refresh_token"]);
     assert.deepEqual(dispatchedEvents, ["auth:changed"]);
   });
 });

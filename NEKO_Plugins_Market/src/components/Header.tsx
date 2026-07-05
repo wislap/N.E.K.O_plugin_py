@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Search, Github, Menu, X, Cat, LogOut, Package, Upload, ShieldCheck, Bell, Settings } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { authApi } from '@/services/auth';
-import { authAccountUrl, authLogoutUrl, clearOrySession } from '@/services/oauth';
+import { authAccountUrl, authRoute, currentMarketPath, revokeMarketAuthorization } from '@/services/oauth';
 import { notificationsApi } from '@/services/notifications';
 import type { Notification, User as ApiUser } from '@/services/types';
 import { adminApi, hasAnyAdminAccess } from '@/services/adminApi';
@@ -31,6 +31,7 @@ export function Header() {
   const [unreadCount, setUnreadCount] = useState(0);
   const prefersReducedMotion = useReducedMotion();
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -223,19 +224,19 @@ export function Header() {
       await authApi.logout();
     } catch (error) {
       logError(error, {
-        title: '登出同步失败',
+        title: '取消授权同步失败',
         severity: 'warn',
         context: {
           module: 'header',
-          action: 'logout'
+          action: 'disconnectAuthorization'
         }
       });
     }
-    clearOrySession();
+    await revokeMarketAuthorization();
     setCurrentUser(null);
     setNotifications([]);
     setUnreadCount(0);
-    window.location.assign(authLogoutUrl(`${window.location.origin}/#/`));
+    navigate('/', { replace: true });
   };
 
   const openNotification = async (notification: Notification) => {
@@ -285,6 +286,8 @@ export function Header() {
   const userLabel = currentUser?.display_name || currentUser?.username;
   const userInitial = userLabel?.slice(0, 1).toUpperCase() || 'U';
   const closeMobileMenu = () => setIsMobileMenuOpen(false);
+  const authNextPath = currentMarketPath(location);
+  const loginPath = authRoute('login', authNextPath);
   const drawerTransition = prefersReducedMotion
     ? { duration: 0.01 }
     : { type: 'spring' as const, stiffness: 360, damping: 36 };
@@ -442,24 +445,17 @@ export function Header() {
                         className="flex w-full items-center gap-2 rounded-lg px-4 py-3 text-left text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
                       >
                         <LogOut className="h-4 w-4" />
-                        退出登录
+                        取消授权
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid gap-2">
                       <Link
-                        to="/login"
-                        onClick={closeMobileMenu}
-                        className="rounded-lg border border-slate-700 px-3 py-3 text-center text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
-                      >
-                        登录
-                      </Link>
-                      <Link
-                        to="/register"
+                        to={loginPath}
                         onClick={closeMobileMenu}
                         className="rounded-lg bg-primary px-3 py-3 text-center text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
                       >
-                        注册
+                        授权登录
                       </Link>
                     </div>
                   )}
@@ -671,7 +667,7 @@ export function Header() {
                       onClick={logout}
                     >
                       <LogOut className="h-4 w-4" />
-                      退出登录
+                      取消授权
                     </DropdownMenuItem>
                     {canAccessAdmin && (
                       <>
@@ -690,14 +686,9 @@ export function Header() {
                 </div>
               ) : (
                 <div className="ml-2 flex items-center gap-2">
-                  <Link to="/login">
-                    <Button variant="ghost" className="text-slate-300 hover:text-white hover:bg-white/5">
-                      登录
-                    </Button>
-                  </Link>
-                  <Link to="/register">
+                  <Link to={loginPath}>
                     <Button className="bg-primary hover:bg-primary/90 text-primary-foreground">
-                      注册
+                      授权登录
                     </Button>
                   </Link>
                 </div>
