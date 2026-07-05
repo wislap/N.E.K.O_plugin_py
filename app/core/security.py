@@ -219,12 +219,18 @@ async def _introspect_token(token: str) -> dict[str, Any]:
 async def _claims_from_token_data(token: str, token_data: dict[str, Any]) -> dict[str, Any]:
     ext = token_data.get("ext")
     claims: dict[str, Any] = ext if isinstance(ext, dict) else {}
-    subject = _string_claim(claims, "sub") or _string_claim(claims, "identity_id") or _string_claim(token_data, "sub")
+    auth_user_id = _string_claim(claims, "auth_user_id")
+    identity_id = _string_claim(claims, "identity_id")
+    kratos_identity_id = _string_claim(claims, "kratos_identity_id")
+    subject = auth_user_id or _string_claim(claims, "sub") or _string_claim(token_data, "sub") or identity_id
 
     if not subject:
         userinfo = await _fetch_userinfo(token)
         claims = {**userinfo, **claims}
-        subject = _string_claim(claims, "sub") or _string_claim(claims, "identity_id")
+        auth_user_id = _string_claim(claims, "auth_user_id")
+        identity_id = _string_claim(claims, "identity_id")
+        kratos_identity_id = _string_claim(claims, "kratos_identity_id")
+        subject = auth_user_id or _string_claim(claims, "sub") or identity_id
 
     if not subject:
         raise HTTPException(
@@ -235,6 +241,13 @@ async def _claims_from_token_data(token: str, token_data: dict[str, Any]) -> dic
 
     return {
         "sub": subject,
+        "auth_user_id": auth_user_id,
+        "identity_id": identity_id,
+        "kratos_identity_id": kratos_identity_id,
+        "login_method_id": _string_claim(claims, "login_method_id"),
+        "login_method_kind": _string_claim(claims, "login_method_kind"),
+        "provider": _string_claim(claims, "provider"),
+        "provider_subject": _string_claim(claims, "provider_subject"),
         "email": _string_claim(claims, "email"),
         "email_verified": _bool_claim(claims, "email_verified"),
         "name": _string_claim(claims, "name"),

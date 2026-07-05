@@ -74,6 +74,9 @@ def _ensure_development_columns(sync_connection) -> None:
     }
     if "deleted_at" not in user_columns:
         sync_connection.execute(text("ALTER TABLE users ADD COLUMN deleted_at DATETIME"))
+    if "auth_user_id" not in user_columns:
+        sync_connection.execute(text("ALTER TABLE users ADD COLUMN auth_user_id VARCHAR(255)"))
+        sync_connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_auth_user_id ON users (auth_user_id)"))
     if "ory_subject" not in user_columns:
         sync_connection.execute(text("ALTER TABLE users ADD COLUMN ory_subject VARCHAR(255)"))
         sync_connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_ory_subject ON users (ory_subject)"))
