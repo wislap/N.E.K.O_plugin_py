@@ -1,4 +1,4 @@
-{$MARKET_SITE_ADDRESS::80} {
+(market_app) {
     encode zstd gzip
 
     handle /api/* {
@@ -12,4 +12,24 @@
     handle {
         reverse_proxy frontend:80
     }
+}
+
+{$MARKET_PRIMARY_SITE:market.project-neko.cn} {
+    import market_app
+}
+
+{$MARKET_PRIMARY_HTTP_SITE:http://market.project-neko.cn} {
+    import market_app
+}
+
+{$MARKET_ALIAS_SITE:marketplace.project-neko.cn} {
+    redir https://{$MARKET_PRIMARY_HOST:market.project-neko.cn}{uri} 308
+}
+
+{$MARKET_ALIAS_HTTP_SITE:http://marketplace.project-neko.cn} {
+    redir http://{$MARKET_PRIMARY_HOST:market.project-neko.cn}{uri} 308
+}
+
+{$MARKET_LEGACY_SITE:http://120.53.24.232} {
+    import market_app
 }
