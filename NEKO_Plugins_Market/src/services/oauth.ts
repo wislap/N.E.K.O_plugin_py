@@ -1,3 +1,12 @@
+import {
+  broadcastAuthChanged,
+  clearMarketSession,
+  getStoredAccessToken,
+  getStoredRefreshToken,
+  storeAccessToken,
+  storeRefreshToken,
+} from "./auth-session.js";
+
 const viteEnv = (import.meta as { readonly env?: Record<string, string | undefined> }).env ?? {};
 const HYDRA_PUBLIC_URL = (viteEnv.VITE_ORY_HYDRA_PUBLIC_URL ?? "http://127.0.0.1:4444").replace(/\/+$/, "");
 const AUTH_WEB_URL = (viteEnv.VITE_ORY_AUTH_WEB_URL ?? "http://127.0.0.1:4455").replace(/\/+$/, "");
@@ -56,11 +65,9 @@ export function authAccountUrl() {
 }
 
 export function clearOrySession() {
-  localStorage.removeItem("token");
-  localStorage.removeItem("refreshToken");
-  localStorage.removeItem("currentUser");
+  clearMarketSession({ notify: false });
   clearOryOAuthState();
-  window.dispatchEvent(new Event("auth:changed"));
+  broadcastAuthChanged();
 }
 
 export function clearOryOAuthState() {
@@ -85,8 +92,8 @@ export function cancelOryAuthorization(search: string) {
 }
 
 export async function revokeMarketAuthorization() {
-  const accessToken = localStorage.getItem("token");
-  const refreshToken = localStorage.getItem("refreshToken");
+  const accessToken = getStoredAccessToken();
+  const refreshToken = getStoredRefreshToken();
 
   await Promise.allSettled([
     accessToken ? revokeOryToken(accessToken, "access_token") : undefined,
@@ -195,7 +202,7 @@ export async function completeOryCallback(search: string) {
   sessionStorage.removeItem(VERIFIER_KEY);
   const nextPath = transaction?.next ?? sessionStorage.getItem(NEXT_KEY) ?? "/";
   sessionStorage.removeItem(NEXT_KEY);
-  window.dispatchEvent(new Event("auth:changed"));
+  broadcastAuthChanged();
   return sanitizeAuthNext(nextPath);
 }
 
@@ -211,7 +218,7 @@ export async function refreshOryAccessToken() {
 }
 
 async function refreshOryAccessTokenOnce() {
-  const refreshToken = localStorage.getItem("refreshToken");
+  const refreshToken = getStoredRefreshToken();
   if (!refreshToken) {
     return null;
   }
@@ -250,9 +257,9 @@ function storeToken(token: TokenResponse) {
   if (!token.access_token) {
     throw new Error("Token response did not include access_token");
   }
-  localStorage.setItem("token", token.access_token);
+  storeAccessToken(token.access_token);
   if (token.refresh_token) {
-    localStorage.setItem("refreshToken", token.refresh_token);
+    storeRefreshToken(token.refresh_token);
   }
 }
 

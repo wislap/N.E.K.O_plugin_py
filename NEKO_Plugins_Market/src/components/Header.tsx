@@ -15,6 +15,13 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { authApi } from '@/services/auth';
+import {
+  clearMarketSession,
+  clearStoredCurrentUser,
+  getStoredAccessToken,
+  shouldClearStoredCredentials,
+  storeCurrentUser
+} from '@/services/auth-session';
 import { authAccountUrl, authRoute, currentMarketPath, revokeMarketAuthorization } from '@/services/oauth';
 import { notificationsApi } from '@/services/notifications';
 import type { Notification, User as ApiUser } from '@/services/types';
@@ -135,30 +142,19 @@ export function Header() {
 
   useEffect(() => {
     let isMounted = true;
+    let syncVersion = 0;
 
     async function syncUser() {
-      const token = localStorage.getItem('token');
+      const version = ++syncVersion;
+      const token = getStoredAccessToken();
       if (!token) {
-        setCurrentUser(null);
-        setCanAccessAdmin(false);
-        return;
-      }
-
-      const cached = localStorage.getItem('currentUser');
-      if (cached) {
-        try {
-          setCurrentUser(JSON.parse(cached) as ApiUser);
-        } catch (error) {
-          logError(error, {
-            title: '本地用户缓存解析失败',
-            severity: 'warn',
-            context: {
-              module: 'header',
-              action: 'parseCachedUser'
-            }
-          });
-          localStorage.removeItem('currentUser');
+        if (isMounted) {
+          setCurrentUser(null);
+          setCanAccessAdmin(false);
+          setNotifications([]);
+          setUnreadCount(0);
         }
+        return;
       }
 
       try {
@@ -166,10 +162,10 @@ export function Header() {
           authApi.getCurrentUser(),
           adminApi.getMyPermissions().catch(() => null)
         ]);
-        if (isMounted) {
+        if (isMounted && version === syncVersion) {
           setCurrentUser(user);
           setCanAccessAdmin(hasAnyAdminAccess(permissions));
-          localStorage.setItem('currentUser', JSON.stringify(user));
+          storeCurrentUser(user);
         }
       } catch (error) {
         logError(error, {
@@ -180,12 +176,13 @@ export function Header() {
             action: 'syncUser'
           }
         });
-        if (isMounted) {
+        if (isMounted && version === syncVersion) {
           setCurrentUser(null);
           setCanAccessAdmin(false);
-          localStorage.removeItem('token');
-          localStorage.removeItem('refreshToken');
-          localStorage.removeItem('currentUser');
+          clearStoredCurrentUser();
+          if (shouldClearStoredCredentials(error)) {
+            clearMarketSession({ notify: false });
+          }
         }
       }
     }

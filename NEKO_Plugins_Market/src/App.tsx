@@ -18,25 +18,6 @@ import { MyPlugins } from '@/pages/MyPlugins';
 
 const AdminApp = lazy(() => import('@/admin/AdminApp').then((module) => ({ default: module.AdminApp })));
 
-function normalizeOAuthCallbackPath() {
-  if (window.location.pathname === '/oauth/callback' && !window.location.hash) {
-    window.location.replace(`${window.location.origin}/#/oauth/callback${window.location.search}`);
-  }
-}
-
-function normalizeHashRoutePath() {
-  if (window.location.pathname === '/' || window.location.hash) {
-    return;
-  }
-  if (window.location.pathname === '/oauth/callback') {
-    normalizeOAuthCallbackPath();
-    return;
-  }
-  window.location.replace(`${window.location.origin}/#${window.location.pathname}${window.location.search}`);
-}
-
-normalizeHashRoutePath();
-
 function PageFallback() {
   return (
     <div className="mx-auto flex min-h-[60vh] w-full max-w-7xl flex-col gap-4 px-4 py-10 sm:px-6 lg:px-8">

@@ -3,13 +3,10 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Cat, Loader2, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { authApi } from "@/services/auth";
+import { getStoredAccessToken, shouldClearStoredCredentials } from "@/services/auth-session";
 import { clearOrySession, sanitizeAuthNext, startOryLogin } from "@/services/oauth";
 
-type AuthProps = {
-  screen?: "login" | "registration";
-};
-
-export function Auth(_props: AuthProps) {
+export function Auth() {
   const location = useLocation();
   const navigate = useNavigate();
   const [error, setError] = useState("");
@@ -24,7 +21,7 @@ export function Auth(_props: AuthProps) {
     }
     isStartingLoginRef.current = true;
     setError("");
-    const token = localStorage.getItem("token");
+    const token = getStoredAccessToken();
     setIsCheckingSession(true);
 
     try {
@@ -33,8 +30,12 @@ export function Auth(_props: AuthProps) {
           await authApi.getCurrentUser();
           navigate(nextPath, { replace: true });
           return;
-        } catch {
-          clearOrySession();
+        } catch (reason) {
+          if (shouldClearStoredCredentials(reason)) {
+            clearOrySession();
+          } else {
+            throw reason;
+          }
         }
       }
 
