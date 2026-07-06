@@ -14,6 +14,7 @@ import {
   sanitizeAuthNext,
   startOryLogin,
 } from "../src/services/oauth.js";
+import { storeAccessToken, storeRefreshToken } from "../src/services/auth-session.js";
 
 class MemoryStorage {
   private readonly values = new Map<string, string>();
@@ -280,7 +281,7 @@ describe("Ory OAuth browser client", () => {
   });
 
   it("deduplicates concurrent refresh-token exchanges", async () => {
-    local.setItem("refreshToken", "refresh-1");
+    storeRefreshToken("refresh-1");
 
     let fetchCount = 0;
     Object.defineProperty(globalThis, "fetch", {
@@ -309,8 +310,8 @@ describe("Ory OAuth browser client", () => {
   });
 
   it("clears stale local tokens when refresh-token exchange is rejected", async () => {
-    local.setItem("token", "stale-access");
-    local.setItem("refreshToken", "stale-refresh");
+    storeAccessToken("stale-access");
+    storeRefreshToken("stale-refresh");
     local.setItem("currentUser", "{}");
 
     Object.defineProperty(globalThis, "fetch", {
@@ -366,8 +367,8 @@ describe("Ory OAuth browser client", () => {
   });
 
   it("revokes Market tokens locally without starting an Auth service logout", async () => {
-    local.setItem("token", "access-1");
-    local.setItem("refreshToken", "refresh-1");
+    storeAccessToken("access-1");
+    storeRefreshToken("refresh-1");
     local.setItem("currentUser", "{}");
 
     const revokeBodies: string[] = [];

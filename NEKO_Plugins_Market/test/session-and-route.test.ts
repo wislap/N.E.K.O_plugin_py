@@ -1,9 +1,38 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 
 import { normalizeInitialHashRoute } from "../src/lib/initial-route.js";
-import { shouldClearStoredCredentials } from "../src/services/auth-session.js";
+import {
+  clearMarketSession,
+  getStoredAccessToken,
+  getStoredCurrentUser,
+  getStoredRefreshToken,
+  shouldClearStoredCredentials,
+  storeAccessToken,
+  storeCurrentUser,
+  storeRefreshToken,
+} from "../src/services/auth-session.js";
 import { ApiError } from "../src/services/http/errors.js";
+
+class MemoryStorage {
+  private readonly values = new Map<string, string>();
+
+  getItem(key: string) {
+    return this.values.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string) {
+    this.values.set(key, value);
+  }
+
+  removeItem(key: string) {
+    this.values.delete(key);
+  }
+
+  clear() {
+    this.values.clear();
+  }
+}
 
 function locationFor(pathname: string, options: { search?: string; hash?: string } = {}) {
   const replacements: string[] = [];
@@ -46,6 +75,10 @@ describe("initial hash route normalization", () => {
 });
 
 describe("Market auth session policy", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, "localStorage");
+  });
+
   it("clears stored credentials only for a definite unauthorized API response", () => {
     const unauthorized = new ApiError("unauthorized", {
       status: 401,
@@ -70,5 +103,43 @@ describe("Market auth session policy", () => {
     assert.equal(shouldClearStoredCredentials(network), false);
     assert.equal(shouldClearStoredCredentials(unavailable), false);
     assert.equal(shouldClearStoredCredentials(new Error("plain")), false);
+  });
+
+  it("ignores legacy tokens that were not written by the Ory callback", () => {
+    const storage = new MemoryStorage();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: storage,
+    });
+
+    storage.setItem("token", "legacy-market-token");
+    storage.setItem("refreshToken", "legacy-refresh-token");
+    storage.setItem("currentUser", JSON.stringify({ username: "legacy" }));
+
+    assert.equal(getStoredAccessToken(), null);
+    assert.equal(getStoredRefreshToken(), null);
+    assert.equal(getStoredCurrentUser(), null);
+    assert.equal(storage.getItem("token"), null);
+    assert.equal(storage.getItem("refreshToken"), null);
+  });
+
+  it("keeps tokens that were stored by the Ory callback", () => {
+    const storage = new MemoryStorage();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: storage,
+    });
+
+    storeAccessToken("ory-access-token");
+    storeRefreshToken("ory-refresh-token");
+    storeCurrentUser({ username: "neko" });
+
+    assert.equal(getStoredAccessToken(), "ory-access-token");
+    assert.equal(getStoredRefreshToken(), "ory-refresh-token");
+    assert.match(getStoredCurrentUser() ?? "", /neko/);
+
+    clearMarketSession({ notify: false });
+    assert.equal(getStoredAccessToken(), null);
+    assert.equal(getStoredRefreshToken(), null);
   });
 });

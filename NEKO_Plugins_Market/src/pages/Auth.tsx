@@ -6,6 +6,8 @@ import { authApi } from "@/services/auth";
 import { getStoredAccessToken, shouldClearStoredCredentials } from "@/services/auth-session";
 import { clearOrySession, sanitizeAuthNext, startOryLogin } from "@/services/oauth";
 
+const AUTH_NAVIGATION_TIMEOUT_MS = 15000;
+
 export function Auth() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -39,12 +41,16 @@ export function Auth() {
         }
       }
 
+      const currentHref = window.location.href;
       await startOryLogin(nextPath);
       window.setTimeout(() => {
-        setError("授权跳转没有打开，请重试。");
+        if (window.location.href !== currentHref) {
+          return;
+        }
+        setError("授权跳转耗时过长，请检查网络后重试。");
         isStartingLoginRef.current = false;
         setIsCheckingSession(false);
-      }, 5000);
+      }, AUTH_NAVIGATION_TIMEOUT_MS);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "无法启动授权登录");
       isStartingLoginRef.current = false;
