@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional, List
+from typing import Literal, Optional, List
 
 from app.core.database import get_db
 from app.core.security import get_current_user, get_current_user_optional, require_verified_user
@@ -18,6 +18,7 @@ from app.services.plugin_service import PluginService
 from app.models.plugin import PluginStatus
 
 router = APIRouter()
+LatestChannel = Literal["stable", "beta"]
 
 
 @router.get("/plugins", response_model=PaginatedResponse[PluginList])
@@ -29,6 +30,7 @@ async def list_plugins(
     sort_by: Optional[str] = Query("created_at", description="排序字段"),
     sort_order: Optional[str] = Query("desc", description="排序方向: asc/desc"),
     featured_only: bool = Query(False, description="仅显示推荐插件"),
+    channel: LatestChannel = Query("stable", description="latest_version channel"),
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(20, ge=1, le=100, description="每页数量"),
     db: AsyncSession = Depends(get_db),
@@ -56,7 +58,7 @@ async def list_plugins(
     )
     
     result = await PluginService.get_plugins(db, params, page, page_size)
-    await attach_latest_version(db, result.items)
+    await attach_latest_version(db, result.items, channel=channel)
     await PluginService.attach_liked_by_current_user(
         db, result.items, current_user.id if current_user else None
     )
@@ -66,6 +68,7 @@ async def list_plugins(
 @router.get("/plugins/featured", response_model=List[PluginList])
 async def get_featured_plugins(
     limit: int = Query(10, ge=1, le=50),
+    channel: LatestChannel = Query("stable", description="latest_version channel"),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
@@ -73,7 +76,7 @@ async def get_featured_plugins(
     获取推荐插件列表
     """
     plugins = await PluginService.get_featured_plugins(db, limit)
-    await attach_latest_version(db, plugins)
+    await attach_latest_version(db, plugins, channel=channel)
     await PluginService.attach_liked_by_current_user(
         db, plugins, current_user.id if current_user else None
     )
@@ -83,6 +86,7 @@ async def get_featured_plugins(
 @router.get("/plugins/popular", response_model=List[PluginList])
 async def get_popular_plugins(
     limit: int = Query(10, ge=1, le=50),
+    channel: LatestChannel = Query("stable", description="latest_version channel"),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
@@ -90,7 +94,7 @@ async def get_popular_plugins(
     获取热门插件列表（按下载量排序）
     """
     plugins = await PluginService.get_popular_plugins(db, limit)
-    await attach_latest_version(db, plugins)
+    await attach_latest_version(db, plugins, channel=channel)
     await PluginService.attach_liked_by_current_user(
         db, plugins, current_user.id if current_user else None
     )
@@ -100,6 +104,7 @@ async def get_popular_plugins(
 @router.get("/plugins/newest", response_model=List[PluginList])
 async def get_newest_plugins(
     limit: int = Query(10, ge=1, le=50),
+    channel: LatestChannel = Query("stable", description="latest_version channel"),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
@@ -107,7 +112,7 @@ async def get_newest_plugins(
     获取最新插件列表
     """
     plugins = await PluginService.get_newest_plugins(db, limit)
-    await attach_latest_version(db, plugins)
+    await attach_latest_version(db, plugins, channel=channel)
     await PluginService.attach_liked_by_current_user(
         db, plugins, current_user.id if current_user else None
     )
@@ -117,42 +122,22 @@ async def get_newest_plugins(
 @router.get("/plugins/mine", response_model=List[PluginList])
 async def get_my_plugins(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    channel: LatestChannel = Query("stable", description="latest_version channel"),
 ):
     """
     获取当前用户提交的插件列表
     """
     plugins = await PluginService.get_plugins_by_author(db, current_user.id)
-    await attach_latest_version(db, plugins)
+    await attach_latest_version(db, plugins, channel=channel)
     await PluginService.attach_liked_by_current_user(db, plugins, current_user.id)
     return plugins
-
-
-@router.get("/plugins/{plugin_id}", response_model=PluginDetail)
-async def get_plugin(
-    plugin_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
-):
-    """
-    获取插件详情
-    """
-    plugin = await PluginService.get_plugin_by_id(db, plugin_id)
-    if not plugin or plugin.status != PluginStatus.APPROVED:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在或尚未发布"
-        )
-    await attach_latest_version_single(db, plugin)
-    await PluginService.attach_liked_by_current_user(
-        db, [plugin], current_user.id if current_user else None
-    )
-    return plugin
 
 
 @router.get("/plugins/slug/{slug}", response_model=PluginDetail)
 async def get_plugin_by_slug(
     slug: str,
+    channel: LatestChannel = Query("stable", description="latest_version channel"),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
@@ -165,7 +150,30 @@ async def get_plugin_by_slug(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="插件不存在或尚未发布"
         )
-    await attach_latest_version_single(db, plugin)
+    await attach_latest_version_single(db, plugin, channel=channel)
+    await PluginService.attach_liked_by_current_user(
+        db, [plugin], current_user.id if current_user else None
+    )
+    return plugin
+
+
+@router.get("/plugins/{plugin_id}", response_model=PluginDetail)
+async def get_plugin(
+    plugin_id: int,
+    channel: LatestChannel = Query("stable", description="latest_version channel"),
+    db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
+    """
+    获取插件详情
+    """
+    plugin = await PluginService.get_plugin_by_id(db, plugin_id)
+    if not plugin or plugin.status != PluginStatus.APPROVED:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="插件不存在或尚未发布"
+        )
+    await attach_latest_version_single(db, plugin, channel=channel)
     await PluginService.attach_liked_by_current_user(
         db, [plugin], current_user.id if current_user else None
     )

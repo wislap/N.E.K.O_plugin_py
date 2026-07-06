@@ -16,6 +16,9 @@ interface InstallButtonProps {
   packageUrl: string
   packageSha256: string
   payloadHash?: string
+  expectedPluginTomlId?: string
+  channel?: string
+  publishedAt?: string
   /** 外部控制：是否已安装 */
   isInstalled?: boolean
   onInstalled?: () => void
@@ -38,6 +41,9 @@ export function InstallButton({
   packageUrl,
   packageSha256,
   payloadHash,
+  expectedPluginTomlId,
+  channel,
+  publishedAt,
   isInstalled: externalInstalled,
   onInstalled,
   className = "",
@@ -96,7 +102,12 @@ export function InstallButton({
         package_sha256: packageSha256,
         payload_hash: payloadHash,
         plugin_id: pluginId,
+        expected_plugin_toml_id: expectedPluginTomlId,
         version,
+        channel,
+        published_at: publishedAt,
+        mode: "install",
+        on_conflict: "rename",
       },
       handleProgress,
     )
@@ -105,7 +116,17 @@ export function InstallButton({
     if (!taskId) {
       setState("offline")
     }
-  }, [packageUrl, packageSha256, payloadHash, pluginId, version, handleProgress])
+  }, [
+    packageUrl,
+    packageSha256,
+    payloadHash,
+    pluginId,
+    expectedPluginTomlId,
+    version,
+    channel,
+    publishedAt,
+    handleProgress,
+  ])
 
   // 已安装状态
   if (externalInstalled) {

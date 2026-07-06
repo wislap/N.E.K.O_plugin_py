@@ -45,6 +45,29 @@ async def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: AsyncSession = Depends(get_db),
 ) -> User:
+    user, _token_data = await _authenticate_ory_user(credentials, db)
+    return user
+
+
+async def get_current_desktop_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Require a valid Auth token issued to the N.E.K.O desktop public client."""
+    user, token_data = await _authenticate_ory_user(credentials, db)
+    client_id = _string_claim(token_data, "client_id")
+    if client_id != settings.DESKTOP_OAUTH_CLIENT_ID:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="该接口仅接受 N.E.K.O 桌面端 Auth token",
+        )
+    return user
+
+
+async def _authenticate_ory_user(
+    credentials: Optional[HTTPAuthorizationCredentials],
+    db: AsyncSession,
+) -> tuple[User, dict[str, Any]]:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="无法验证 Ory 凭据",
@@ -59,6 +82,7 @@ async def get_current_user(
     if not token_data.get("active"):
         raise credentials_exception
 
+    _require_issuer(token_data)
     _require_scopes(token_data)
     claims = await _claims_from_token_data(token, token_data)
     try:
@@ -75,7 +99,7 @@ async def get_current_user(
             detail="用户已被禁用",
         )
 
-    return user
+    return user, token_data
 
 
 async def get_current_user_optional(
@@ -285,6 +309,17 @@ def _require_scopes(token_data: dict[str, Any]) -> None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Ory token 缺少 scope: {', '.join(sorted(missing))}",
+        )
+
+
+def _require_issuer(token_data: dict[str, Any]) -> None:
+    issuer = _string_claim(token_data, "iss")
+    expected = settings.ORY_ISSUER.rstrip("/") + "/"
+    if issuer and issuer.rstrip("/") + "/" != expected:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Ory token issuer 不匹配",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
 

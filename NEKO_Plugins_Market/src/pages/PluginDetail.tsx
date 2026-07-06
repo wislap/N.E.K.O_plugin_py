@@ -488,6 +488,10 @@ export function PluginDetail() {
                         plugin_id: String(plugin.id),
                         expected_plugin_toml_id: plugin.slug,
                         version: latestVersion?.version || plugin.version,
+                        channel: latestVersion?.channel,
+                        published_at: latestVersion?.created_at,
+                        mode: 'install',
+                        on_conflict: 'rename',
                       },
                       (task) => {
                         setInstallMessage(task.message);
