@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     
     # CORS 配置
     ALLOWED_HOSTS: List[str] = ["*"]
+    DESKTOP_LOOPBACK_ORIGIN_REGEX: str = r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
     
     # 安全配置 - 生产环境必须从环境变量读取
     SECRET_KEY: str = ""
