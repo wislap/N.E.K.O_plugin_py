@@ -3,7 +3,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import utc_now
 from app.models.notification import Notification
-from app.models.user import User
 
 
 class NotificationService:
@@ -28,28 +27,6 @@ class NotificationService:
         )
         db.add(notification)
         return notification
-
-    @staticmethod
-    async def notify_admins(
-        db: AsyncSession,
-        *,
-        type: str,
-        title: str,
-        content: str | None = None,
-        target_url: str | None = None,
-    ) -> None:
-        result = await db.execute(
-            select(User.id).where(User.is_admin == True, User.is_active == True)
-        )
-        for admin_id in result.scalars().all():
-            NotificationService.add(
-                db,
-                user_id=admin_id,
-                type=type,
-                title=title,
-                content=content,
-                target_url=target_url,
-            )
 
     @staticmethod
     async def list_for_user(

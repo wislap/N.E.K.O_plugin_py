@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-import logging
 from urllib.parse import quote
 
 import httpx
 
 from app.core.config import settings
 from app.models.user import User
-
-
-logger = logging.getLogger(__name__)
 
 
 class AuthorizationServiceUnavailable(RuntimeError):
@@ -22,39 +18,14 @@ class AuthAuthorizationService:
     APPLICATION_CODE = "market"
 
     async def prepare(self, user: User) -> None:
-        mode = settings.AUTHORIZATION_MODE
-        if mode == "local":
+        if user.authorization_prepared:
             return
-        if getattr(user, "_authorization_mode_prepared", None) == mode:
-            return
+        roles, permissions = await self._fetch_access(user.auth_user_id)
+        user.set_authorization_access(roles=roles, permissions=permissions)
 
-        try:
-            central_permissions = await self._fetch_permissions(user.auth_user_id)
-        except AuthorizationServiceUnavailable:
-            if mode == "shadow":
-                logger.warning("Auth Domain authorization is unavailable during shadow comparison")
-                return
-            raise
-
-        if mode == "central":
-            user.set_authorization_permissions(central_permissions)
-            user._authorization_mode_prepared = mode
-            return
-
-        local_permissions = self._known_permissions(user.get_all_permissions())
-        comparable_central_permissions = self._known_permissions(central_permissions)
-        if local_permissions != comparable_central_permissions:
-            logger.warning(
-                "Authorization shadow mismatch for auth_user_id=%s local=%s central=%s",
-                user.auth_user_id,
-                sorted(local_permissions),
-                sorted(comparable_central_permissions),
-            )
-        user._authorization_mode_prepared = mode
-
-    async def _fetch_permissions(self, auth_user_id: str | None) -> set[str]:
+    async def _fetch_access(self, auth_user_id: str | None) -> tuple[set[str], set[str]]:
         if not auth_user_id:
-            return set()
+            return set(), set()
         base_url = settings.AUTH_DOMAIN_SERVICE_URL.strip().rstrip("/")
         if not base_url:
             raise AuthorizationServiceUnavailable("Auth Domain service URL is not configured")
@@ -80,21 +51,19 @@ class AuthAuthorizationService:
             raise AuthorizationServiceUnavailable(
                 "Auth Domain authorization returned an invalid payload"
             ) from exc
-        permissions = payload.get("permissions") if isinstance(payload, dict) else None
-        if not isinstance(permissions, list) or any(not isinstance(code, str) for code in permissions):
+        if not isinstance(payload, dict):
             raise AuthorizationServiceUnavailable("Auth Domain authorization returned an invalid payload")
-        return set(permissions)
-
-    @staticmethod
-    def _known_permissions(permission_codes: set[str]) -> set[str]:
-        # Shadow compares decisions Market can actually make. A local super-admin
-        # wildcard therefore equals the complete set of declared Market permissions.
-        from app.services.permission_service import PermissionService
-
-        known = set(PermissionService.SYSTEM_PERMISSIONS)
-        if "*" in permission_codes:
-            return known
-        return permission_codes.intersection(known)
+        roles = payload.get("roles")
+        permissions = payload.get("permissions")
+        if payload.get("applicationCode") != self.APPLICATION_CODE:
+            raise AuthorizationServiceUnavailable("Auth Domain authorization returned the wrong application")
+        if payload.get("authUserId") != auth_user_id:
+            raise AuthorizationServiceUnavailable("Auth Domain authorization returned the wrong subject")
+        if not isinstance(roles, list) or any(not isinstance(code, str) for code in roles):
+            raise AuthorizationServiceUnavailable("Auth Domain authorization returned invalid roles")
+        if not isinstance(permissions, list) or any(not isinstance(code, str) for code in permissions):
+            raise AuthorizationServiceUnavailable("Auth Domain authorization returned invalid permissions")
+        return set(roles), set(permissions)
 
 
 auth_authorization_service = AuthAuthorizationService()

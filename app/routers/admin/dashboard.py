@@ -16,6 +16,7 @@ from app.models.user import User
 router = APIRouter(prefix="/dashboard", tags=["admin-dashboard"])
 
 ADMIN_DASHBOARD_PERMISSIONS = [
+    "authorization:manage",
     "plugin:review",
     "system:user",
     "system:role",

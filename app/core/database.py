@@ -40,32 +40,6 @@ Base = declarative_base()
 def _ensure_development_columns(sync_connection) -> None:
     """补齐开发库中 create_all 不会自动新增的已知列。"""
     inspector = inspect(sync_connection)
-    if "permission_groups" not in inspector.get_table_names():
-        return
-
-    permission_group_columns = {
-        column["name"] for column in inspector.get_columns("permission_groups")
-    }
-    if "level" not in permission_group_columns:
-        sync_connection.execute(
-            text(
-                "ALTER TABLE permission_groups "
-                "ADD COLUMN level INTEGER NOT NULL DEFAULT 10"
-            )
-        )
-        sync_connection.execute(
-            text("UPDATE permission_groups SET level = 1000 WHERE code = 'super_admin'")
-        )
-        sync_connection.execute(
-            text("UPDATE permission_groups SET level = 300 WHERE code = 'system_admin'")
-        )
-        sync_connection.execute(
-            text(
-                "UPDATE permission_groups SET level = 200 "
-                "WHERE code IN ('plugin_admin', 'ai_admin')"
-            )
-        )
-
     if "users" not in inspector.get_table_names():
         return
 

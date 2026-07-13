@@ -121,6 +121,12 @@ export function authAccountUrl() {
   return url.toString();
 }
 
+export function authAuthorizationUrl(applicationCode = "market") {
+  const url = new URL(`${AUTH_WEB_URL}/admin/access`);
+  url.searchParams.set("app", applicationCode);
+  return url.toString();
+}
+
 export function clearOrySession() {
   getAuthClient().clearSession();
 }

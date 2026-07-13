@@ -57,6 +57,7 @@ export interface AccountSummary {
 
 export interface User {
   id: number;
+  auth_user_id?: string | null;
   ory_subject?: string | null;
   username: string;
   email: string;

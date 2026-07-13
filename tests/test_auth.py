@@ -5,7 +5,6 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 
 from app.core import security as security_module
-from app.core.config import settings
 from app.core.security import get_current_user
 from app.core.time import utc_now
 from app.models import User
@@ -14,6 +13,18 @@ from app.services.ory_identity_service import _placeholder_email_for_subject
 
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture(autouse=True)
+def stub_auth_access(monkeypatch):
+    async def fetch_access(_auth_user_id: str | None):
+        return set(), set()
+
+    monkeypatch.setattr(
+        security_module.auth_authorization_service,
+        "_fetch_access",
+        fetch_access,
+    )
 
 
 async def test_health_check(client: AsyncClient):
@@ -184,7 +195,7 @@ async def test_auth_user_subject_reuses_existing_auth_user_projection(db_session
     assert await db_session.scalar(select(func.count(User.id))) == 1
 
 
-async def test_bootstrap_admin_email_becomes_market_super_admin(db_session, monkeypatch):
+async def test_market_login_never_bootstraps_a_local_super_admin(db_session, monkeypatch):
     async def fake_introspect(token: str):
         return {
             "active": True,
@@ -200,14 +211,13 @@ async def test_bootstrap_admin_email_becomes_market_super_admin(db_session, monk
         }
 
     monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
-    monkeypatch.setattr(settings, "MARKET_BOOTSTRAP_ADMIN_EMAILS", ["root@example.com"])
 
     user = await get_current_user(
         credentials=HTTPAuthorizationCredentials(scheme="Bearer", credentials="admin-token"),
         db=db_session,
     )
 
-    assert user.is_admin is True
+    assert user.is_admin is False
 
 
 async def test_ory_login_links_existing_verified_email_user(db_session, monkeypatch):

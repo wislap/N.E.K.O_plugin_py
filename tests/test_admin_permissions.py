@@ -59,7 +59,7 @@ async def test_user_list_requires_admin(
     assert search_response.json()["items"][0]["username"] == "member"
 
 
-async def test_user_admin_safety_guards(
+async def test_market_member_updates_cannot_change_central_authorization(
     client: AsyncClient,
     db_session: AsyncSession,
 ):
@@ -103,17 +103,17 @@ async def test_user_admin_safety_guards(
         headers={"Authorization": f"Bearer {admin_token}"},
         json={"is_admin": True, "username": "safe_reviewer"},
     )
-    assert promote_member.status_code == 200
-    assert promote_member.json()["is_admin"] is True
-    assert promote_member.json()["username"] == "safe_member"
+    assert promote_member.status_code == 400
+    assert promote_member.json()["detail"] == "Market 只能调整本站访问状态"
 
-    demote_original_admin = await client.put(
-        f"/api/v1/admin/users/{admin.id}",
+    mixed_update = await client.put(
+        f"/api/v1/admin/users/{member.id}",
         headers={"Authorization": f"Bearer {admin_token}"},
-        json={"is_admin": False},
+        json={"is_active": False, "is_admin": True},
     )
-    assert demote_original_admin.status_code == 400
-    assert "当前登录用户" in demote_original_admin.json()["detail"]
+    assert mixed_update.status_code == 400
+    await db_session.refresh(member)
+    assert member.is_active is True
 
 
 async def test_user_management_permission_allows_non_admin_operator(
@@ -159,7 +159,7 @@ async def test_user_management_permission_allows_non_admin_operator(
     update_response = await client.put(
         f"/api/v1/admin/users/{target.id}",
         headers={"Authorization": f"Bearer {operator_token}"},
-        json={"is_active": False, "username": "managed_member_disabled"},
+        json={"is_active": False},
     )
     assert update_response.status_code == 200
     assert update_response.json()["is_active"] is False
@@ -192,7 +192,7 @@ async def test_admin_user_creation_endpoint_is_removed(
     assert created_by_admin.status_code == 405
 
 
-async def test_user_management_level_blocks_equal_higher_and_super_admin_targets(
+async def test_local_role_levels_and_admin_flag_do_not_control_member_updates(
     client: AsyncClient,
     db_session: AsyncSession,
 ):
@@ -231,21 +231,21 @@ async def test_user_management_level_blocks_equal_higher_and_super_admin_targets
         headers={"Authorization": f"Bearer {operator_token}"},
         json={"is_active": False},
     )
-    assert equal_response.status_code == 403
+    assert equal_response.status_code == 200
 
     higher_response = await client.put(
         f"/api/v1/admin/users/{higher_target.id}",
         headers={"Authorization": f"Bearer {operator_token}"},
         json={"is_active": False},
     )
-    assert higher_response.status_code == 403
+    assert higher_response.status_code == 200
 
     super_response = await client.put(
         f"/api/v1/admin/users/{super_target.id}",
         headers={"Authorization": f"Bearer {operator_token}"},
         json={"is_active": False},
     )
-    assert super_response.status_code == 403
+    assert super_response.status_code == 200
 
 
 async def test_delete_user_endpoint_is_removed_and_business_data_is_preserved(

@@ -9,7 +9,6 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import selectinload
 from sqlalchemy.pool import StaticPool
 
 os.environ.setdefault("ENVIRONMENT", "development")
@@ -19,7 +18,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.database import Base, get_db
 from app.main import app
 from app.models import User
-from app.models.permission import PermissionGroup
 from app.core.security import (
     get_current_desktop_user,
     get_current_user,
@@ -28,7 +26,17 @@ from app.core.security import (
     security,
 )
 from app.core.time import utc_now
-from app.services.permission_service import PermissionService
+
+
+MARKET_TEST_PERMISSIONS = {
+    "authorization:manage",
+    "system:settings", "system:smtp", "system:logs", "system:role",
+    "system:permission_definition", "system:user", "plugin:review",
+    "plugin:manage", "plugin:category", "plugin:zone", "plugin:signature",
+    "plugin:submit_logs", "plugin:ai_review", "ai:settings", "ai:api_uri",
+    "ai:api_key", "ai:prompt", "ai:model", "ai:logs", "ai:stats",
+    "ai:review_model",
+}
 
 
 @pytest_asyncio.fixture()
@@ -73,13 +81,6 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
         username = credentials.credentials.removeprefix("test-ory-token:")
         result = await db_session.execute(
             select(User)
-            .options(
-                selectinload(User.permission_groups).selectinload(PermissionGroup.permissions),
-                selectinload(User.permission_groups)
-                .selectinload(PermissionGroup.inherited_groups)
-                .selectinload(PermissionGroup.permissions),
-                selectinload(User.permission_groups).selectinload(PermissionGroup.parent),
-            )
             .where(User.username == username)
             .where(User.deleted_at.is_(None))
             .execution_options(populate_existing=True)
@@ -90,6 +91,9 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="test user not found",
             )
+        permission_codes = set(MARKET_TEST_PERMISSIONS) if user.is_admin else set()
+        permission_codes.update(getattr(user, "_test_auth_permissions", set()))
+        user.set_authorization_access(roles=set(), permissions=permission_codes)
         return user
 
     async def override_current_user_optional(
@@ -138,15 +142,10 @@ async def grant_permission(
     *,
     level: int = 100,
 ) -> None:
-    service = PermissionService()
-    await service.grant_permissions_system(
-        db,
-        user,
-        [permission_code],
-        level=level,
-        code=f"test_{permission_code.replace(':', '_')}_{user.id}",
-        name=f"test {permission_code}",
-    )
+    del db, level
+    permissions = set(getattr(user, "_test_auth_permissions", set()))
+    permissions.add(permission_code)
+    user._test_auth_permissions = permissions
 
 
 

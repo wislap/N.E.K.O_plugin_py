@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import List, Literal, Optional
+from typing import List, Optional
 import secrets
 
 
@@ -37,10 +37,6 @@ class Settings(BaseSettings):
     DEBUG_AUTH_IS_ADMIN: bool = False
 
     # Initial administrator bootstrap. Used only when no admin user exists.
-    INITIAL_ADMIN_USERNAME: str = "root"
-    INITIAL_ADMIN_EMAIL: str = "root@example.com"
-    INITIAL_ADMIN_PASSWORD: str = "password"
-    
     # 分页配置
     DEFAULT_PAGE_SIZE: int = 20
     MAX_PAGE_SIZE: int = 100
@@ -90,13 +86,11 @@ class Settings(BaseSettings):
     ORY_ISSUER: str = "http://127.0.0.1:4444/"
     ORY_REQUIRED_SCOPES: List[str] = ["openid"]
     DESKTOP_OAUTH_CLIENT_ID: str = "neko-desktop"
-    MARKET_BOOTSTRAP_ADMIN_EMAILS: List[str] = []
     REQUIRE_EMAIL_VERIFICATION: bool = True
     ACCOUNT_SUMMARY_INTERNAL_TOKEN: str = "local-dev-account-summary-token"
-    AUTH_DOMAIN_SERVICE_URL: str = ""
-    AUTHORIZATION_MODE: Literal["local", "shadow", "central"] = "local"
+    AUTH_DOMAIN_SERVICE_URL: str = "http://127.0.0.1:4470"
     AUTHORIZATION_TIMEOUT_SECONDS: float = 3.0
-    AUTHORIZATION_INTERNAL_TOKEN: str = ""
+    AUTHORIZATION_INTERNAL_TOKEN: str = "local-dev-authorization-token"
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -118,10 +112,13 @@ class Settings(BaseSettings):
             raise ValueError("生产环境必须设置 ACCOUNT_SUMMARY_INTERNAL_TOKEN 环境变量！")
         if (
             self.ENVIRONMENT != "development"
-            and self.AUTHORIZATION_MODE != "local"
-            and not self.AUTHORIZATION_INTERNAL_TOKEN.strip()
+            and (
+                not self.AUTH_DOMAIN_SERVICE_URL.strip()
+                or not self.AUTHORIZATION_INTERNAL_TOKEN.strip()
+                or self.AUTHORIZATION_INTERNAL_TOKEN == "local-dev-authorization-token"
+            )
         ):
-            raise ValueError("中央权限模式必须设置 AUTHORIZATION_INTERNAL_TOKEN 环境变量！")
+            raise ValueError("生产环境必须配置 Auth 权限服务地址和独立内部凭据！")
 
     @property
     def debug_auth_enabled(self) -> bool:

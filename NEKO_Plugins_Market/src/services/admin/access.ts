@@ -11,9 +11,6 @@ export function canAccessAdminPermission(permissionState: UserPermissions | null
   if (!permissionState) {
     return false;
   }
-  if (permissionState.is_admin || permissionState.permissions.includes("*")) {
-    return true;
-  }
   if (!permission) {
     return true;
   }
@@ -27,9 +24,6 @@ function flattenModules(modules: AdminModule[]): AdminModule[] {
 export function hasAnyAdminAccess(permissionState: UserPermissions | null) {
   if (!permissionState) {
     return false;
-  }
-  if (permissionState.is_admin || permissionState.permissions.includes("*")) {
-    return true;
   }
   return flattenModules(adminModules).some((module) => (
     typeof module.permission === "string"

@@ -44,13 +44,13 @@ def _is_valid_package_sha256(value: str | None) -> bool:
     )
 
 
-def _is_admin(user: User) -> bool:
-    """Return whether the active permission source allows plugin management."""
+def _can_manage_all_versions(user: User) -> bool:
+    """Return whether Auth grants global plugin management."""
     return user.has_permission("plugin:manage")
 
 
 def _ensure_can_manage_versions(plugin: Plugin, actor: User) -> None:
-    if actor.id == plugin.author_id or _is_admin(actor):
+    if actor.id == plugin.author_id or _can_manage_all_versions(actor):
         return
     raise VersionDomainError("forbidden", "没有权限管理此插件的版本")
 
@@ -287,7 +287,7 @@ class VersionService:
             if latest_changed:
                 actor_label = (
                     "管理员"
-                    if _is_admin(actor) and actor.id != plugin.author_id
+                    if _can_manage_all_versions(actor) and actor.id != plugin.author_id
                     else "作者本人"
                 )
                 NotificationService.add(

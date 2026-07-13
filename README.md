@@ -203,7 +203,7 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 
 ```bash
 cp .env.production.example .env.production
-# 编辑 SECRET_KEY / INITIAL_ADMIN_PASSWORD / MARKET_SITE_ADDRESS / ALLOWED_HOSTS
+# 编辑 SECRET_KEY / MARKET_SITE_ADDRESS / ALLOWED_HOSTS / AUTHORIZATION_INTERNAL_TOKEN
 scripts/prod_compose.sh up
 ```
 
@@ -450,23 +450,13 @@ Authorization: Bearer <access_token>
 ### 必需配置
 
 - `SECRET_KEY`: JWT 签名密钥（生产环境必须修改）
-- `AUTH_DOMAIN_SERVICE_URL`: Auth Domain 内部服务地址，用于统一权限查询。
-- `AUTHORIZATION_MODE`: 权限来源切换，支持 `local`、`shadow`、`central`。
-  - `local`：继续使用 Market 本地角色，适合开发和回滚。
-  - `shadow`：仍按本地结果授权，同时读取 Auth Domain 并记录差异，不改变线上行为。
-  - `central`：以 Auth Domain 返回的 Market 权限为准；服务不可用时受保护接口返回 `503`，不会回退为本地放行。
+- `AUTH_DOMAIN_SERVICE_URL`: Auth Domain 内部服务地址，是 Market 唯一的角色和权限来源。
 - `AUTHORIZATION_TIMEOUT_SECONDS`: Auth Domain 权限查询超时秒数，默认 `3`。
 - `AUTHORIZATION_INTERNAL_TOKEN`: Market 调用 Auth Domain 权限接口的服务凭据，必须与 Auth 服务器一致。
 
-统一权限上线时先使用 `shadow` 对比已有用户，再切换为 `central`。Market 的路由继续声明诸如 `plugin:review` 的业务权限 code，不判断中央角色名称。
+Market 的路由继续声明诸如 `plugin:review` 的业务权限 code，不判断中央角色名称。每次认证请求都会按稳定 `auth_user_id` 从 Auth Domain 读取 `market` 应用权限；Auth Domain 不可用或返回不合法数据时，受保护接口失败关闭，不回退到 Market 数据库中的旧管理员字段。
 
-部署切换前，可从 Market 当前数据库只读导出 Auth 授权 manifest：
-
-```bash
-python scripts/export_authorization_manifest.py > /tmp/neko-market-authorization.json
-```
-
-导出内容包括所有启用权限、展开继承后的角色权限、具有管理能力用户的角色关系，以及没有稳定 `auth_user_id` 的特权账号清单。普通无权限用户不会产生授权记录。`unmappedPrivilegedUsers` 未清空时不能切换 `central`；应让对应账号先通过通用 OAuth 登录，再重新导出。Auth 侧预检和导入步骤见 `auth-platform/docs/authorization-control-plane.md`。
+Market 管理后台只负责本站成员列表和 `is_active` 访问开关。权限目录、角色、角色成员关系以及最后一个 Auth owner 的保护都在 Auth 管理台完成；`market_owner` 和 `system_admin` 可凭 `authorization:manage` 管理 Market 应用，但不能越权管理 Auth 或其他应用。
 
 ### 可选配置
 

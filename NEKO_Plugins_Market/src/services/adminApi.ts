@@ -2,7 +2,6 @@ import * as accessApi from "@/services/admin/access";
 import * as categoriesApi from "@/services/admin/categories";
 import * as dashboardApi from "@/services/admin/dashboard";
 import * as logsApi from "@/services/admin/logs";
-import * as permissionsApi from "@/services/admin/permissions";
 import * as pluginsApi from "@/services/admin/plugins";
 import * as reviewApi from "@/services/admin/review";
 import * as settingsApi from "@/services/admin/settings";
@@ -51,7 +50,6 @@ export const adminApi = {
   ...zonesApi,
   ...signaturesApi,
   ...reviewApi,
-  ...permissionsApi,
   ...settingsApi,
   ...logsApi
 };

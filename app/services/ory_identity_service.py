@@ -7,11 +7,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.time import utc_now
-from app.models.permission import PermissionGroup
 from app.models.user import User
 
 
@@ -61,7 +59,7 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
             display_name=claims.get("name") or claims.get("preferred_username"),
             hashed_password="",
             is_active=True,
-            is_admin=_is_bootstrap_admin_email(email),
+            is_admin=False,
             must_change_password=False,
             email_verified_at=now if email_verified else None,
             last_login=now,
@@ -101,9 +99,6 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
         user.email_verified_at = now
     elif email_changed:
         user.email_verified_at = None
-    if _is_bootstrap_admin_email(email) and not user.is_admin:
-        user.is_admin = True
-
     await db.commit()
     if auth_user_id:
         return await load_user_by_auth_user_id(db, auth_user_id) or user
@@ -111,13 +106,7 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
 
 
 def user_load_options():
-    return (
-        selectinload(User.permission_groups).selectinload(PermissionGroup.permissions),
-        selectinload(User.permission_groups)
-        .selectinload(PermissionGroup.inherited_groups)
-        .selectinload(PermissionGroup.permissions),
-        selectinload(User.permission_groups).selectinload(PermissionGroup.parent),
-    )
+    return ()
 
 
 async def load_user_by_subject(db: AsyncSession, subject: str) -> User | None:
@@ -220,10 +209,3 @@ def _placeholder_email_for_subject(subject: Any) -> str:
         prefix_length = PLACEHOLDER_EMAIL_LOCAL_MAX_LENGTH - len(digest) - 1
         local_part = f"{local_part[:prefix_length].rstrip('-._')}-{digest}"
     return f"{local_part}@{PLACEHOLDER_EMAIL_DOMAIN}".lower()
-
-
-def _is_bootstrap_admin_email(email: Any) -> bool:
-    if not isinstance(email, str) or not email.strip():
-        return False
-    admin_emails = {item.strip().lower() for item in settings.MARKET_BOOTSTRAP_ADMIN_EMAILS}
-    return email.strip().lower() in admin_emails

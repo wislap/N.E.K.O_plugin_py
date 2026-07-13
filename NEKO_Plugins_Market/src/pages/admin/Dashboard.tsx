@@ -41,7 +41,7 @@ export default function AdminDashboard() {
 
   const canReviewPlugins = canAccessAdminPermission(permissions, "plugin:review");
   const canManageUsers = canAccessAdminPermission(permissions, "system:user");
-  const canManagePermissions = canAccessAdminPermission(permissions, "system:role");
+  const canManagePermissions = canAccessAdminPermission(permissions, "authorization:manage");
   const canManageSmtp = canAccessAdminPermission(permissions, "system:smtp");
   const canManageSettings = canAccessAdminPermission(permissions, "system:settings");
   const canViewLogs = canAccessAdminPermission(permissions, "system:logs");

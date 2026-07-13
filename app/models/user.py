@@ -7,7 +7,6 @@ from app.core.time import utc_now
 
 class User(Base):
     __tablename__ = "users"
-    SUPER_ADMIN_LEVEL = 1000
     
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(50), unique=True, nullable=False, index=True)
@@ -24,9 +23,9 @@ class User(Base):
     bio = Column(String(500), nullable=True)
     website = Column(String(200), nullable=True)
     
-    # 权限 - is_admin 表示超级管理员，普通管理能力通过角色（permission_groups）管理
+    # Market 访问状态属于 Market；授权角色和权限只从 Auth Domain 读取。
     is_active = Column(Boolean, default=True)
-    is_admin = Column(Boolean, default=False)  # 超管拥有所有权限
+    is_admin = Column(Boolean, default=False)  # 遗留列，不再参与授权判断
     must_change_password = Column(Boolean, default=False, nullable=False)
     
     # 时间戳
@@ -60,28 +59,10 @@ class User(Base):
     def __repr__(self):
         return f"<User(id={self.id}, username='{self.username}')>"
     
-    def _usable_permission_groups(self):
-        """可参与授权计算的激活角色；超级管理员身份只由 is_admin 表示。"""
-        return [
-            group for group in self.permission_groups
-            if group.is_active and group.code != "super_admin"
-        ]
-
     def has_permission(self, permission_code):
-        """检查用户是否有指定权限"""
-        central_permissions = getattr(self, "_authorization_permissions", None)
-        if central_permissions is not None:
-            return permission_code in central_permissions or "*" in central_permissions
-        # 超管拥有所有权限
-        if self.is_admin:
-            return True
-        
-        # 检查所有权限组
-        for group in self._usable_permission_groups():
-            if permission_code in group.get_all_permission_codes():
-                return True
-        
-        return False
+        """只使用当前请求从 Auth Domain 取得的权限，未准备时失败关闭。"""
+        permissions = getattr(self, "_authorization_permissions", frozenset())
+        return permission_code in permissions
     
     def has_any_permission(self, permission_codes):
         """检查用户是否有任意一个权限"""
@@ -100,35 +81,27 @@ class User(Base):
         return self.is_email_verified
 
     def get_all_permissions(self):
-        """获取用户的所有权限代码"""
-        central_permissions = getattr(self, "_authorization_permissions", None)
-        if central_permissions is not None:
-            return set(central_permissions)
-        if self.is_admin:
-            return {'*'}  # 超管返回通配符表示所有权限
-        
-        all_permissions = set()
-        for group in self._usable_permission_groups():
-            all_permissions.update(group.get_all_permission_codes())
-        
-        return all_permissions
+        """返回当前请求从 Auth Domain 取得的权限代码。"""
+        return set(getattr(self, "_authorization_permissions", frozenset()))
 
-    def set_authorization_permissions(self, permission_codes: set[str]) -> None:
-        """Attach request-scoped permissions resolved by Auth Domain."""
-        self._authorization_permissions = frozenset(permission_codes)
+    def set_authorization_access(self, *, roles: set[str], permissions: set[str]) -> None:
+        """附加 Auth Domain 为当前请求解析出的不可变授权上下文。"""
+        self._authorization_roles = frozenset(roles)
+        self._authorization_permissions = frozenset(permissions)
+        self._authorization_prepared = True
+
+    @property
+    def authorization_prepared(self) -> bool:
+        return getattr(self, "_authorization_prepared", False) is True
 
     @property
     def uses_central_authorization(self) -> bool:
-        return getattr(self, "_authorization_permissions", None) is not None
+        return self.authorization_prepared
 
     @property
     def effective_level(self) -> int:
-        """用户管理等级；超级管理员固定最高，普通用户取激活角色中的最高等级。"""
-        if self.is_admin:
-            return self.SUPER_ADMIN_LEVEL
-
-        levels = [group.level or 0 for group in self._usable_permission_groups()]
-        return max(levels, default=0)
+        """遗留响应字段；中央角色不使用数值等级。"""
+        return 0
 
     @property
     def level(self) -> int:
@@ -136,8 +109,12 @@ class User(Base):
 
     @property
     def role_summaries(self):
-        """后台用户列表使用的角色摘要。"""
-        return self._usable_permission_groups()
+        """Market 不再投影 Auth 角色详情。"""
+        return []
+
+    @property
+    def authorization_roles(self) -> list[str]:
+        return sorted(getattr(self, "_authorization_roles", frozenset()))
 
     @property
     def roles(self):

@@ -15,9 +15,6 @@ services:
       ORY_REQUIRED_SCOPES: '["openid"]'
       ACCOUNT_SUMMARY_INTERNAL_TOKEN: local-dev-account-summary-token
       EMAIL_DELIVERY_MODE: log
-      INITIAL_ADMIN_USERNAME: root
-      INITIAL_ADMIN_EMAIL: root@example.com
-      INITIAL_ADMIN_PASSWORD: password
       AI_API_BASE: https://api.openai.com/v1
       AI_MODEL: gpt-4
     volumes:

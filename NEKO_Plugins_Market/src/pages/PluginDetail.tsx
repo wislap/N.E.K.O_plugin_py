@@ -85,7 +85,7 @@ export function PluginDetail() {
   }, []);
   const canAuthorManage =
     currentUser !== null && pluginAuthorId !== null && currentUser.id === pluginAuthorId;
-  const isAdmin = !!currentUser?.is_admin;
+  const isAdmin = currentUser?.permissions?.includes("plugin:manage") ?? false;
 
   useEffect(() => {
     window.scrollTo(0, 0);

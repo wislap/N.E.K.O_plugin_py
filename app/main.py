@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 
 from app.core.config import settings
-from app.core.database import engine, AsyncSessionLocal, ensure_development_schema
+from app.core.database import engine, ensure_development_schema
 from app.errors.version_errors import VersionDomainError, ERROR_CODE_TO_HTTP
 from app.routers import (
     auth,
@@ -31,8 +31,6 @@ from app.routers.admin import signatures as admin_signatures
 from app.routers.admin import users as admin_users
 from app.routers.admin import zones as admin_zones
 from app.middleware.request_id import REQUEST_ID_HEADER, request_id_middleware
-from app.services.bootstrap_service import BootstrapService
-from app.services.permission_service import PermissionService
 
 
 @asynccontextmanager
@@ -41,10 +39,6 @@ async def lifespan(app: FastAPI):
     if settings.ENVIRONMENT == "development" and settings.DEV_AUTO_CREATE_TABLES:
         await ensure_development_schema()
 
-    async with AsyncSessionLocal() as db:
-        await BootstrapService.ensure_initial_admin(db)
-        await PermissionService().init_system_permissions(db)
-    
     yield
     
     # 关闭时清理资源

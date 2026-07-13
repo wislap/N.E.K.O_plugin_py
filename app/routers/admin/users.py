@@ -7,10 +7,7 @@ from app.core.security import PermissionChecker
 from app.models.user import User as UserModel
 from app.schemas.common import PaginatedResponse
 from app.schemas.user import AdminUser, UserUpdate
-from app.services.user_lifecycle_service import (
-    UserLifecycleConflict,
-    UserLifecycleService,
-)
+from app.services.user_lifecycle_service import UserLifecycleService
 
 router = APIRouter(prefix="/users", tags=["admin-users"])
 require_user_management = PermissionChecker("system:user")
@@ -21,8 +18,6 @@ def _map_lifecycle_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     if isinstance(exc, PermissionError):
         return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
-    if isinstance(exc, UserLifecycleConflict):
-        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
@@ -78,18 +73,13 @@ async def update_user(
     db: AsyncSession = Depends(get_db),
 ):
     service = UserLifecycleService()
-    allowed_fields = {"is_active", "is_admin"}
-    update_dict = {
-        key: value
-        for key, value in update_data.model_dump(exclude_unset=True).items()
-        if key in allowed_fields
-    }
-    if not update_dict:
+    provided = update_data.model_dump(exclude_unset=True)
+    if not provided:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="只能调整 Market 访问状态或超级管理员标记",
+            detail="只能调整 Market 访问状态",
         )
     try:
-        return await service.update_user(db, user_id, update_dict, operator=current_user)
-    except (LookupError, PermissionError, UserLifecycleConflict, ValueError) as e:
+        return await service.update_user(db, user_id, provided, operator=current_user)
+    except (LookupError, PermissionError, ValueError) as e:
         raise _map_lifecycle_error(e)
