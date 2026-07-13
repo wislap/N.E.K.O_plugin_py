@@ -188,7 +188,13 @@ describe("Ory OAuth browser client", () => {
     let tokenRequestBody = "";
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
-      value: async (_url: string, init: RequestInit) => {
+      value: async (url: string, init: RequestInit) => {
+        assert.equal(url, "http://127.0.0.1:4444/oauth2/token");
+        assert.equal(init.method, "POST");
+        assert.deepEqual(init.headers, {
+          accept: "application/json",
+          "content-type": "application/x-www-form-urlencoded",
+        });
         tokenRequestBody = String(init.body);
         return Response.json({
           access_token: "access-1",
@@ -213,6 +219,31 @@ describe("Ory OAuth browser client", () => {
     assert.equal(body.get("code"), "code-1");
     assert.equal(body.get("code_verifier"), "verifier-1");
     assert.equal(body.get("redirect_uri"), "http://market.neko.test/oauth/callback");
+    assert.equal(body.get("client_id"), "neko-plugin-market-web-dev");
+  });
+
+  it("rejects callback errors and missing callback inputs before contacting Hydra", async () => {
+    let fetchCount = 0;
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async () => {
+        fetchCount += 1;
+        return Response.json({});
+      },
+    });
+
+    await assert.rejects(
+      () => completeOryCallback("?error=access_denied&error_description=cancelled"),
+      /access_denied: cancelled/,
+    );
+    await assert.rejects(() => completeOryCallback("?state=state-1"), /missing code/);
+
+    session.setItem("oryOAuthState", "state-1");
+    await assert.rejects(
+      () => completeOryCallback("?code=code-1&state=state-1"),
+      /code verifier is missing/,
+    );
+    assert.equal(fetchCount, 0);
   });
 
   it("returns the state-bound next path even when legacy next storage is stale", async () => {
@@ -313,6 +344,10 @@ describe("Ory OAuth browser client", () => {
     storeAccessToken("stale-access");
     storeRefreshToken("stale-refresh");
     local.setItem("currentUser", "{}");
+    session.setItem("oryOAuthState", "stale-state");
+    session.setItem("oryOAuthCodeVerifier", "stale-verifier");
+    session.setItem("oryOAuthNext", "/upload");
+    session.setItem("oryOAuthTx:stale-state", "{}");
 
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
@@ -326,7 +361,60 @@ describe("Ory OAuth browser client", () => {
     assert.equal(local.getItem("token"), null);
     assert.equal(local.getItem("refreshToken"), null);
     assert.equal(local.getItem("currentUser"), null);
+    assert.equal(session.getItem("oryOAuthState"), null);
+    assert.equal(session.getItem("oryOAuthCodeVerifier"), null);
+    assert.equal(session.getItem("oryOAuthNext"), null);
+    assert.equal(session.getItem("oryOAuthTx:stale-state"), null);
     assert.deepEqual(dispatchedEvents, ["auth:changed"]);
+  });
+
+  it("clears stale local tokens when a successful refresh response is malformed", async () => {
+    storeAccessToken("stale-access");
+    storeRefreshToken("stale-refresh");
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async () => new Response("not-json", { status: 200 }),
+    });
+
+    assert.equal(await refreshOryAccessToken(), null);
+    assert.equal(local.getItem("token"), null);
+    assert.equal(local.getItem("refreshToken"), null);
+    assert.deepEqual(dispatchedEvents, ["auth:changed"]);
+  });
+
+  it("keeps local tokens when refresh fails before Hydra responds", async () => {
+    storeAccessToken("access-1");
+    storeRefreshToken("refresh-1");
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async () => {
+        throw new TypeError("network unavailable");
+      },
+    });
+
+    await assert.rejects(() => refreshOryAccessToken(), /network unavailable/);
+    assert.equal(local.getItem("token"), "access-1");
+    assert.equal(local.getItem("refreshToken"), "refresh-1");
+    assert.deepEqual(dispatchedEvents, []);
+  });
+
+  it("prunes expired and malformed OAuth transactions when authorization starts", async () => {
+    session.setItem("oryOAuthTx:expired", JSON.stringify({
+      verifier: "expired-verifier",
+      next: "/upload",
+      createdAt: Date.now() - 31 * 60 * 1000,
+    }));
+    session.setItem("oryOAuthTx:malformed", "not-json");
+
+    await startOryLogin("/plugins");
+
+    assert.equal(session.getItem("oryOAuthTx:expired"), null);
+    assert.equal(session.getItem("oryOAuthTx:malformed"), null);
+    const state = session.getItem("oryOAuthState");
+    assert.ok(state);
+    assert.ok(session.getItem(`oryOAuthTx:${state}`));
   });
 
   it("builds account URLs without trusting foreign return targets", () => {
@@ -390,6 +478,27 @@ describe("Ory OAuth browser client", () => {
     assert.equal(revokeBodies.length, 2);
     const hints = revokeBodies.map((body) => new URLSearchParams(body).get("token_type_hint")).sort();
     assert.deepEqual(hints, ["access_token", "refresh_token"]);
+    assert.ok(revokeBodies.every(
+      (body) => new URLSearchParams(body).get("client_id") === "neko-plugin-market-web-dev",
+    ));
+    assert.deepEqual(dispatchedEvents, ["auth:changed"]);
+  });
+
+  it("clears the local session even when Hydra token revocation fails", async () => {
+    storeAccessToken("access-1");
+    storeRefreshToken("refresh-1");
+    local.setItem("currentUser", "{}");
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async () => new Response("unavailable", { status: 503 }),
+    });
+
+    await revokeMarketAuthorization();
+
+    assert.equal(local.getItem("token"), null);
+    assert.equal(local.getItem("refreshToken"), null);
+    assert.equal(local.getItem("currentUser"), null);
     assert.deepEqual(dispatchedEvents, ["auth:changed"]);
   });
 });

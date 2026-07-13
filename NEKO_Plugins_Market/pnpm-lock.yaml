@@ -11,6 +11,9 @@ importers:
       '@hookform/resolvers':
         specifier: ^5.2.2
         version: 5.2.2(react-hook-form@7.72.0(react@19.2.4))
+      '@neko/auth-client':
+        specifier: file:.local-packages/neko-auth-client-0.1.0-rc.1.tgz
+        version: file:.local-packages/neko-auth-client-0.1.0-rc.1.tgz
       '@radix-ui/react-accordion':
         specifier: ^1.2.12
         version: 1.2.12(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -1035,6 +1038,11 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@neko/auth-client@file:.local-packages/neko-auth-client-0.1.0-rc.1.tgz':
+    resolution: {integrity: sha512-we+J7KrcpL6FaMRwfP6F+D9I7OCo9FErO0B89l+Eov8jIcDfHgSj+ovpSvGyPaCiYcbAKMVnK2DxYRZa2QN3qQ==, tarball: file:.local-packages/neko-auth-client-0.1.0-rc.1.tgz}
+    version: 0.1.0-rc.1
+    engines: {node: '>=20'}
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
@@ -3997,6 +4005,8 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
+
+  '@neko/auth-client@file:.local-packages/neko-auth-client-0.1.0-rc.1.tgz': {}
 
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
