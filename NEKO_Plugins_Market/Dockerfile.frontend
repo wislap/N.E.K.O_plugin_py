@@ -4,7 +4,10 @@ WORKDIR /app
 
 COPY .local-packages ./.local-packages
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN NPM_VERSION="$(node -p "require('./package.json').packageManager.split('@').at(-1)")" \
+    && npm install --global "npm@${NPM_VERSION}" \
+    && test "$(npm --version)" = "${NPM_VERSION}"
+RUN npm ci --include=dev
 
 COPY . .
 

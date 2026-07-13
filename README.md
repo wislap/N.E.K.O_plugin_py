@@ -127,9 +127,13 @@ ENVIRONMENT=development uv run python init_data.py
 ```bash
 cd NEKO_Plugins_Market
 cp .env.example .env.local
-npm install
+npm ci --include=dev
 npm run dev
 ```
+
+前端统一使用 `package-lock.json` 和 `npm@11.18.0`。`pnpm-lock.yaml` 不再作为安装来源，避免两套解析结果产生依赖漂移。SDK 来源、Auth commit、契约版本和 tarball 校验值记录在 `.local-packages/neko-auth-client.lock.json`。
+
+Market 的 `Auth SDK integration` workflow 从公开仓库 `Project-N-E-K-O/neko-auth-client` 的固定 commit 重建 SDK，不需要跨仓 Secret。
 
 前端默认地址：
 

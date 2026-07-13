@@ -209,6 +209,7 @@ describe("Ory OAuth browser client", () => {
     assert.equal(nextPath, "/upload?draft=1");
     assert.equal(local.getItem("token"), "access-1");
     assert.equal(local.getItem("refreshToken"), "refresh-1");
+    assert.equal(local.getItem("oryAuthSessionSource"), "ory-hydra-pkce");
     assert.equal(session.getItem("oryOAuthState"), null);
     assert.equal(session.getItem("oryOAuthCodeVerifier"), null);
     assert.equal(session.getItem("oryOAuthNext"), null);

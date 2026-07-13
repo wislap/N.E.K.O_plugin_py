@@ -1,0 +1,11 @@
+{
+  "repository": "Project-N-E-K-O/neko-auth-client",
+  "commit": "6c96126713e4b7af3bc390a617b24f88b6968a57",
+  "package": "@neko/auth-client",
+  "version": "0.1.0-rc.3",
+  "tarball": "neko-auth-client-0.1.0-rc.3.tgz",
+  "sha256": "e5f19798d42d64469c39484f4351d68c0f793bf599fd610c87d4e4e82b2ee3be",
+  "contractVersion": "browser-auth-v1",
+  "node": "22",
+  "npm": "11.18.0"
+}

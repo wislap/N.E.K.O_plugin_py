@@ -2,13 +2,29 @@ FROM node:22-alpine AS build
 
 WORKDIR /app
 
+ARG NPM_REGISTRY=
+
+COPY .local-packages ./.local-packages
+COPY package.json package-lock.json ./
+RUN NPM_VERSION="$(node -p "require('./package.json').packageManager.split('@').at(-1)")" \
+    && if [ -n "$NPM_REGISTRY" ]; then \
+        npm install --global "npm@${NPM_VERSION}" --registry="$NPM_REGISTRY"; \
+    else \
+        npm install --global "npm@${NPM_VERSION}"; \
+    fi \
+    && test "$(npm --version)" = "${NPM_VERSION}" \
+    && if [ -n "$NPM_REGISTRY" ]; then \
+        npm ci --include=dev --registry="$NPM_REGISTRY"; \
+    else \
+        npm ci --include=dev; \
+    fi
+
 ARG VITE_API_BASE_URL=/api/v1
 ARG VITE_ORY_HYDRA_PUBLIC_URL=
 ARG VITE_ORY_AUTH_WEB_URL=
-ARG VITE_OAUTH_CLIENT_ID=neko-plugin-market-web
+ARG VITE_OAUTH_CLIENT_ID=
 ARG VITE_OAUTH_REDIRECT_URI=
-ARG VITE_OAUTH_SCOPES="openid email profile offline"
-ARG NPM_REGISTRY=
+ARG VITE_OAUTH_SCOPES=
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_ORY_HYDRA_PUBLIC_URL=${VITE_ORY_HYDRA_PUBLIC_URL}
 ENV VITE_ORY_AUTH_WEB_URL=${VITE_ORY_AUTH_WEB_URL}
@@ -16,16 +32,8 @@ ENV VITE_OAUTH_CLIENT_ID=${VITE_OAUTH_CLIENT_ID}
 ENV VITE_OAUTH_REDIRECT_URI=${VITE_OAUTH_REDIRECT_URI}
 ENV VITE_OAUTH_SCOPES=${VITE_OAUTH_SCOPES}
 
-COPY .local-packages ./.local-packages
-COPY package.json package-lock.json ./
-RUN if [ -n "$NPM_REGISTRY" ]; then \
-        npm ci --registry="$NPM_REGISTRY"; \
-    else \
-        npm ci; \
-    fi
-
 COPY . .
-RUN npm run build
+RUN npm run verify:auth-build-config && npm run build
 
 FROM nginx:1.27-alpine
 

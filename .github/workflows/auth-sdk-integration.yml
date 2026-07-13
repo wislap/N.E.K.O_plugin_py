@@ -1,0 +1,110 @@
+name: Auth SDK integration
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/auth-sdk-integration.yml"
+      - "NEKO_Plugins_Market/.local-packages/**"
+      - "NEKO_Plugins_Market/Dockerfile.frontend*"
+      - "NEKO_Plugins_Market/package.json"
+      - "NEKO_Plugins_Market/package-lock.json"
+      - "NEKO_Plugins_Market/eslint.config.js"
+      - "NEKO_Plugins_Market/src/services/**"
+      - "NEKO_Plugins_Market/src/pages/OAuthCallback.tsx"
+      - "NEKO_Plugins_Market/src/lib/initial-route.ts"
+      - "NEKO_Plugins_Market/test/**"
+      - "NEKO_Plugins_Market/tools/**"
+      - "docker-compose.prod.yml"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/auth-sdk-integration.yml"
+      - "NEKO_Plugins_Market/.local-packages/**"
+      - "NEKO_Plugins_Market/Dockerfile.frontend*"
+      - "NEKO_Plugins_Market/package.json"
+      - "NEKO_Plugins_Market/package-lock.json"
+      - "NEKO_Plugins_Market/eslint.config.js"
+      - "NEKO_Plugins_Market/src/services/**"
+      - "NEKO_Plugins_Market/src/pages/OAuthCallback.tsx"
+      - "NEKO_Plugins_Market/src/lib/initial-route.ts"
+      - "NEKO_Plugins_Market/test/**"
+      - "NEKO_Plugins_Market/tools/**"
+      - "docker-compose.prod.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  provenance-and-npm:
+    name: Provenance, npm, contract, and production build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: NEKO_Plugins_Market/package-lock.json
+      - name: Read immutable SDK provenance
+        id: lock
+        working-directory: NEKO_Plugins_Market
+        run: |
+          echo "commit=$(node -p "require('./.local-packages/neko-auth-client.lock.json').commit")" >> "$GITHUB_OUTPUT"
+          echo "npm=$(node -p "require('./.local-packages/neko-auth-client.lock.json').npm")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: Project-N-E-K-O/neko-auth-client
+          ref: ${{ steps.lock.outputs.commit }}
+          path: .auth-platform
+          persist-credentials: false
+      - run: npm install --global "npm@${{ steps.lock.outputs.npm }}"
+      - name: Verify the pinned Node and npm runtime
+        working-directory: NEKO_Plugins_Market
+        run: |
+          test "$(node -p "process.versions.node.split('.')[0]")" = "$(node -p "require('./.local-packages/neko-auth-client.lock.json').node")"
+          test "$(npm --version)" = "$(node -p "require('./.local-packages/neko-auth-client.lock.json').npm")"
+      - name: Test and rebuild the exact Auth SDK source
+        working-directory: .auth-platform/packages/auth-client
+        run: |
+          npm ci --include=dev
+          npm test
+          npm run lint
+          npm run build
+          mkdir -p "$RUNNER_TEMP/auth-sdk"
+          npm pack --pack-destination "$RUNNER_TEMP/auth-sdk"
+      - name: Verify source, version, contract, and tarball bytes
+        working-directory: NEKO_Plugins_Market
+        run: >-
+          node tools/auth-sdk-provenance.mjs
+          --source-dir "$GITHUB_WORKSPACE/.auth-platform"
+          --packed-tarball "$RUNNER_TEMP"/auth-sdk/*.tgz
+      - name: Install and test Market with npm
+        working-directory: NEKO_Plugins_Market
+        run: |
+          npm ci --include=dev
+          npm test
+          npx eslint src/services/oauth.ts test/oauth.test.ts tools/*.mjs
+          npm run build
+      - name: Build development frontend image with the pinned npm
+        working-directory: NEKO_Plugins_Market
+        run: >-
+          docker build
+          --file Dockerfile.frontend
+          --tag neko-market-frontend-dev-ci .
+      - name: Build production frontend with explicit Auth configuration
+        working-directory: NEKO_Plugins_Market
+        run: |
+          if docker build --file Dockerfile.frontend.prod --tag neko-market-invalid-config .; then
+            echo "production frontend unexpectedly accepted missing Auth configuration" >&2
+            exit 1
+          fi
+          docker build \
+            --file Dockerfile.frontend.prod \
+            --build-arg VITE_ORY_HYDRA_PUBLIC_URL=https://auth.neko.test \
+            --build-arg VITE_ORY_AUTH_WEB_URL=https://auth.neko.test \
+            --build-arg VITE_OAUTH_CLIENT_ID=neko-plugin-market-web-ci \
+            --build-arg VITE_OAUTH_REDIRECT_URI=https://market.neko.test/oauth/callback \
+            --build-arg "VITE_OAUTH_SCOPES=openid email profile offline" \
+            --tag neko-market-auth-sdk-ci .
