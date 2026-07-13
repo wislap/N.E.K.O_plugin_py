@@ -32,7 +32,7 @@ async def _require_owned_submission(
     submission = await service.get_submission(db, submission_id)
     if not submission:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
-    if submission.author_id != current_user.id and not current_user.is_admin:
+    if submission.author_id != current_user.id and not current_user.has_permission("plugin:review"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有权限访问此提交申请")
     return submission
 
@@ -80,7 +80,7 @@ async def get_submission_detail(
     submission, events = await service.get_submission_with_events(db, submission_id)
     if not submission:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
-    if submission.author_id != current_user.id and not current_user.is_admin:
+    if submission.author_id != current_user.id and not current_user.has_permission("plugin:review"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有权限访问此提交申请")
     setattr(submission, "events", events)
     return service.enrich_submission(submission)

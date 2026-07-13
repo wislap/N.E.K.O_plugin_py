@@ -198,7 +198,7 @@ async def update_plugin(
         )
     
     # 检查权限
-    if plugin.author_id != current_user.id and not current_user.is_admin:
+    if plugin.author_id != current_user.id and not current_user.has_permission("plugin:manage"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="没有权限修改此插件"
@@ -226,7 +226,7 @@ async def delete_plugin(
         )
     
     # 检查权限
-    if plugin.author_id != current_user.id and not current_user.is_admin:
+    if plugin.author_id != current_user.id and not current_user.has_permission("plugin:manage"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="没有权限删除此插件"

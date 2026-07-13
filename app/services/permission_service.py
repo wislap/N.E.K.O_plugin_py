@@ -29,6 +29,13 @@ class PermissionService:
     RESERVED_PERMISSION_CODES = {"system:permission_definition"}
     RETIRED_PERMISSION_CODES = MODEL_RETIRED_PERMISSION_CODES
 
+    @staticmethod
+    def has_control_permission(operator: User, permission_code: str) -> bool:
+        """Preserve legacy super-admin semantics locally and ignore them centrally."""
+        if operator.uses_central_authorization:
+            return operator.has_permission(permission_code)
+        return operator.is_admin
+
     # 系统预定义权限
     SYSTEM_PERMISSIONS: Dict[str, Dict[str, str]] = {
         # 系统权限
@@ -196,7 +203,7 @@ class PermissionService:
         description: Optional[str] = None,
     ) -> Permission:
         """创建新权限。"""
-        if operator is None or not operator.is_admin:
+        if operator is None or not self.has_control_permission(operator, "system:permission_definition"):
             raise PermissionError("只有超级管理员可以创建权限定义")
         if code in self.RETIRED_PERMISSION_CODES:
             raise ValueError(f"权限已停用: {code}")
@@ -357,7 +364,9 @@ class PermissionService:
         """判断 operator 是否能管理 target。"""
         if operator is None:
             return False
-        if operator.is_admin:
+        if operator.uses_central_authorization:
+            return operator.has_permission("system:user")
+        if self.has_control_permission(operator, "system:user"):
             return True
         if target.is_admin:
             return False
@@ -373,7 +382,9 @@ class PermissionService:
             return False
         if role.code in self.RESERVED_ROLE_CODES:
             return False
-        if operator.is_admin:
+        if operator.uses_central_authorization:
+            return operator.has_permission("system:role")
+        if self.has_control_permission(operator, "system:role"):
             return True
         return (role.level or 0) < operator.effective_level
 
@@ -387,7 +398,11 @@ class PermissionService:
             raise ValueError("普通角色等级不能达到超级管理员等级")
         if operator is None:
             raise PermissionError("需要明确的操作人")
-        if operator.is_admin:
+        if operator.uses_central_authorization:
+            if operator.has_permission("system:role"):
+                return
+            raise PermissionError("需要角色管理权限")
+        if self.has_control_permission(operator, "system:role"):
             return
         if level >= operator.effective_level:
             raise PermissionError("角色等级必须低于当前用户等级")
@@ -404,7 +419,14 @@ class PermissionService:
         retired_codes = self.RETIRED_PERMISSION_CODES.intersection(permission_codes)
         if retired_codes:
             raise ValueError(f"权限已停用: {', '.join(sorted(retired_codes))}")
-        if operator.is_admin:
+        if operator.uses_central_authorization:
+            if not operator.has_permission("system:role"):
+                raise PermissionError("需要角色管理权限")
+            reserved_codes = self.RESERVED_PERMISSION_CODES.intersection(permission_codes)
+            if reserved_codes and not operator.has_permission("system:permission_definition"):
+                raise PermissionError("只有权限定义管理员可以分配权限定义管理权限")
+            return
+        if self.has_control_permission(operator, "system:permission_definition"):
             return
         reserved_codes = self.RESERVED_PERMISSION_CODES.intersection(permission_codes)
         if reserved_codes:

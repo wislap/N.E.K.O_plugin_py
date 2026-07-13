@@ -102,7 +102,10 @@ class UserLifecycleService:
         if is_self and update_dict.get("is_active") is False:
             raise ValueError("不能禁用当前登录用户")
 
-        if "is_admin" in update_dict and not operator.is_admin:
+        if "is_admin" in update_dict and not self.permission_service.has_control_permission(
+            operator,
+            "system:user",
+        ):
             raise PermissionError("只有超级管理员可以调整超级管理员身份")
 
         if not is_self:
@@ -134,7 +137,7 @@ class UserLifecycleService:
         role_ids: list[int] | None = None,
         operator: User,
     ) -> User:
-        if is_admin and not operator.is_admin:
+        if is_admin and not self.permission_service.has_control_permission(operator, "system:user"):
             raise PermissionError("只有超级管理员可以创建超级管理员")
 
         role_ids = list(dict.fromkeys(role_ids or []))

@@ -13,6 +13,10 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.user import User
 from app.services.ory_identity_service import OryIdentityConflictError, sync_ory_user
+from app.services.auth_authorization_service import (
+    AuthorizationServiceUnavailable,
+    auth_authorization_service,
+)
 
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -99,6 +103,8 @@ async def _authenticate_ory_user(
             detail="用户已被禁用",
         )
 
+    await _prepare_authorization(user)
+
     return user, token_data
 
 
@@ -139,7 +145,7 @@ async def get_current_active_user(current_user: User = Depends(get_current_user)
 
 
 async def get_current_admin_user(current_user: User = Depends(get_current_user)) -> User:
-    if not current_user.is_admin:
+    if not current_user.has_permission("system:permission_definition"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="需要管理员权限",
@@ -152,7 +158,7 @@ class RoleChecker:
         self.allowed_roles = allowed_roles
 
     def __call__(self, user: User = Depends(get_current_user)):
-        if not user.is_admin:
+        if not user.has_permission("system:permission_definition"):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="权限不足",
@@ -164,7 +170,8 @@ class PermissionChecker:
     def __init__(self, permission_code: str):
         self.permission_code = permission_code
 
-    def __call__(self, user: User = Depends(get_current_user)):
+    async def __call__(self, user: User = Depends(get_current_user)):
+        await _prepare_authorization(user)
         if not user.has_permission(self.permission_code):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -177,7 +184,8 @@ class AnyPermissionChecker:
     def __init__(self, permission_codes: list):
         self.permission_codes = permission_codes
 
-    def __call__(self, user: User = Depends(get_current_user)):
+    async def __call__(self, user: User = Depends(get_current_user)):
+        await _prepare_authorization(user)
         if not user.has_any_permission(self.permission_codes):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -190,7 +198,8 @@ class AllPermissionsChecker:
     def __init__(self, permission_codes: list):
         self.permission_codes = permission_codes
 
-    def __call__(self, user: User = Depends(get_current_user)):
+    async def __call__(self, user: User = Depends(get_current_user)):
+        await _prepare_authorization(user)
         if not user.has_all_permissions(self.permission_codes):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -209,6 +218,16 @@ def require_any_permission(permission_codes: list):
 
 def require_all_permissions(permission_codes: list):
     return Depends(AllPermissionsChecker(permission_codes))
+
+
+async def _prepare_authorization(user: User) -> None:
+    try:
+        await auth_authorization_service.prepare(user)
+    except AuthorizationServiceUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Auth 权限服务不可用",
+        ) from exc
 
 
 async def _introspect_token(token: str) -> dict[str, Any]:

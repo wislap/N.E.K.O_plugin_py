@@ -69,6 +69,9 @@ class User(Base):
 
     def has_permission(self, permission_code):
         """检查用户是否有指定权限"""
+        central_permissions = getattr(self, "_authorization_permissions", None)
+        if central_permissions is not None:
+            return permission_code in central_permissions or "*" in central_permissions
         # 超管拥有所有权限
         if self.is_admin:
             return True
@@ -98,6 +101,9 @@ class User(Base):
 
     def get_all_permissions(self):
         """获取用户的所有权限代码"""
+        central_permissions = getattr(self, "_authorization_permissions", None)
+        if central_permissions is not None:
+            return set(central_permissions)
         if self.is_admin:
             return {'*'}  # 超管返回通配符表示所有权限
         
@@ -106,6 +112,14 @@ class User(Base):
             all_permissions.update(group.get_all_permission_codes())
         
         return all_permissions
+
+    def set_authorization_permissions(self, permission_codes: set[str]) -> None:
+        """Attach request-scoped permissions resolved by Auth Domain."""
+        self._authorization_permissions = frozenset(permission_codes)
+
+    @property
+    def uses_central_authorization(self) -> bool:
+        return getattr(self, "_authorization_permissions", None) is not None
 
     @property
     def effective_level(self) -> int:

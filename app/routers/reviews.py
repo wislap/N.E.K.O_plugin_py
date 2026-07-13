@@ -141,7 +141,7 @@ async def delete_review(
             detail="评论不存在"
         )
     
-    if review.author_id != current_user.id and not current_user.is_admin:
+    if review.author_id != current_user.id and not current_user.has_permission("plugin:review"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="没有权限删除此评论"

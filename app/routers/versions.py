@@ -49,7 +49,7 @@ async def _ensure_plugin(db: AsyncSession, plugin_id: int) -> Plugin:
 
 
 def _ensure_can_manage_versions(plugin: Plugin, actor: User) -> None:
-    if actor.id == plugin.author_id or bool(getattr(actor, "is_admin", False)):
+    if actor.id == plugin.author_id or actor.has_permission("plugin:manage"):
         return
     raise VersionDomainError("forbidden", "没有权限管理此插件的版本")
 

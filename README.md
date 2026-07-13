@@ -450,6 +450,15 @@ Authorization: Bearer <access_token>
 ### 必需配置
 
 - `SECRET_KEY`: JWT 签名密钥（生产环境必须修改）
+- `AUTH_DOMAIN_SERVICE_URL`: Auth Domain 内部服务地址，用于统一权限查询。
+- `AUTHORIZATION_MODE`: 权限来源切换，支持 `local`、`shadow`、`central`。
+  - `local`：继续使用 Market 本地角色，适合开发和回滚。
+  - `shadow`：仍按本地结果授权，同时读取 Auth Domain 并记录差异，不改变线上行为。
+  - `central`：以 Auth Domain 返回的 Market 权限为准；服务不可用时受保护接口返回 `503`，不会回退为本地放行。
+- `AUTHORIZATION_TIMEOUT_SECONDS`: Auth Domain 权限查询超时秒数，默认 `3`。
+- `AUTHORIZATION_INTERNAL_TOKEN`: Market 调用 Auth Domain 权限接口的服务凭据，必须与 Auth 服务器一致。
+
+统一权限上线时先使用 `shadow` 对比已有用户，再切换为 `central`。Market 的路由继续声明诸如 `plugin:review` 的业务权限 code，不判断中央角色名称。
 
 ### 可选配置
 

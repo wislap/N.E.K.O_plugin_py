@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import List, Optional
+from typing import List, Literal, Optional
 import secrets
 
 
@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     MARKET_BOOTSTRAP_ADMIN_EMAILS: List[str] = []
     REQUIRE_EMAIL_VERIFICATION: bool = True
     ACCOUNT_SUMMARY_INTERNAL_TOKEN: str = "local-dev-account-summary-token"
+    AUTH_DOMAIN_SERVICE_URL: str = ""
+    AUTHORIZATION_MODE: Literal["local", "shadow", "central"] = "local"
+    AUTHORIZATION_TIMEOUT_SECONDS: float = 3.0
+    AUTHORIZATION_INTERNAL_TOKEN: str = ""
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -112,6 +116,12 @@ class Settings(BaseSettings):
             and self.ACCOUNT_SUMMARY_INTERNAL_TOKEN == "local-dev-account-summary-token"
         ):
             raise ValueError("生产环境必须设置 ACCOUNT_SUMMARY_INTERNAL_TOKEN 环境变量！")
+        if (
+            self.ENVIRONMENT != "development"
+            and self.AUTHORIZATION_MODE != "local"
+            and not self.AUTHORIZATION_INTERNAL_TOKEN.strip()
+        ):
+            raise ValueError("中央权限模式必须设置 AUTHORIZATION_INTERNAL_TOKEN 环境变量！")
 
     @property
     def debug_auth_enabled(self) -> bool:

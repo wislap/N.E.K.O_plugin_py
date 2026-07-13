@@ -40,11 +40,12 @@ def _parse_request_model(model: Type, data: dict):
 def _user_permissions_payload(user: User) -> dict:
     permissions = user.get_all_permissions()
     roles = user.role_summaries
+    legacy_super_admin = user.is_admin and not user.uses_central_authorization
     return {
         "user_id": user.id,
         "username": user.username,
-        "is_admin": user.is_admin,
-        "is_super_admin": user.is_admin,
+        "is_admin": legacy_super_admin,
+        "is_super_admin": legacy_super_admin,
         "level": user.effective_level,
         "permissions": list(permissions),
         "groups": [role.code for role in roles],

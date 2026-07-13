@@ -45,12 +45,8 @@ def _is_valid_package_sha256(value: str | None) -> bool:
 
 
 def _is_admin(user: User) -> bool:
-    """复用 User.is_admin 判定。
-
-    注：项目里有更细的 plugin_management 权限组，但顶层 is_admin 已涵盖
-    所有管理员场景；如果未来要换成精细权限，本函数是单一改动点。
-    """
-    return bool(getattr(user, "is_admin", False))
+    """Return whether the active permission source allows plugin management."""
+    return user.has_permission("plugin:manage")
 
 
 def _ensure_can_manage_versions(plugin: Plugin, actor: User) -> None:

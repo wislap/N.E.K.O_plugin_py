@@ -39,7 +39,7 @@ class DashboardStats(BaseModel):
 
 
 def can_access(current_user: User, permission: str) -> bool:
-    return current_user.is_admin or current_user.has_permission(permission)
+    return current_user.has_permission(permission)
 
 
 async def count_query(db: AsyncSession, statement) -> int:
