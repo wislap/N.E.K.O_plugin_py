@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     
     # CORS 配置
     ALLOWED_HOSTS: List[str] = ["*"]
+    DESKTOP_LOOPBACK_ORIGIN_REGEX: str = r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
     
     # 安全配置 - 生产环境必须从环境变量读取
     SECRET_KEY: str = ""
@@ -88,7 +89,9 @@ class Settings(BaseSettings):
     ORY_HYDRA_PUBLIC_URL: str = "http://127.0.0.1:4444"
     ORY_ISSUER: str = "http://127.0.0.1:4444/"
     ORY_REQUIRED_SCOPES: List[str] = ["openid"]
+    DESKTOP_OAUTH_CLIENT_ID: str = "neko-desktop"
     MARKET_BOOTSTRAP_ADMIN_EMAILS: List[str] = []
+    REQUIRE_EMAIL_VERIFICATION: bool = True
     ACCOUNT_SUMMARY_INTERNAL_TOKEN: str = "local-dev-account-summary-token"
     
     def __init__(self, **kwargs):

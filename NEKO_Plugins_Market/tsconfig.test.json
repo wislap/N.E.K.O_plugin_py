@@ -12,6 +12,9 @@
     "types": ["node"]
   },
   "include": [
+    "src/lib/initial-route.ts",
+    "src/services/auth-session.ts",
+    "src/services/http/errors.ts",
     "src/services/oauth.ts",
     "test/**/*.ts"
   ]

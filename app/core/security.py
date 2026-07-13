@@ -45,6 +45,29 @@ async def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: AsyncSession = Depends(get_db),
 ) -> User:
+    user, _token_data = await _authenticate_ory_user(credentials, db)
+    return user
+
+
+async def get_current_desktop_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Require a valid Auth token issued to the N.E.K.O desktop public client."""
+    user, token_data = await _authenticate_ory_user(credentials, db)
+    client_id = _string_claim(token_data, "client_id")
+    if client_id != settings.DESKTOP_OAUTH_CLIENT_ID:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="该接口仅接受 N.E.K.O 桌面端 Auth token",
+        )
+    return user
+
+
+async def _authenticate_ory_user(
+    credentials: Optional[HTTPAuthorizationCredentials],
+    db: AsyncSession,
+) -> tuple[User, dict[str, Any]]:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="无法验证 Ory 凭据",
@@ -59,6 +82,7 @@ async def get_current_user(
     if not token_data.get("active"):
         raise credentials_exception
 
+    _require_issuer(token_data)
     _require_scopes(token_data)
     claims = await _claims_from_token_data(token, token_data)
     try:
@@ -75,7 +99,7 @@ async def get_current_user(
             detail="用户已被禁用",
         )
 
-    return user
+    return user, token_data
 
 
 async def get_current_user_optional(
@@ -93,7 +117,7 @@ async def get_current_user_optional(
 
 def require_verified_user(current_user: User = Depends(get_current_user)) -> User:
     """Require an active Ory-backed Market user with a verified email address."""
-    if not current_user.email_verified:
+    if settings.REQUIRE_EMAIL_VERIFICATION and not current_user.email_verified:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="请先验证邮箱",
@@ -219,12 +243,18 @@ async def _introspect_token(token: str) -> dict[str, Any]:
 async def _claims_from_token_data(token: str, token_data: dict[str, Any]) -> dict[str, Any]:
     ext = token_data.get("ext")
     claims: dict[str, Any] = ext if isinstance(ext, dict) else {}
-    subject = _string_claim(claims, "sub") or _string_claim(claims, "identity_id") or _string_claim(token_data, "sub")
+    auth_user_id = _string_claim(claims, "auth_user_id")
+    identity_id = _string_claim(claims, "identity_id")
+    kratos_identity_id = _string_claim(claims, "kratos_identity_id")
+    subject = auth_user_id or _string_claim(claims, "sub") or _string_claim(token_data, "sub") or identity_id
 
     if not subject:
         userinfo = await _fetch_userinfo(token)
         claims = {**userinfo, **claims}
-        subject = _string_claim(claims, "sub") or _string_claim(claims, "identity_id")
+        auth_user_id = _string_claim(claims, "auth_user_id")
+        identity_id = _string_claim(claims, "identity_id")
+        kratos_identity_id = _string_claim(claims, "kratos_identity_id")
+        subject = auth_user_id or _string_claim(claims, "sub") or identity_id
 
     if not subject:
         raise HTTPException(
@@ -235,6 +265,13 @@ async def _claims_from_token_data(token: str, token_data: dict[str, Any]) -> dic
 
     return {
         "sub": subject,
+        "auth_user_id": auth_user_id,
+        "identity_id": identity_id,
+        "kratos_identity_id": kratos_identity_id,
+        "login_method_id": _string_claim(claims, "login_method_id"),
+        "login_method_kind": _string_claim(claims, "login_method_kind"),
+        "provider": _string_claim(claims, "provider"),
+        "provider_subject": _string_claim(claims, "provider_subject"),
         "email": _string_claim(claims, "email"),
         "email_verified": _bool_claim(claims, "email_verified"),
         "name": _string_claim(claims, "name"),
@@ -272,6 +309,17 @@ def _require_scopes(token_data: dict[str, Any]) -> None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Ory token 缺少 scope: {', '.join(sorted(missing))}",
+        )
+
+
+def _require_issuer(token_data: dict[str, Any]) -> None:
+    issuer = _string_claim(token_data, "iss")
+    expected = settings.ORY_ISSUER.rstrip("/") + "/"
+    if issuer and issuer.rstrip("/") + "/" != expected:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Ory token issuer 不匹配",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
 

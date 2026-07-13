@@ -33,6 +33,9 @@ export interface InstallRequest {
   plugin_id?: string
   expected_plugin_toml_id?: string
   version?: string
+  channel?: "stable" | "beta" | string
+  published_at?: string
+  mode?: "install" | "upgrade" | "reinstall"
   on_conflict?: "rename" | "fail"
 }
 
@@ -285,6 +288,10 @@ class NekoBridge {
     }
     if (request.version) params.set("version", request.version)
     if (request.payload_hash) params.set("payload_hash", request.payload_hash)
+    if (request.channel) params.set("channel", request.channel)
+    if (request.published_at) params.set("published_at", request.published_at)
+    params.set("mode", request.mode || "install")
+    params.set("on_conflict", request.on_conflict || "rename")
 
     const uri = `neko://install?${params.toString()}`
 
@@ -305,27 +312,6 @@ class NekoBridge {
     }, 2000)
   }
 
-  // ─── OAuth 辅助 ──────────────────────────────────────────────
-
-  /**
-   * 生成 Hydra OAuth 授权 URL（供 N.E.K.O 客户端使用）。
-   */
-  static buildOAuthUrl(params: {
-    marketBaseUrl: string
-    clientId?: string
-    state: string
-    codeChallenge: string
-  }): string {
-    const url = new URL("/oauth2/auth", params.marketBaseUrl)
-    url.searchParams.set("client_id", params.clientId || "neko-desktop-dev")
-    url.searchParams.set("redirect_uri", "neko://auth/callback")
-    url.searchParams.set("state", params.state)
-    url.searchParams.set("code_challenge", params.codeChallenge)
-    url.searchParams.set("code_challenge_method", "S256")
-    url.searchParams.set("response_type", "code")
-    url.searchParams.set("scope", "openid email profile offline")
-    return url.toString()
-  }
 }
 
 /** 全局单例 */

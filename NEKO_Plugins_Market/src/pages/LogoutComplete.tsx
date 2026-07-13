@@ -24,7 +24,7 @@ export function LogoutComplete() {
   const location = useLocation();
   const returnTo = useMemo(() => {
     const params = new URLSearchParams(location.search);
-    return safeReturnTo(params.get("return_to"));
+    return safeReturnTo(params.get("next"));
   }, [location.search]);
 
   useEffect(() => {
@@ -37,9 +37,9 @@ export function LogoutComplete() {
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-300">
           <CheckCircle2 className="h-6 w-6" />
         </div>
-        <h1 className="text-2xl font-bold text-white">已退出登录</h1>
+        <h1 className="text-2xl font-bold text-white">已取消 Market 授权</h1>
         <p className="mt-3 text-sm text-slate-400">
-          Market 本地令牌和 Ory 浏览器会话都已清理。
+          Market 本地令牌已清理，NEKO 账号中心的登录状态会保留。
         </p>
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           <Button asChild>
@@ -48,7 +48,7 @@ export function LogoutComplete() {
           <Button variant="outline" asChild>
             <Link to="/login">
               <LogIn className="h-4 w-4" />
-              重新登录
+              重新授权
             </Link>
           </Button>
         </div>

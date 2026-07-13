@@ -24,6 +24,7 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { zones } from '@/data';
 import { submissionsApi } from '@/services/submissions';
+import { authRoute, currentMarketPath } from '@/services/oauth';
 import { isDebugAuthEnabled } from '@/lib/debug';
 import { getErrorMessage, notifySuccess, reportError } from '@/lib/error-reporting';
 
@@ -63,10 +64,9 @@ export function Upload() {
 
   useEffect(() => {
     if (!hasUploadAccess) {
-      const next = `${location.pathname}${location.search}`;
-      navigate(`/login?next=${encodeURIComponent(next)}`, { replace: true });
+      navigate(authRoute('login', currentMarketPath(location)), { replace: true });
     }
-  }, [hasUploadAccess, location.pathname, location.search, navigate]);
+  }, [hasUploadAccess, location, navigate]);
 
   const handleTagToggle = (tag: string) => {
     setSelectedTags((prev) =>

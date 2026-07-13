@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Search, Github, Menu, X, Cat, LogOut, Package, Upload, ShieldCheck, Bell, Settings } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -15,22 +15,33 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { authApi } from '@/services/auth';
-import { authAccountUrl, authLogoutUrl, clearOrySession } from '@/services/oauth';
+import {
+  clearMarketSession,
+  clearStoredCurrentUser,
+  getStoredAccessToken,
+  shouldClearStoredCredentials,
+  storeCurrentUser
+} from '@/services/auth-session';
+import { authAccountUrl, authRoute, currentMarketPath, revokeMarketAuthorization } from '@/services/oauth';
 import { notificationsApi } from '@/services/notifications';
 import type { Notification, User as ApiUser } from '@/services/types';
 import { adminApi, hasAnyAdminAccess } from '@/services/adminApi';
 import { logError, reportError } from '@/lib/error-reporting';
+
+const AUTH_CHECK_TIMEOUT_MS = 5000;
 
 export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [currentUser, setCurrentUser] = useState<ApiUser | null>(null);
+  const [isAuthChecking, setIsAuthChecking] = useState(() => Boolean(getStoredAccessToken()));
   const [canAccessAdmin, setCanAccessAdmin] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const prefersReducedMotion = useReducedMotion();
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -134,41 +145,40 @@ export function Header() {
 
   useEffect(() => {
     let isMounted = true;
+    let syncVersion = 0;
 
     async function syncUser() {
-      const token = localStorage.getItem('token');
+      const version = ++syncVersion;
+      const token = getStoredAccessToken();
       if (!token) {
-        setCurrentUser(null);
-        setCanAccessAdmin(false);
+        if (isMounted) {
+          setIsAuthChecking(false);
+          setCurrentUser(null);
+          setCanAccessAdmin(false);
+          setNotifications([]);
+          setUnreadCount(0);
+        }
         return;
       }
 
-      const cached = localStorage.getItem('currentUser');
-      if (cached) {
-        try {
-          setCurrentUser(JSON.parse(cached) as ApiUser);
-        } catch (error) {
-          logError(error, {
-            title: '本地用户缓存解析失败',
-            severity: 'warn',
-            context: {
-              module: 'header',
-              action: 'parseCachedUser'
-            }
-          });
-          localStorage.removeItem('currentUser');
+      setIsAuthChecking(true);
+      const timeout = window.setTimeout(() => {
+        if (isMounted && version === syncVersion) {
+          setIsAuthChecking(false);
         }
-      }
+      }, AUTH_CHECK_TIMEOUT_MS);
 
       try {
         const [user, permissions] = await Promise.all([
           authApi.getCurrentUser(),
           adminApi.getMyPermissions().catch(() => null)
         ]);
-        if (isMounted) {
+        if (isMounted && version === syncVersion) {
+          window.clearTimeout(timeout);
+          setIsAuthChecking(false);
           setCurrentUser(user);
           setCanAccessAdmin(hasAnyAdminAccess(permissions));
-          localStorage.setItem('currentUser', JSON.stringify(user));
+          storeCurrentUser(user);
         }
       } catch (error) {
         logError(error, {
@@ -179,12 +189,15 @@ export function Header() {
             action: 'syncUser'
           }
         });
-        if (isMounted) {
+        if (isMounted && version === syncVersion) {
+          window.clearTimeout(timeout);
+          setIsAuthChecking(false);
           setCurrentUser(null);
           setCanAccessAdmin(false);
-          localStorage.removeItem('token');
-          localStorage.removeItem('refreshToken');
-          localStorage.removeItem('currentUser');
+          clearStoredCurrentUser();
+          if (shouldClearStoredCredentials(error)) {
+            clearMarketSession({ notify: false });
+          }
         }
       }
     }
@@ -210,13 +223,12 @@ export function Header() {
   };
 
   const navLinks = [
-    { label: '首页', href: '/' },
     { label: '插件', href: '/plugins' },
     { label: '上传', href: '/upload' },
     { label: '文档', href: 'https://project-neko.online/plugins/', external: true },
   ];
   const authedNavLinks = currentUser
-    ? [...navLinks.slice(0, 3), { label: '我的插件', href: '/my/plugins' }, navLinks[3]]
+    ? [...navLinks.slice(0, 2), { label: '我的插件', href: '/my/plugins' }, navLinks[2]]
     : navLinks;
 
   const logout = async () => {
@@ -224,19 +236,19 @@ export function Header() {
       await authApi.logout();
     } catch (error) {
       logError(error, {
-        title: '登出同步失败',
+        title: '取消授权同步失败',
         severity: 'warn',
         context: {
           module: 'header',
-          action: 'logout'
+          action: 'disconnectAuthorization'
         }
       });
     }
-    clearOrySession();
+    await revokeMarketAuthorization();
     setCurrentUser(null);
     setNotifications([]);
     setUnreadCount(0);
-    window.location.assign(authLogoutUrl(`${window.location.origin}/#/`));
+    navigate('/', { replace: true });
   };
 
   const openNotification = async (notification: Notification) => {
@@ -285,7 +297,10 @@ export function Header() {
 
   const userLabel = currentUser?.display_name || currentUser?.username;
   const userInitial = userLabel?.slice(0, 1).toUpperCase() || 'U';
+  const showAuthChecking = isAuthChecking && !currentUser;
   const closeMobileMenu = () => setIsMobileMenuOpen(false);
+  const authNextPath = currentMarketPath(location);
+  const loginPath = authRoute('login', authNextPath);
   const drawerTransition = prefersReducedMotion
     ? { duration: 0.01 }
     : { type: 'spring' as const, stiffness: 360, damping: 36 };
@@ -443,24 +458,27 @@ export function Header() {
                         className="flex w-full items-center gap-2 rounded-lg px-4 py-3 text-left text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
                       >
                         <LogOut className="h-4 w-4" />
-                        退出登录
+                        取消授权
+                      </button>
+                    </div>
+                  ) : showAuthChecking ? (
+                    <div className="grid gap-2">
+                      <button
+                        type="button"
+                        disabled
+                        className="cursor-not-allowed rounded-lg border border-white/10 bg-white/5 px-3 py-3 text-center text-sm font-medium text-slate-400"
+                      >
+                        授权登录中
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid gap-2">
                       <Link
-                        to="/login"
-                        onClick={closeMobileMenu}
-                        className="rounded-lg border border-slate-700 px-3 py-3 text-center text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
-                      >
-                        登录
-                      </Link>
-                      <Link
-                        to="/register"
+                        to={loginPath}
                         onClick={closeMobileMenu}
                         className="rounded-lg bg-primary px-3 py-3 text-center text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
                       >
-                        注册
+                        授权登录
                       </Link>
                     </div>
                   )}
@@ -672,7 +690,7 @@ export function Header() {
                       onClick={logout}
                     >
                       <LogOut className="h-4 w-4" />
-                      退出登录
+                      取消授权
                     </DropdownMenuItem>
                     {canAccessAdmin && (
                       <>
@@ -689,16 +707,20 @@ export function Header() {
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
+              ) : showAuthChecking ? (
+                <div className="ml-2 flex items-center gap-2">
+                  <Button
+                    disabled
+                    className="cursor-not-allowed border border-white/10 bg-white/5 text-slate-400 opacity-100 hover:bg-white/5"
+                  >
+                    授权登录中
+                  </Button>
+                </div>
               ) : (
                 <div className="ml-2 flex items-center gap-2">
-                  <Link to="/login">
-                    <Button variant="ghost" className="text-slate-300 hover:text-white hover:bg-white/5">
-                      登录
-                    </Button>
-                  </Link>
-                  <Link to="/register">
+                  <Link to={loginPath}>
                     <Button className="bg-primary hover:bg-primary/90 text-primary-foreground">
-                      注册
+                      授权登录
                     </Button>
                   </Link>
                 </div>

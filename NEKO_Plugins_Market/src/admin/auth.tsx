@@ -1,18 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { authApi } from "@/services/auth";
+import { clearMarketSession, getStoredAccessToken } from "@/services/auth-session";
 import { adminApi } from "@/services/adminApi";
 import { AdminSessionContext, type AdminSession } from "@/admin/session";
 
 function getStoredToken() {
-  return localStorage.getItem("token");
-}
-
-function clearStoredSession() {
-  localStorage.removeItem("token");
-  localStorage.removeItem("refreshToken");
-  localStorage.removeItem("currentUser");
-  window.dispatchEvent(new Event("auth:changed"));
+  return getStoredAccessToken();
 }
 
 export function AdminSessionProvider({ children }: { children: React.ReactNode }) {
@@ -55,7 +49,7 @@ export function AdminSessionProvider({ children }: { children: React.ReactNode }
     isError: userQuery.isError || permissionsQuery.isError,
     logout: () => {
       void authApi.logout().catch(() => undefined);
-      clearStoredSession();
+      clearMarketSession();
       queryClient.removeQueries({ queryKey: ["admin"] });
     }
   }), [

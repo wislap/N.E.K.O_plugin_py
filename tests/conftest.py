@@ -20,7 +20,13 @@ from app.core.database import Base, get_db
 from app.main import app
 from app.models import User
 from app.models.permission import PermissionGroup
-from app.core.security import get_current_user, get_current_user_optional, get_password_hash, security
+from app.core.security import (
+    get_current_desktop_user,
+    get_current_user,
+    get_current_user_optional,
+    get_password_hash,
+    security,
+)
 from app.core.time import utc_now
 from app.services.permission_service import PermissionService
 
@@ -95,6 +101,7 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_current_user
+    app.dependency_overrides[get_current_desktop_user] = override_current_user
     app.dependency_overrides[get_current_user_optional] = override_current_user_optional
     async with AsyncClient(app=app, base_url="http://test") as test_client:
         yield test_client

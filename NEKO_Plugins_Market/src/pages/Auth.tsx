@@ -1,28 +1,61 @@
-import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
-import { Cat, LogIn } from "lucide-react";
+import { useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Cat, Loader2, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { startOryLogin } from "@/services/oauth";
+import { authApi } from "@/services/auth";
+import { getStoredAccessToken, shouldClearStoredCredentials } from "@/services/auth-session";
+import { clearOrySession, sanitizeAuthNext, startOryLogin } from "@/services/oauth";
 
-type AuthProps = {
-  screen?: "login" | "registration";
-};
+const AUTH_NAVIGATION_TIMEOUT_MS = 15000;
 
-export function Auth({ screen = "login" }: AuthProps) {
+export function Auth() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [error, setError] = useState("");
-  const isRegistration = screen === "registration";
+  const [isCheckingSession, setIsCheckingSession] = useState(false);
+  const isStartingLoginRef = useRef(false);
   const searchParams = new URLSearchParams(location.search);
-  const requestedNext = searchParams.get("next") || "/upload";
-  const nextPath = requestedNext.startsWith("/") && !requestedNext.startsWith("//")
-    ? requestedNext
-    : "/upload";
+  const nextPath = sanitizeAuthNext(searchParams.get("next"));
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
+    if (isStartingLoginRef.current) {
+      return;
+    }
+    isStartingLoginRef.current = true;
     setError("");
-    void startOryLogin(nextPath, { screen: isRegistration ? "registration" : "login" }).catch((reason) => {
-      setError(reason instanceof Error ? reason.message : "无法启动 Ory 登录");
-    });
+    const token = getStoredAccessToken();
+    setIsCheckingSession(true);
+
+    try {
+      if (token) {
+        try {
+          await authApi.getCurrentUser();
+          navigate(nextPath, { replace: true });
+          return;
+        } catch (reason) {
+          if (shouldClearStoredCredentials(reason)) {
+            clearOrySession();
+          } else {
+            throw reason;
+          }
+        }
+      }
+
+      const currentHref = window.location.href;
+      await startOryLogin(nextPath);
+      window.setTimeout(() => {
+        if (window.location.href !== currentHref) {
+          return;
+        }
+        setError("授权跳转耗时过长，请检查网络后重试。");
+        isStartingLoginRef.current = false;
+        setIsCheckingSession(false);
+      }, AUTH_NAVIGATION_TIMEOUT_MS);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法启动授权登录");
+      isStartingLoginRef.current = false;
+      setIsCheckingSession(false);
+    }
   };
 
   return (
@@ -41,9 +74,9 @@ export function Auth({ screen = "login" }: AuthProps) {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
             <LogIn className="h-6 w-6 text-primary" />
           </div>
-          <h1 className="text-2xl font-bold text-white">{isRegistration ? "确认注册" : "确认登录"}</h1>
+          <h1 className="text-2xl font-bold text-white">授权 N.E.K.O. Market</h1>
           <p className="mt-2 text-sm text-slate-400">
-            点击继续后才会前往 Ory 账号系统，完成后回到当前 Market 页面。
+            点击继续后会前往 NEKO 账号中心，确认当前账号信息并授权 Market 访问插件市场所需信息。
           </p>
 
           {error && (
@@ -52,8 +85,9 @@ export function Auth({ screen = "login" }: AuthProps) {
             </div>
           )}
 
-          <Button className="mt-6 w-full" onClick={handleContinue}>
-            {isRegistration ? "继续注册" : "继续登录"}
+          <Button className="mt-6 w-full" onClick={handleContinue} disabled={isCheckingSession}>
+            {isCheckingSession && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            继续授权
           </Button>
         </div>
       </div>

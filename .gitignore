@@ -23,6 +23,8 @@ plugin_market.db
 *.zip
 *.tar
 *.tar.gz
+backups/
+backups.env.*
 
 NEKO_Plugins_Market/node_modules/
 NEKO_Plugins_Market/dist/

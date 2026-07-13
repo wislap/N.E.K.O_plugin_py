@@ -1,7 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { reportError } from "@/lib/error-reporting";
+import { isStaleAssetError, reloadForStaleAssets, reportError } from "@/lib/error-reporting";
 
 interface Props {
   children: ReactNode;
@@ -20,6 +20,10 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    if (isStaleAssetError(error) && reloadForStaleAssets("react-error-boundary")) {
+      return;
+    }
+
     const report = reportError(error, {
       severity: "fatal",
       title: "页面渲染失败",

@@ -29,6 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { submissionsApi, type PluginSubmission, type PluginSubmissionDetail, type SubmissionReviewComment } from '@/services/submissions';
+import { authRoute, currentMarketPath } from '@/services/oauth';
 import { listContainer, softReveal } from '@/lib/animations';
 import { isDebugAuthEnabled } from '@/lib/debug';
 import { getErrorMessage, reportError } from '@/lib/error-reporting';
@@ -139,8 +140,7 @@ export function MyPlugins() {
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token && !isDebugAuthEnabled) {
-      const next = `${location.pathname}${location.search}`;
-      navigate(`/login?next=${encodeURIComponent(next)}`, { replace: true });
+      navigate(authRoute('login', currentMarketPath(location)), { replace: true });
       return;
     }
 
@@ -177,7 +177,7 @@ export function MyPlugins() {
     return () => {
       isMounted = false;
     };
-  }, [location.pathname, location.search, navigate]);
+  }, [location, navigate]);
 
   const stats = useMemo(() => ({
     total: submissions.length,

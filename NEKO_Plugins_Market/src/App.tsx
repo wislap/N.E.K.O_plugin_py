@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useLayoutEffect, type ReactNode } from 'react';
 import { HashRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { Header } from '@/components/Header';
@@ -7,35 +7,16 @@ import { PageTransition } from '@/components/PageTransition';
 import { AppDiagnostics } from '@/components/AppDiagnostics';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Toaster } from '@/components/ui/sonner';
+import { Home } from '@/pages/Home';
+import { Plugins } from '@/pages/Plugins';
+import { PluginDetail } from '@/pages/PluginDetail';
+import { Upload } from '@/pages/Upload';
+import { Auth } from '@/pages/Auth';
+import { OAuthCallback } from '@/pages/OAuthCallback';
+import { LogoutComplete } from '@/pages/LogoutComplete';
+import { MyPlugins } from '@/pages/MyPlugins';
 
-const Home = lazy(() => import('@/pages/Home').then((module) => ({ default: module.Home })));
-const Plugins = lazy(() => import('@/pages/Plugins').then((module) => ({ default: module.Plugins })));
-const PluginDetail = lazy(() => import('@/pages/PluginDetail').then((module) => ({ default: module.PluginDetail })));
-const Upload = lazy(() => import('@/pages/Upload').then((module) => ({ default: module.Upload })));
-const Auth = lazy(() => import('@/pages/Auth').then((module) => ({ default: module.Auth })));
-const OAuthCallback = lazy(() => import('@/pages/OAuthCallback').then((module) => ({ default: module.OAuthCallback })));
-const LogoutComplete = lazy(() => import('@/pages/LogoutComplete').then((module) => ({ default: module.LogoutComplete })));
-const MyPlugins = lazy(() => import('@/pages/MyPlugins').then((module) => ({ default: module.MyPlugins })));
 const AdminApp = lazy(() => import('@/admin/AdminApp').then((module) => ({ default: module.AdminApp })));
-
-function normalizeOAuthCallbackPath() {
-  if (window.location.pathname === '/oauth/callback' && !window.location.hash) {
-    window.location.replace(`${window.location.origin}/#/oauth/callback${window.location.search}`);
-  }
-}
-
-function normalizeHashRoutePath() {
-  if (window.location.pathname === '/' || window.location.hash) {
-    return;
-  }
-  if (window.location.pathname === '/oauth/callback') {
-    normalizeOAuthCallbackPath();
-    return;
-  }
-  window.location.replace(`${window.location.origin}/#${window.location.pathname}${window.location.search}`);
-}
-
-normalizeHashRoutePath();
 
 function PageFallback() {
   return (
@@ -50,8 +31,27 @@ function PageFallback() {
   );
 }
 
-function withPublicSuspense(element: ReactNode) {
-  return <PageTransition><Suspense fallback={<PageFallback />}>{element}</Suspense></PageTransition>;
+function withPublicTransition(element: ReactNode) {
+  return <PageTransition>{element}</PageTransition>;
+}
+
+function resetWindowScroll() {
+  const root = document.documentElement;
+  const previousScrollBehavior = root.style.scrollBehavior;
+
+  root.style.scrollBehavior = 'auto';
+  window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  root.style.scrollBehavior = previousScrollBehavior;
+}
+
+function ScrollToTop() {
+  const location = useLocation();
+
+  useLayoutEffect(() => {
+    resetWindowScroll();
+  }, [location.pathname, location.search]);
+
+  return null;
 }
 
 function PublicRoutes() {
@@ -62,15 +62,15 @@ function PublicRoutes() {
       <Header />
       <AnimatePresence mode="wait">
         <Routes location={location} key={location.pathname}>
-          <Route path="/" element={withPublicSuspense(<Home />)} />
-          <Route path="/plugins" element={withPublicSuspense(<Plugins />)} />
-          <Route path="/plugin/:id" element={withPublicSuspense(<PluginDetail />)} />
-          <Route path="/upload" element={withPublicSuspense(<Upload />)} />
-          <Route path="/my/plugins" element={withPublicSuspense(<MyPlugins />)} />
-          <Route path="/login" element={withPublicSuspense(<Auth screen="login" />)} />
-          <Route path="/register" element={withPublicSuspense(<Auth screen="registration" />)} />
-          <Route path="/oauth/callback" element={withPublicSuspense(<OAuthCallback />)} />
-          <Route path="/logout/complete" element={withPublicSuspense(<LogoutComplete />)} />
+          <Route path="/" element={withPublicTransition(<Home />)} />
+          <Route path="/plugins" element={withPublicTransition(<Plugins />)} />
+          <Route path="/plugin/:id" element={withPublicTransition(<PluginDetail />)} />
+          <Route path="/upload" element={withPublicTransition(<Upload />)} />
+          <Route path="/my/plugins" element={withPublicTransition(<MyPlugins />)} />
+          <Route path="/login" element={withPublicTransition(<Auth />)} />
+          <Route path="/register" element={withPublicTransition(<Auth />)} />
+          <Route path="/oauth/callback" element={withPublicTransition(<OAuthCallback />)} />
+          <Route path="/logout/complete" element={withPublicTransition(<LogoutComplete />)} />
         </Routes>
       </AnimatePresence>
       <Footer />
@@ -91,6 +91,7 @@ function App() {
   return (
     <HashRouter>
       <ErrorBoundary>
+        <ScrollToTop />
         <AppDiagnostics />
         <div className="min-h-screen bg-[#0F0F1A]">
           <MainLayout />

@@ -161,20 +161,19 @@ N.E.K.O 安装时注册 `neko://` 协议处理器：
 
 ```
 neko://install?url={package_url}&sha256={hash}&id={plugin_id}&version={ver}
-neko://auth/callback?code={oauth_code}&state={state}
 neko://pair?code={one_time_code}
-neko://open?plugin={plugin_id}
+neko://open?plugin={plugin_id}&panel={panel}&intent={intent}
 ```
 
-## OAuth 登录流程（N.E.K.O → Market）
+## OAuth 登录流程（N.E.K.O → Auth）
 
 1. N.E.K.O 生成 `state` + PKCE `code_verifier` / `code_challenge`
-2. 打开浏览器: `market.com/oauth/authorize?client_id=neko-desktop&redirect_uri=neko://auth/callback&state=xxx&code_challenge=yyy`
-3. 用户在 Market 网页登录并授权
-4. Market 302 重定向到 `neko://auth/callback?code=abc&state=xxx`
-5. 系统唤起 N.E.K.O，N.E.K.O 收到 code
-6. N.E.K.O 调用 `POST market.com/oauth/token` 换取 access_token
-7. 本地存储 token，后续 API 调用带上
+2. 打开浏览器: `auth.project-neko.cn/oauth2/auth?client_id=neko-desktop&redirect_uri=http://127.0.0.1:{port}/market/oauth/callback&state=xxx&code_challenge=yyy`
+3. 用户在 Auth 网页登录并授权
+4. Auth 302 重定向到本机 loopback callback
+5. N.E.K.O 调用 `POST auth.project-neko.cn/oauth2/token`，以 `application/x-www-form-urlencoded` 换取 access_token / refresh_token
+6. N.E.K.O 调用 Market `/api/v1/auth/me`，确认 Auth token 能映射到 Market 用户
+7. 本地存储 Auth token，后续 Market API 调用带上；refresh token 由本地 bridge 串行自动续期
 
 ## 前端 SDK 使用
 

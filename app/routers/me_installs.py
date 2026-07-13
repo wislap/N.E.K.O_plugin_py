@@ -6,7 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import get_current_user
+from app.core.config import settings
+from app.core.security import get_current_desktop_user, get_current_user
 from app.core.time import utc_now
 from app.models.plugin import Plugin, PluginStatus
 from app.models.user import User
@@ -57,7 +58,7 @@ async def list_my_installs(
 @router.post("", response_model=UserPluginInstallResponse, status_code=status.HTTP_201_CREATED)
 async def record_my_install(
     payload: UserPluginInstallCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_desktop_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Upsert a verified user install record reported by the desktop client."""
@@ -89,7 +90,7 @@ async def record_my_install(
     record.package_sha256 = payload.package_sha256
     record.payload_hash = payload.payload_hash
     record.installed_plugin_id = payload.installed_plugin_id
-    record.client_id = payload.client_id
+    record.client_id = settings.DESKTOP_OAUTH_CLIENT_ID
     record.last_seen_at = now
     record.updated_at = now
 

@@ -38,7 +38,7 @@ async def test_record_my_install_creates_and_lists_record(
     body = response.json()
     assert body["plugin_id"] == plugin.id
     assert body["version"] == "1.2.3"
-    assert body["client_id"] == "neko-web-bridge"
+    assert body["client_id"] == "neko-desktop"
 
     list_response = await client.get(
         "/api/v1/me/installs",

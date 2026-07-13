@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useNavigate, useParams, Link, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, Link, useSearchParams } from 'react-router-dom';
 import {
   Download,
   ThumbsUp,
@@ -26,6 +26,7 @@ import 'highlight.js/styles/github-dark.css';
 import { pluginsApi } from '@/services/plugins';
 import { reviewsApi } from '@/services/reviews';
 import { meInstallsApi } from '@/services/meInstalls';
+import { authRoute, currentMarketPath } from '@/services/oauth';
 import { nekoBridge } from '@/lib/neko-bridge';
 import type { Plugin, Review } from '@/types';
 import type { PluginVersion, User as ApiUser } from '@/services/types';
@@ -43,6 +44,7 @@ const ratingColors: Record<string, string> = {
 export function PluginDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = searchParams.get('tab') === 'versions' ? 'versions' : 'readme';
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -232,7 +234,7 @@ export function PluginDetail() {
 
     const token = localStorage.getItem('token');
     if (!token) {
-      navigate(`/login?next=${encodeURIComponent(`/plugin/${plugin.id}`)}`);
+      navigate(authRoute('login', currentMarketPath(location)));
       return;
     }
 
@@ -276,7 +278,7 @@ export function PluginDetail() {
 
     const token = localStorage.getItem('token');
     if (!token) {
-      navigate(`/login?next=${encodeURIComponent(`/plugin/${plugin.id}`)}`);
+      navigate(authRoute('login', currentMarketPath(location)));
       return;
     }
 
@@ -486,6 +488,10 @@ export function PluginDetail() {
                         plugin_id: String(plugin.id),
                         expected_plugin_toml_id: plugin.slug,
                         version: latestVersion?.version || plugin.version,
+                        channel: latestVersion?.channel,
+                        published_at: latestVersion?.created_at,
+                        mode: 'install',
+                        on_conflict: 'rename',
                       },
                       (task) => {
                         setInstallMessage(task.message);

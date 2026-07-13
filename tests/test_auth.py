@@ -9,6 +9,8 @@ from app.core.config import settings
 from app.core.security import get_current_user
 from app.core.time import utc_now
 from app.models import User
+from app.schemas.user import User as UserSchema
+from app.services.ory_identity_service import _placeholder_email_for_subject
 
 
 pytestmark = pytest.mark.asyncio
@@ -51,6 +53,135 @@ async def test_ory_introspection_auto_creates_market_user(db_session, monkeypatc
     assert user.email == "alice@example.com"
     assert user.display_name == "Alice"
     assert user.is_admin is False
+
+
+async def test_auth_user_subject_links_existing_ory_market_user(db_session, monkeypatch):
+    existing = User(
+        username="alice",
+        email="alice@example.com",
+        ory_subject="kratos-id-1",
+        hashed_password="legacy-hash",
+        is_active=True,
+        email_verified_at=utc_now(),
+    )
+    db_session.add(existing)
+    await db_session.commit()
+    await db_session.refresh(existing)
+
+    async def fake_introspect(token: str):
+        assert token == "auth-user-token"
+        return {
+            "active": True,
+            "sub": "auth-user-1",
+            "scope": "openid email profile",
+            "client_id": "neko-plugin-market-web-dev",
+            "ext": {
+                "sub": "auth-user-1",
+                "auth_user_id": "auth-user-1",
+                "identity_id": "kratos-id-1",
+                "kratos_identity_id": "kratos-id-1",
+                "login_method_id": "login-method-1",
+                "login_method_kind": "email_password",
+                "email": "alice@example.com",
+                "email_verified": True,
+                "name": "Alice",
+                "preferred_username": "alice",
+            },
+        }
+
+    monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
+
+    user = await get_current_user(
+        credentials=HTTPAuthorizationCredentials(scheme="Bearer", credentials="auth-user-token"),
+        db=db_session,
+    )
+
+    assert user.id == existing.id
+    assert user.auth_user_id == "auth-user-1"
+    assert user.ory_subject == "kratos-id-1"
+    assert await db_session.scalar(select(func.count(User.id))) == 1
+
+
+async def test_auth_user_top_level_subject_wins_over_ext_identity_id(db_session, monkeypatch):
+    existing = User(
+        username="alice",
+        email="alice@example.com",
+        ory_subject="kratos-id-1",
+        hashed_password="legacy-hash",
+        is_active=True,
+        email_verified_at=utc_now(),
+    )
+    db_session.add(existing)
+    await db_session.commit()
+
+    async def fake_introspect(token: str):
+        return {
+            "active": True,
+            "sub": "auth-user-1",
+            "scope": "openid email profile",
+            "client_id": "neko-plugin-market-web-dev",
+            "ext": {
+                "auth_user_id": "auth-user-1",
+                "identity_id": "kratos-id-1",
+                "email": "alice@example.com",
+                "email_verified": True,
+                "preferred_username": "alice",
+            },
+        }
+
+    monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
+
+    user = await get_current_user(
+        credentials=HTTPAuthorizationCredentials(scheme="Bearer", credentials="auth-user-token"),
+        db=db_session,
+    )
+
+    assert user.id == existing.id
+    assert user.auth_user_id == "auth-user-1"
+    assert user.ory_subject == "kratos-id-1"
+
+
+async def test_auth_user_subject_reuses_existing_auth_user_projection(db_session, monkeypatch):
+    existing = User(
+        username="projected",
+        email="projected@example.com",
+        auth_user_id="auth-user-1",
+        ory_subject="kratos-old",
+        hashed_password="legacy-hash",
+        is_active=True,
+        email_verified_at=utc_now(),
+    )
+    db_session.add(existing)
+    await db_session.commit()
+    await db_session.refresh(existing)
+
+    async def fake_introspect(token: str):
+        return {
+            "active": True,
+            "sub": "auth-user-1",
+            "scope": "openid email profile",
+            "client_id": "neko-plugin-market-web-dev",
+            "ext": {
+                "sub": "auth-user-1",
+                "auth_user_id": "auth-user-1",
+                "identity_id": "kratos-new",
+                "email": "projected@example.com",
+                "email_verified": True,
+                "preferred_username": "projected",
+            },
+        }
+
+    monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
+
+    user = await get_current_user(
+        credentials=HTTPAuthorizationCredentials(scheme="Bearer", credentials="auth-user-token"),
+        db=db_session,
+    )
+
+    assert user.id == existing.id
+    assert user.auth_user_id == "auth-user-1"
+    assert user.ory_subject == "kratos-old"
+    assert await db_session.scalar(select(func.count(User.id))) == 1
 
 
 async def test_bootstrap_admin_email_becomes_market_super_admin(db_session, monkeypatch):
@@ -339,6 +470,95 @@ async def test_ory_claims_fall_back_to_userinfo_when_introspection_lacks_subject
     assert user.ory_subject == "kratos-userinfo"
     assert user.email == "userinfo@example.com"
     assert user.email_verified is True
+
+
+async def test_ory_identity_without_email_gets_serializable_placeholder(
+    db_session,
+    monkeypatch,
+):
+    async def fake_introspect(token: str):
+        return {
+            "active": True,
+            "sub": "kratos-social-only",
+            "scope": "openid profile",
+            "client_id": "neko-plugin-market-web-dev",
+            "ext": {
+                "sub": "kratos-social-only",
+                "identity_id": "kratos-social-only",
+                "email_verified": False,
+                "name": "Social Only",
+                "preferred_username": "social-only",
+            },
+        }
+
+    monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
+
+    user = await get_current_user(
+        credentials=HTTPAuthorizationCredentials(scheme="Bearer", credentials="ory-token"),
+        db=db_session,
+    )
+
+    assert user.email == "kratos-social-only@ory.project-neko.cn"
+    assert user.email_verified is False
+    assert UserSchema.model_validate(user).email == "kratos-social-only@ory.project-neko.cn"
+
+
+async def test_auth_user_social_without_email_keeps_legacy_placeholder_subject(
+    db_session,
+    monkeypatch,
+):
+    async def fake_introspect(token: str):
+        return {
+            "active": True,
+            "sub": "auth-user-social",
+            "scope": "openid profile",
+            "client_id": "neko-plugin-market-web-dev",
+            "ext": {
+                "sub": "auth-user-social",
+                "auth_user_id": "auth-user-social",
+                "identity_id": "kratos-social-only",
+                "kratos_identity_id": "kratos-social-only",
+                "login_method_id": "login-method-social",
+                "login_method_kind": "social",
+                "email_verified": False,
+                "name": "Social Only",
+                "preferred_username": "social-only",
+            },
+        }
+
+    monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
+
+    user = await get_current_user(
+        credentials=HTTPAuthorizationCredentials(scheme="Bearer", credentials="ory-token"),
+        db=db_session,
+    )
+
+    assert user.auth_user_id == "auth-user-social"
+    assert user.ory_subject == "kratos-social-only"
+    assert user.email == "kratos-social-only@ory.project-neko.cn"
+    assert user.email_verified is False
+
+
+async def test_ory_placeholder_email_handles_long_subjects():
+    email = _placeholder_email_for_subject("kratos:" + ("social-only-" * 12))
+    now = utc_now()
+
+    assert email.endswith("@ory.project-neko.cn")
+    assert len(email.split("@", 1)[0]) <= 64
+    assert len(email) <= 100
+    assert UserSchema.model_validate(
+        User(
+            id=1,
+            username="kratos-social-only",
+            email=email,
+            hashed_password="",
+            is_active=True,
+            is_admin=False,
+            must_change_password=False,
+            created_at=now,
+            updated_at=now,
+        )
+    ).email == email
 
 
 async def test_local_auth_endpoints_are_removed(client: AsyncClient):

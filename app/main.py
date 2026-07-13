@@ -79,6 +79,7 @@ async def _version_domain_exception_handler(request, exc: VersionDomainError):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_HOSTS,
+    allow_origin_regex=settings.DESKTOP_LOOPBACK_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -1,4 +1,5 @@
 import { logError } from "@/lib/error-reporting";
+import { broadcastAuthChanged, clearMarketSession, getStoredAccessToken } from "@/services/auth-session";
 import { refreshOryAccessToken } from "@/services/oauth";
 import type { RequestBody } from "@/services/types";
 import { ApiError, parseErrorResponse } from "./errors";
@@ -11,7 +12,22 @@ const REQUEST_MONITOR_WARN_COUNT = 12;
 const requestMonitor = new Map<string, number[]>();
 
 function getToken() {
-  return localStorage.getItem("token");
+  return getStoredAccessToken();
+}
+
+async function refreshAccessToken() {
+  try {
+    const token = await refreshOryAccessToken();
+    if (!token) {
+      clearMarketSession();
+      return null;
+    }
+    broadcastAuthChanged();
+    return token;
+  } catch {
+    clearMarketSession();
+    return null;
+  }
 }
 
 function createRequestId() {
@@ -30,28 +46,6 @@ function recordRequest(path: string) {
 
   if (recent.length === REQUEST_MONITOR_WARN_COUNT) {
     console.warn(`[api-monitor] ${path} requested ${recent.length} times in ${REQUEST_MONITOR_WINDOW_MS / 1000}s`);
-  }
-}
-
-function clearSession() {
-  localStorage.removeItem("token");
-  localStorage.removeItem("refreshToken");
-  localStorage.removeItem("currentUser");
-  window.dispatchEvent(new Event("auth:changed"));
-}
-
-async function refreshAccessToken() {
-  try {
-    const token = await refreshOryAccessToken();
-    if (!token) {
-      clearSession();
-      return null;
-    }
-    window.dispatchEvent(new Event("auth:changed"));
-    return token;
-  } catch {
-    clearSession();
-    return null;
   }
 }
 

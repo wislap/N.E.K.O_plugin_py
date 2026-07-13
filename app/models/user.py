@@ -15,6 +15,7 @@ class User(Base):
     # Local passwords are no longer used; this remains nullable for old schema
     # compatibility while Ory is the source of account truth.
     hashed_password = Column(String(255), nullable=True)
+    auth_user_id = Column(String(255), unique=True, nullable=True, index=True)
     ory_subject = Column(String(255), unique=True, nullable=True, index=True)
     
     # 用户信息
