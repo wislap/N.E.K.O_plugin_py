@@ -460,6 +460,14 @@ Authorization: Bearer <access_token>
 
 统一权限上线时先使用 `shadow` 对比已有用户，再切换为 `central`。Market 的路由继续声明诸如 `plugin:review` 的业务权限 code，不判断中央角色名称。
 
+部署切换前，可从 Market 当前数据库只读导出 Auth 授权 manifest：
+
+```bash
+python scripts/export_authorization_manifest.py > /tmp/neko-market-authorization.json
+```
+
+导出内容包括所有启用权限、展开继承后的角色权限、具有管理能力用户的角色关系，以及没有稳定 `auth_user_id` 的特权账号清单。普通无权限用户不会产生授权记录。`unmappedPrivilegedUsers` 未清空时不能切换 `central`；应让对应账号先通过通用 OAuth 登录，再重新导出。Auth 侧预检和导入步骤见 `auth-platform/docs/authorization-control-plane.md`。
+
 ### 可选配置
 
 - `GITHUB_TOKEN`: GitHub Personal Access Token（用于私有仓库）
