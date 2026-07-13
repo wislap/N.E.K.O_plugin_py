@@ -16,6 +16,7 @@ ENV VITE_OAUTH_CLIENT_ID=${VITE_OAUTH_CLIENT_ID}
 ENV VITE_OAUTH_REDIRECT_URI=${VITE_OAUTH_REDIRECT_URI}
 ENV VITE_OAUTH_SCOPES=${VITE_OAUTH_SCOPES}
 
+COPY .local-packages ./.local-packages
 COPY package.json package-lock.json ./
 RUN if [ -n "$NPM_REGISTRY" ]; then \
         npm ci --registry="$NPM_REGISTRY"; \
