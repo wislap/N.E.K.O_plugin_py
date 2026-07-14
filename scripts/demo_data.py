@@ -44,22 +44,19 @@ DEMO_USERS = [
         "username": "alice",
         "email": demo_email("alice"),
         "display_name": "Alice Demo",
-        "is_admin": False,
         "bio": "普通提交者，用于测试上传、我的插件和审核反馈。",
     },
     {
         "username": "bob",
         "email": demo_email("bob"),
         "display_name": "Bob Demo",
-        "is_admin": False,
         "bio": "第二个普通用户，用于测试多作者数据。",
     },
     {
         "username": "reviewer",
         "email": demo_email("reviewer"),
         "display_name": "Reviewer Demo",
-        "is_admin": True,
-        "bio": "演示审核员账号，可进入管理员面板。",
+        "bio": "演示审核员账号；后台访问权限由 Auth 控制面授予。",
     },
 ]
 

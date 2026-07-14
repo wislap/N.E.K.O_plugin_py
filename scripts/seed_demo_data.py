@@ -16,7 +16,6 @@ from demo_data import (
     assert_demo_seed_allowed,
 )
 
-from app.core.config import settings
 from app.core.database import AsyncSessionLocal, Base, engine
 from app.core.security import get_password_hash
 from app.core.time import utc_now
@@ -34,7 +33,6 @@ from app.models import (
     Zone,
 )
 from app.services.bootstrap_service import BootstrapService
-from app.services.permission_service import PermissionService
 
 
 def status_from_value(value: str) -> PluginStatus:
@@ -77,7 +75,6 @@ async def upsert_user(db, user_data: dict) -> User:
             hashed_password=get_password_hash(DEMO_PASSWORD),
             display_name=user_data["display_name"],
             bio=user_data["bio"],
-            is_admin=user_data["is_admin"],
             is_active=True,
             must_change_password=False,
         )
@@ -89,26 +86,8 @@ async def upsert_user(db, user_data: dict) -> User:
     user.hashed_password = get_password_hash(DEMO_PASSWORD)
     user.display_name = user_data["display_name"]
     user.bio = user_data["bio"]
-    user.is_admin = user_data["is_admin"]
     user.is_active = True
     user.must_change_password = False
-    return user
-
-
-async def upsert_root_admin(db) -> User:
-    result = await db.execute(select(User).where(User.username == settings.INITIAL_ADMIN_USERNAME))
-    user = result.scalar_one_or_none()
-    if user is None:
-        user = User(username=settings.INITIAL_ADMIN_USERNAME)
-        db.add(user)
-
-    user.email = settings.INITIAL_ADMIN_EMAIL
-    user.hashed_password = get_password_hash(settings.INITIAL_ADMIN_PASSWORD)
-    user.display_name = user.display_name or "Root"
-    user.is_admin = True
-    user.is_active = True
-    user.must_change_password = True
-    await db.flush()
     return user
 
 
@@ -242,8 +221,6 @@ async def seed_demo_data() -> None:
 
     async with AsyncSessionLocal() as db:
         await BootstrapService.ensure_initial_admin(db)
-        await PermissionService().init_system_permissions(db)
-
         zones = {
             zone_data["slug"]: await get_or_create_zone(db, zone_data)
             for zone_data in DEFAULT_ZONES
@@ -256,7 +233,6 @@ async def seed_demo_data() -> None:
             user_data["username"]: await upsert_user(db, user_data)
             for user_data in DEMO_USERS
         }
-        users[settings.INITIAL_ADMIN_USERNAME] = await upsert_root_admin(db)
         await clear_demo_notifications(db, users)
         plugins = {
             plugin_data["slug"]: await upsert_plugin(db, plugin_data, users, zones, categories)
@@ -269,7 +245,6 @@ async def seed_demo_data() -> None:
 
     print("Demo data seeded.")
     print("Accounts:")
-    print(f"  root / password")
     for user in DEMO_USERS:
         print(f"  {user['username']} / {DEMO_PASSWORD}")
     print("Plugins:")

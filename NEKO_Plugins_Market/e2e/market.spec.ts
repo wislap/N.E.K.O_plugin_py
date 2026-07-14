@@ -18,6 +18,10 @@ const accounts = {
     email: 'reviewer@neko-demo.com',
     password: 'password123',
   },
+  root: {
+    email: 'root@example.com',
+    password: 'password',
+  },
 } satisfies Record<string, DemoAccount>;
 
 async function submitOryLogin(page: Page, account: DemoAccount) {
@@ -25,11 +29,15 @@ async function submitOryLogin(page: Page, account: DemoAccount) {
   await page.locator('input[name="identifier"], input[name="traits.email"], input[type="email"]').first().fill(account.email);
   await page.locator('input[name="password"], input[type="password"]').first().fill(account.password);
   await page.locator('form').first().locator('button[type="submit"]').click();
+  await page.waitForURL((url) => url.pathname !== '/auth');
+  if (new URL(page.url()).pathname === '/oauth2/consent') {
+    await page.getByRole('button', { name: '确认授权' }).click();
+  }
 }
 
 async function loginThroughOry(page: Page, account: DemoAccount, next = '/my/plugins') {
   await page.goto(`/#/login?next=${encodeURIComponent(next)}`);
-  await page.getByRole('button', { name: '继续登录' }).click();
+  await page.getByRole('button', { name: /继续(?:登录|授权)/ }).click();
   await submitOryLogin(page, account);
   await expect(page).toHaveURL(new RegExp(`#${next.replace(/\//g, '\\/')}`));
   await expect.poll(
@@ -41,7 +49,7 @@ async function loginThroughOry(page: Page, account: DemoAccount, next = '/my/plu
 async function loginAdminThroughOry(browser: Browser, account: DemoAccount) {
   const page = await browser.newPage();
   await page.goto('/#/admin/login');
-  await page.getByRole('button', { name: '继续登录' }).click();
+  await page.getByRole('button', { name: /继续(?:登录|授权)/ }).click();
   await submitOryLogin(page, account);
   await expect(page).toHaveURL(/#\/admin$/);
   await expect(page.getByRole('heading', { name: '仪表盘' })).toBeVisible();
@@ -82,6 +90,43 @@ test('alice logs in through Ory and sees the market account projection', async (
   ).toBe('alice|alice@neko-demo.com');
 });
 
+test('auth owner grants Market access and Market enforces it on the next request', async ({ browser, page }) => {
+  await loginThroughOry(page, accounts.root);
+  await page.goto('http://127.0.0.1:4455/admin/access?app=market&q=reviewer%40neko-demo.com');
+
+  await expect(page.getByRole('heading', { name: '成员授权' })).toBeVisible();
+  const reviewer = page.locator('.admin-access-member-candidates button').filter({
+    hasText: accounts.reviewer.email,
+  });
+  await expect(reviewer).toHaveCount(1);
+  await reviewer.click();
+  await expect(page.locator('.admin-access-member-result')).toBeVisible();
+
+  const roleSelect = page.getByLabel('选择角色');
+  const removeRole = page.getByRole('button', { name: '移除角色' });
+  const assignedRoles = page.locator('.admin-access-member-result .admin-chip');
+  for (const roleCode of await assignedRoles.allTextContents()) {
+    await roleSelect.selectOption(roleCode);
+    await removeRole.click();
+    await expect(assignedRoles.filter({ hasText: roleCode })).toHaveCount(0);
+  }
+
+  const reviewerPage = await browser.newPage();
+  await loginThroughOry(reviewerPage, accounts.reviewer);
+  await reviewerPage.goto('/#/admin');
+  await expect(reviewerPage).toHaveURL(/#\/$/);
+  await expect(reviewerPage.getByRole('heading', { name: '仪表盘' })).toHaveCount(0);
+
+  await roleSelect.selectOption('plugin_admin');
+  await page.getByRole('button', { name: '授予角色' }).click();
+  await expect(assignedRoles.filter({ hasText: 'plugin_admin' })).toHaveCount(1);
+
+  await reviewerPage.goto('/#/admin');
+  await expect(reviewerPage).toHaveURL(/#\/admin$/);
+  await expect(reviewerPage.getByRole('heading', { name: '仪表盘' })).toBeVisible();
+  await reviewerPage.close();
+});
+
 test('reviewer can enter the admin dashboard through Ory', async ({ browser }) => {
   const page = await loginAdminThroughOry(browser, accounts.reviewer);
   await page.close();
@@ -90,7 +135,7 @@ test('reviewer can enter the admin dashboard through Ory', async ({ browser }) =
 test('auth web account center reuses the Ory session and preserves market return target', async ({ page }) => {
   await loginThroughOry(page, accounts.alice);
 
-  await page.goto('http://127.0.0.1:4455/account?return_to=http%3A%2F%2F127.0.0.1%3A5173%2F%23%2Fmy%2Fplugins');
+  await page.goto('http://127.0.0.1:4455/account?back_to=http%3A%2F%2F127.0.0.1%3A5173%2F%23%2Fmy%2Fplugins');
 
   await expect(page.getByRole('heading', { name: '概览' })).toBeVisible();
   await expect(page.getByText('Alice Demo').first()).toBeVisible();

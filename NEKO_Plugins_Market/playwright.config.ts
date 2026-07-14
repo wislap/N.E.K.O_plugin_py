@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const authDomainUrl = process.env.E2E_AUTH_DOMAIN_URL ?? 'http://127.0.0.1:4470';
+const authorizationToken = process.env.AUTHORIZATION_INTERNAL_TOKEN ?? 'local-e2e-authorization-token';
+
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/global-setup.ts',
@@ -18,7 +21,13 @@ export default defineConfig({
       command: 'cd .. && UV_CACHE_DIR=.uv-cache uv run uvicorn app.main:app --host 127.0.0.1 --port 8000',
       url: 'http://127.0.0.1:8000/health',
       reuseExistingServer: true,
-      timeout: 30_000
+      timeout: 30_000,
+      env: {
+        ENVIRONMENT: 'development',
+        SECRET_KEY: 'local-e2e-market-secret',
+        AUTH_DOMAIN_SERVICE_URL: authDomainUrl,
+        AUTHORIZATION_INTERNAL_TOKEN: authorizationToken
+      }
     },
     {
       command: 'npm run dev -- --host 127.0.0.1 --port 5173',

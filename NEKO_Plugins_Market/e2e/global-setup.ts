@@ -5,10 +5,16 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, "..");
 const marketRoot = path.resolve(frontendRoot, "..");
+const workspaceRoot = path.resolve(marketRoot, "..");
+const authRoot = path.join(workspaceRoot, "auth-platform");
+const authDomainRoot = path.join(authRoot, "auth-domain-service");
 
 const KRATOS_ADMIN_URL = process.env.KRATOS_ADMIN_URL ?? "http://127.0.0.1:4434";
 const HYDRA_ADMIN_URL = process.env.HYDRA_ADMIN_URL ?? "http://127.0.0.1:4445";
 const AUTH_WEB_URL = process.env.E2E_AUTH_WEB_URL ?? "http://127.0.0.1:4455";
+const AUTH_DOMAIN_URL = process.env.E2E_AUTH_DOMAIN_URL ?? "http://127.0.0.1:4470";
+const AUTH_DOMAIN_DATABASE_PATH = process.env.E2E_AUTH_DOMAIN_DATABASE_PATH;
+const AUTH_DOMAIN_CONTAINER = process.env.E2E_AUTH_DOMAIN_CONTAINER ?? "neko-ory-auth-domain-service-1";
 const MARKET_WEB_URL = process.env.E2E_MARKET_WEB_URL ?? "http://127.0.0.1:5173";
 const CLIENT_ID = process.env.VITE_OAUTH_CLIENT_ID ?? "neko-plugin-market-web-dev";
 
@@ -104,6 +110,21 @@ async function ensureHydraClient() {
   };
 
   const existing = await fetch(`${HYDRA_ADMIN_URL}/admin/clients/${CLIENT_ID}`);
+  if (existing.ok) {
+    const current = await existing.json() as {
+      redirect_uris?: string[];
+      grant_types?: string[];
+      response_types?: string[];
+      scope?: string;
+      token_endpoint_auth_method?: string;
+    };
+    const supportsE2E = payload.redirect_uris.every((uri) => current.redirect_uris?.includes(uri))
+      && payload.grant_types.every((grant) => current.grant_types?.includes(grant))
+      && payload.response_types.every((type) => current.response_types?.includes(type))
+      && payload.scope.split(" ").every((scope) => current.scope?.split(" ").includes(scope))
+      && current.token_endpoint_auth_method === payload.token_endpoint_auth_method;
+    if (supportsE2E) return;
+  }
   const method = existing.ok ? "PUT" : "POST";
   const url = existing.ok
     ? `${HYDRA_ADMIN_URL}/admin/clients/${CLIENT_ID}`
@@ -139,7 +160,7 @@ async function deleteIdentitiesForEmail(email: string) {
 
 async function createIdentity(identity: (typeof testIdentities)[number]) {
   await deleteIdentitiesForEmail(identity.email);
-  await fetchJson(`${KRATOS_ADMIN_URL}/admin/identities`, {
+  return fetchJson<KratosIdentity>(`${KRATOS_ADMIN_URL}/admin/identities`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -168,6 +189,55 @@ async function createIdentity(identity: (typeof testIdentities)[number]) {
   });
 }
 
+async function resolveAuthUser(identity: (typeof testIdentities)[number], kratosIdentityId: string) {
+  return fetchJson<{ authUser: { id: string } }>(`${AUTH_DOMAIN_URL}/internal/session/resolve`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      kratosIdentityId,
+      emailVerified: identity.emailVerified,
+      traits: {
+        email: identity.email,
+        display_name: identity.displayName,
+      },
+    }),
+  });
+}
+
+function bootstrapAuthOwner(authUserId: string) {
+  if (!AUTH_DOMAIN_DATABASE_PATH) {
+    execFileSync(
+      "docker",
+      [
+        "exec",
+        AUTH_DOMAIN_CONTAINER,
+        "node",
+        "--experimental-sqlite",
+        "dist/bootstrap-admin.js",
+        authUserId,
+      ],
+      { stdio: "inherit" },
+    );
+    return;
+  }
+  execFileSync("npm", ["run", "build"], {
+    cwd: authDomainRoot,
+    stdio: "inherit",
+  });
+  execFileSync(
+    "node",
+    ["--experimental-sqlite", path.join(authDomainRoot, "dist", "bootstrap-admin.js"), authUserId],
+    {
+      cwd: authDomainRoot,
+      env: {
+        ...process.env,
+        AUTH_DOMAIN_DATABASE_PATH,
+      },
+      stdio: "inherit",
+    },
+  );
+}
+
 async function globalSetup() {
   execFileSync("uv", ["run", "python", "scripts/dev_reset.py"], {
     cwd: marketRoot,
@@ -183,10 +253,17 @@ async function globalSetup() {
   await waitForJson(`${KRATOS_ADMIN_URL}/health/ready`, "Kratos admin");
   await waitForJson(`${HYDRA_ADMIN_URL}/health/ready`, "Hydra admin");
   await waitForStatus(`${AUTH_WEB_URL}/api/account/session`, "Auth web", [200, 401]);
+  await waitForJson(`${AUTH_DOMAIN_URL}/health`, "Auth Domain");
   await ensureHydraClient();
+  let rootAuthUserId = "";
   for (const identity of testIdentities) {
-    await createIdentity(identity);
+    const kratosIdentity = await createIdentity(identity);
+    if (!identity.emailVerified) continue;
+    const resolved = await resolveAuthUser(identity, kratosIdentity.id);
+    if (identity.email === "root@example.com") rootAuthUserId = resolved.authUser.id;
   }
+  if (!rootAuthUserId) throw new Error("Root Auth User was not resolved");
+  bootstrapAuthOwner(rootAuthUserId);
 }
 
 export default globalSetup;
