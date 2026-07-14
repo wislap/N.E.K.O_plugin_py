@@ -1,12 +1,3 @@
-export interface RoleSummary {
-  id: number;
-  code: string;
-  name: string;
-  description?: string | null;
-  level: number;
-  is_system?: boolean;
-}
-
 export interface AccountSummaryAction {
   id: string;
   title: string;
@@ -63,26 +54,13 @@ export interface User {
   email: string;
   display_name?: string | null;
   avatar_url?: string | null;
-  is_admin: boolean;
   is_active: boolean;
   created_at: string;
   updated_at?: string;
   last_login?: string | null;
   email_verified?: boolean;
-  level?: number;
-  roles?: RoleSummary[];
   permissions?: string[];
   account_summary?: AccountSummary | null;
-}
-
-export interface AdminUserCreate {
-  username: string;
-  email: string;
-  password: string;
-  display_name?: string | null;
-  is_active: boolean;
-  is_admin: boolean;
-  role_ids: number[];
 }
 
 export interface LatestVersion {
@@ -153,30 +131,6 @@ export interface UserPluginInstallCreate {
   payload_hash?: string | null;
   installed_plugin_id?: string | null;
   client_id?: string;
-}
-
-export interface Role {
-  id: number;
-  code?: string;
-  name: string;
-  description: string;
-  permissions: string[];
-  user_count: number;
-  is_system?: boolean;
-  is_active?: boolean;
-  level: number;
-  group_type?: string | null;
-}
-
-export interface Permission {
-  id: number;
-  code: string;
-  name: string;
-  category: string;
-  description?: string | null;
-  is_active: boolean;
-  created_at?: string;
-  updated_at?: string;
 }
 
 export interface DashboardStats {

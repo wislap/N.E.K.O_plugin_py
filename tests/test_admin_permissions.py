@@ -89,7 +89,7 @@ async def test_market_member_updates_cannot_change_central_authorization(
         headers={"Authorization": f"Bearer {admin_token}"},
         json={"is_admin": False},
     )
-    assert demote_last_admin.status_code == 400
+    assert demote_last_admin.status_code == 422
 
     disable_last_admin = await client.put(
         f"/api/v1/admin/users/{admin.id}",
@@ -103,15 +103,14 @@ async def test_market_member_updates_cannot_change_central_authorization(
         headers={"Authorization": f"Bearer {admin_token}"},
         json={"is_admin": True, "username": "safe_reviewer"},
     )
-    assert promote_member.status_code == 400
-    assert promote_member.json()["detail"] == "Market 只能调整本站访问状态"
+    assert promote_member.status_code == 422
 
     mixed_update = await client.put(
         f"/api/v1/admin/users/{member.id}",
         headers={"Authorization": f"Bearer {admin_token}"},
         json={"is_active": False, "is_admin": True},
     )
-    assert mixed_update.status_code == 400
+    assert mixed_update.status_code == 422
     await db_session.refresh(member)
     assert member.is_active is True
 
@@ -192,7 +191,7 @@ async def test_admin_user_creation_endpoint_is_removed(
     assert created_by_admin.status_code == 405
 
 
-async def test_local_role_levels_and_admin_flag_do_not_control_member_updates(
+async def test_central_permissions_do_not_impose_a_target_role_hierarchy(
     client: AsyncClient,
     db_session: AsyncSession,
 ):

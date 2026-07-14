@@ -20,12 +20,12 @@ class AuthAuthorizationService:
     async def prepare(self, user: User) -> None:
         if user.authorization_prepared:
             return
-        roles, permissions = await self._fetch_access(user.auth_user_id)
-        user.set_authorization_access(roles=roles, permissions=permissions)
+        permissions = await self._fetch_access(user.auth_user_id)
+        user.set_authorization_access(permissions=permissions)
 
-    async def _fetch_access(self, auth_user_id: str | None) -> tuple[set[str], set[str]]:
+    async def _fetch_access(self, auth_user_id: str | None) -> set[str]:
         if not auth_user_id:
-            return set(), set()
+            return set()
         base_url = settings.AUTH_DOMAIN_SERVICE_URL.strip().rstrip("/")
         if not base_url:
             raise AuthorizationServiceUnavailable("Auth Domain service URL is not configured")
@@ -53,17 +53,14 @@ class AuthAuthorizationService:
             ) from exc
         if not isinstance(payload, dict):
             raise AuthorizationServiceUnavailable("Auth Domain authorization returned an invalid payload")
-        roles = payload.get("roles")
         permissions = payload.get("permissions")
         if payload.get("applicationCode") != self.APPLICATION_CODE:
             raise AuthorizationServiceUnavailable("Auth Domain authorization returned the wrong application")
         if payload.get("authUserId") != auth_user_id:
             raise AuthorizationServiceUnavailable("Auth Domain authorization returned the wrong subject")
-        if not isinstance(roles, list) or any(not isinstance(code, str) for code in roles):
-            raise AuthorizationServiceUnavailable("Auth Domain authorization returned invalid roles")
         if not isinstance(permissions, list) or any(not isinstance(code, str) for code in permissions):
             raise AuthorizationServiceUnavailable("Auth Domain authorization returned invalid permissions")
-        return set(roles), set(permissions)
+        return set(permissions)
 
 
 auth_authorization_service = AuthAuthorizationService()

@@ -124,13 +124,6 @@ class PermissionGroup(Base):
         backref='inherited_by'
     )
     
-    # 关联的用户
-    users = relationship(
-        'User',
-        secondary=user_permission_groups,
-        back_populates='permission_groups'
-    )
-    
     def __repr__(self):
         return f"<PermissionGroup(code='{self.code}', name='{self.name}')>"
     

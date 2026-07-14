@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
-from typing import List, Optional
+from typing import Optional
 from datetime import datetime
 
 from app.schemas.account_summary import AccountSummary
@@ -15,13 +15,9 @@ class UserCreate(UserBase):
     password: str = Field(..., min_length=6, max_length=100)
 
 
-class AdminUserCreate(UserCreate):
-    is_active: bool = True
-    is_admin: bool = False
-    role_ids: List[int] = Field(default_factory=list)
-
-
 class UserUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     username: Optional[str] = Field(None, min_length=3, max_length=50)
     email: Optional[EmailStr] = None
     display_name: Optional[str] = Field(None, max_length=100)
@@ -29,7 +25,6 @@ class UserUpdate(BaseModel):
     bio: Optional[str] = Field(None, max_length=500)
     website: Optional[str] = Field(None, max_length=200)
     is_active: Optional[bool] = None
-    is_admin: Optional[bool] = None
 
 
 class UserLogin(BaseModel):
@@ -42,17 +37,6 @@ class PasswordChange(BaseModel):
     new_password: str = Field(..., min_length=6, max_length=100)
 
 
-class UserRoleSummary(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    code: str
-    name: str
-    description: Optional[str] = None
-    level: int = 0
-    is_system: bool = False
-
-
 class User(UserBase):
     model_config = ConfigDict(from_attributes=True)
 
@@ -63,7 +47,6 @@ class User(UserBase):
     bio: Optional[str]
     website: Optional[str]
     is_active: bool
-    is_admin: bool
     created_at: datetime
     updated_at: datetime
     last_login: Optional[datetime]
@@ -72,15 +55,12 @@ class User(UserBase):
 
 
 class CurrentUser(User):
-    level: int = 0
-    roles: List[UserRoleSummary] = Field(default_factory=list)
-    permissions: List[str] = Field(default_factory=list)
+    permissions: list[str] = Field(default_factory=list)
     account_summary: Optional[AccountSummary] = None
 
 
 class AdminUser(User):
-    level: int = 0
-    roles: List[UserRoleSummary] = Field(default_factory=list)
+    pass
 
 
 class Token(BaseModel):

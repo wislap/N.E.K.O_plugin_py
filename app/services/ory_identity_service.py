@@ -59,7 +59,6 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
             display_name=claims.get("name") or claims.get("preferred_username"),
             hashed_password="",
             is_active=True,
-            is_admin=False,
             must_change_password=False,
             email_verified_at=now if email_verified else None,
             last_login=now,

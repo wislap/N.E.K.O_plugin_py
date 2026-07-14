@@ -25,7 +25,6 @@ class User(Base):
     
     # Market 访问状态属于 Market；授权角色和权限只从 Auth Domain 读取。
     is_active = Column(Boolean, default=True)
-    is_admin = Column(Boolean, default=False)  # 遗留列，不再参与授权判断
     must_change_password = Column(Boolean, default=False, nullable=False)
     
     # 时间戳
@@ -47,13 +46,6 @@ class User(Base):
         "PluginLike",
         back_populates="user",
         cascade="all, delete-orphan",
-    )
-    
-    # 权限组关系
-    permission_groups = relationship(
-        'PermissionGroup',
-        secondary='user_permission_groups',
-        back_populates='users'
     )
     
     def __repr__(self):
@@ -84,38 +76,11 @@ class User(Base):
         """返回当前请求从 Auth Domain 取得的权限代码。"""
         return set(getattr(self, "_authorization_permissions", frozenset()))
 
-    def set_authorization_access(self, *, roles: set[str], permissions: set[str]) -> None:
+    def set_authorization_access(self, *, permissions: set[str]) -> None:
         """附加 Auth Domain 为当前请求解析出的不可变授权上下文。"""
-        self._authorization_roles = frozenset(roles)
         self._authorization_permissions = frozenset(permissions)
         self._authorization_prepared = True
 
     @property
     def authorization_prepared(self) -> bool:
         return getattr(self, "_authorization_prepared", False) is True
-
-    @property
-    def uses_central_authorization(self) -> bool:
-        return self.authorization_prepared
-
-    @property
-    def effective_level(self) -> int:
-        """遗留响应字段；中央角色不使用数值等级。"""
-        return 0
-
-    @property
-    def level(self) -> int:
-        return self.effective_level
-
-    @property
-    def role_summaries(self):
-        """Market 不再投影 Auth 角色详情。"""
-        return []
-
-    @property
-    def authorization_roles(self) -> list[str]:
-        return sorted(getattr(self, "_authorization_roles", frozenset()))
-
-    @property
-    def roles(self):
-        return self.role_summaries

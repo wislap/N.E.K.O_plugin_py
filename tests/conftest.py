@@ -37,8 +37,6 @@ MARKET_TEST_PERMISSIONS = {
     "ai:api_key", "ai:prompt", "ai:model", "ai:logs", "ai:stats",
     "ai:review_model",
 }
-
-
 @pytest_asyncio.fixture()
 async def db_session() -> AsyncIterator[AsyncSession]:
     engine = create_async_engine(
@@ -91,9 +89,9 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="test user not found",
             )
-        permission_codes = set(MARKET_TEST_PERMISSIONS) if user.is_admin else set()
-        permission_codes.update(getattr(user, "_test_auth_permissions", set()))
-        user.set_authorization_access(roles=set(), permissions=permission_codes)
+        permissions_by_user = db_session.info.setdefault("test_auth_permissions", {})
+        permission_codes = set(permissions_by_user.get(user.username, set()))
+        user.set_authorization_access(permissions=permission_codes)
         return user
 
     async def override_current_user_optional(
@@ -125,13 +123,15 @@ async def create_test_user(
         email=email,
         ory_subject=f"test:{username}",
         hashed_password=get_password_hash(password),
-        is_admin=is_admin,
         is_active=True,
         email_verified_at=utc_now() if email_verified else None,
     )
     db.add(user)
     await db.commit()
     await db.refresh(user)
+    if is_admin:
+        permissions_by_user = db.info.setdefault("test_auth_permissions", {})
+        permissions_by_user[user.username] = set(MARKET_TEST_PERMISSIONS)
     return user
 
 
@@ -142,10 +142,11 @@ async def grant_permission(
     *,
     level: int = 100,
 ) -> None:
-    del db, level
-    permissions = set(getattr(user, "_test_auth_permissions", set()))
+    del level
+    permissions_by_user = db.info.setdefault("test_auth_permissions", {})
+    permissions = set(permissions_by_user.get(user.username, set()))
     permissions.add(permission_code)
-    user._test_auth_permissions = permissions
+    permissions_by_user[user.username] = permissions
 
 
 

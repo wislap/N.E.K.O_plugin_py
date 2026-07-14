@@ -66,7 +66,7 @@ async def update_user(
         )
     
     update_dict = update_data.model_dump(exclude_unset=True)
-    admin_only_fields = {"username", "email", "is_active", "is_admin"}
+    admin_only_fields = {"username", "email", "is_active"}
     update_dict = {
         key: value for key, value in update_dict.items()
         if key not in admin_only_fields

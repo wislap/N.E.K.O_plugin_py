@@ -21,10 +21,5 @@ async def get_my_permissions(
     return {
         "user_id": current_user.id,
         "username": current_user.username,
-        "is_admin": False,
-        "is_super_admin": False,
-        "level": 0,
         "permissions": sorted(current_user.get_all_permissions()),
-        "groups": current_user.authorization_roles,
-        "roles": [],
     }

@@ -28,13 +28,11 @@ async def test_auth_authorization_is_the_only_permission_source(monkeypatch):
         username="central-user",
         email="central@example.test",
         auth_user_id="auth-user-1",
-        is_admin=True,
         is_active=True,
     )
 
     await AuthAuthorizationService().prepare(user)
 
-    assert user.authorization_roles == ["plugin_admin"]
     assert user.has_permission("plugin:review") is True
     assert user.has_permission("system:user") is False
     assert user.get_all_permissions() == {"plugin:review"}
@@ -51,7 +49,6 @@ async def test_permission_checker_fails_closed_when_auth_is_unavailable(monkeypa
         username="central-user-2",
         email="central2@example.test",
         auth_user_id="auth-user-2",
-        is_admin=True,
         is_active=True,
     )
 
@@ -91,17 +88,15 @@ async def test_auth_payload_must_match_market_and_requested_subject(monkeypatch)
         await AuthAuthorizationService()._fetch_access("auth-user-6")
 
 
-def test_unprepared_user_never_falls_back_to_local_admin_or_roles():
+def test_unprepared_user_has_no_implicit_permissions():
     user = User(
         username="stale-local-admin",
         email="stale-local-admin@example.test",
-        is_admin=True,
         is_active=True,
     )
 
     assert user.has_permission("plugin:review") is False
     assert user.get_all_permissions() == set()
 
-    user.set_authorization_access(roles={"reviewer"}, permissions={"plugin:review"})
+    user.set_authorization_access(permissions={"plugin:review"})
     assert user.has_permission("plugin:review") is True
-    assert user.authorization_roles == ["reviewer"]

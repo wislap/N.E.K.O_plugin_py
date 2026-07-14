@@ -18,7 +18,7 @@ pytestmark = pytest.mark.asyncio
 @pytest.fixture(autouse=True)
 def stub_auth_access(monkeypatch):
     async def fetch_access(_auth_user_id: str | None):
-        return set(), set()
+        return set()
 
     monkeypatch.setattr(
         security_module.auth_authorization_service,
@@ -63,7 +63,6 @@ async def test_ory_introspection_auto_creates_market_user(db_session, monkeypatc
     assert user.username == "alice"
     assert user.email == "alice@example.com"
     assert user.display_name == "Alice"
-    assert user.is_admin is False
 
 
 async def test_auth_user_subject_links_existing_ory_market_user(db_session, monkeypatch):
@@ -217,7 +216,6 @@ async def test_market_login_never_bootstraps_a_local_super_admin(db_session, mon
         db=db_session,
     )
 
-    assert user.is_admin is False
 
 
 async def test_ory_login_links_existing_verified_email_user(db_session, monkeypatch):
@@ -563,7 +561,6 @@ async def test_ory_placeholder_email_handles_long_subjects():
             email=email,
             hashed_password="",
             is_active=True,
-            is_admin=False,
             must_change_password=False,
             created_at=now,
             updated_at=now,

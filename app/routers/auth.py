@@ -19,9 +19,6 @@ async def get_current_user_info(
 ):
     """Return the current Ory-backed Market user projection."""
     payload = User.model_validate(current_user).model_dump()
-    payload["is_admin"] = False
-    payload["level"] = 0
-    payload["roles"] = []
     payload["permissions"] = sorted(current_user.get_all_permissions())
     payload["account_summary"] = await build_account_summary(db, current_user)
     return payload
