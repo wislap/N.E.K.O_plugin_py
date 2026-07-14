@@ -13,6 +13,8 @@ const KRATOS_ADMIN_URL = process.env.KRATOS_ADMIN_URL ?? "http://127.0.0.1:4434"
 const HYDRA_ADMIN_URL = process.env.HYDRA_ADMIN_URL ?? "http://127.0.0.1:4445";
 const AUTH_WEB_URL = process.env.E2E_AUTH_WEB_URL ?? "http://127.0.0.1:4455";
 const AUTH_DOMAIN_URL = process.env.E2E_AUTH_DOMAIN_URL ?? "http://127.0.0.1:4470";
+const AUTH_DOMAIN_E2E_TOKEN = process.env.E2E_AUTH_DOMAIN_TOKEN
+  ?? process.env.AUTH_DOMAIN_ORY_BRIDGE_TOKEN;
 const AUTH_DOMAIN_DATABASE_PATH = process.env.E2E_AUTH_DOMAIN_DATABASE_PATH;
 const AUTH_DOMAIN_CONTAINER = process.env.E2E_AUTH_DOMAIN_CONTAINER ?? "neko-ory-auth-domain-service-1";
 const MARKET_WEB_URL = process.env.E2E_MARKET_WEB_URL ?? "http://127.0.0.1:5173";
@@ -190,9 +192,15 @@ async function createIdentity(identity: (typeof testIdentities)[number]) {
 }
 
 async function resolveAuthUser(identity: (typeof testIdentities)[number], kratosIdentityId: string) {
+  if (!AUTH_DOMAIN_E2E_TOKEN) {
+    throw new Error("E2E_AUTH_DOMAIN_TOKEN is required to prepare Auth Domain identities.");
+  }
   return fetchJson<{ authUser: { id: string } }>(`${AUTH_DOMAIN_URL}/internal/session/resolve`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      "x-auth-domain-token": AUTH_DOMAIN_E2E_TOKEN,
+    },
     body: JSON.stringify({
       kratosIdentityId,
       emailVerified: identity.emailVerified,
