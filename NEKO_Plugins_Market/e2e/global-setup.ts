@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { FullConfig } from "@playwright/test";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, "..");
@@ -169,7 +168,7 @@ async function createIdentity(identity: (typeof testIdentities)[number]) {
   });
 }
 
-async function globalSetup(_config: FullConfig) {
+async function globalSetup() {
   execFileSync("uv", ["run", "python", "scripts/dev_reset.py"], {
     cwd: marketRoot,
     env: {

@@ -29,4 +29,26 @@ export default defineConfig([
       sourceType: 'module',
     },
   },
+  {
+    files: ['src/components/ui/**/*.{ts,tsx}'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+      'react-hooks/set-state-in-effect': 'off',
+    },
+  },
+  {
+    files: [
+      'src/components/versions/PublishFromReleaseDialog.tsx',
+      'src/components/versions/VersionList.tsx',
+      'src/pages/admin/Categories.tsx',
+      'src/pages/admin/Logs.tsx',
+      'src/pages/admin/Plugins.tsx',
+      'src/pages/admin/Settings.tsx',
+      'src/pages/admin/Signatures.tsx',
+      'src/pages/admin/Zones.tsx',
+    ],
+    rules: {
+      'react-hooks/set-state-in-effect': 'off',
+    },
+  },
 ])

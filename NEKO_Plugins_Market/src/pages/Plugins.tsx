@@ -24,27 +24,17 @@ type SortOption = 'default' | 'downloads' | 'likes' | 'latest';
 export function Plugins() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
-  const [sortBy, setSortBy] = useState<SortOption>('default');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedZone, setSelectedZone] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const itemsPerPage = 9;
-
-  // Initialize from URL params
-  useEffect(() => {
-    const search = searchParams.get('search');
-    const zone = searchParams.get('zone');
-    const sort = searchParams.get('sort') as SortOption;
-
-    if (search) setSearchQuery(search);
-    if (zone) setSelectedZone(zone);
-    if (sort && ['default', 'downloads', 'likes', 'latest'].includes(sort)) {
-      setSortBy(sort);
-    }
-  }, [searchParams]);
+  const searchQuery = searchParams.get('search') ?? '';
+  const selectedZone = searchParams.get('zone') ?? 'all';
+  const requestedSort = searchParams.get('sort');
+  const sortBy: SortOption = requestedSort && ['downloads', 'likes', 'latest'].includes(requestedSort)
+    ? requestedSort as SortOption
+    : 'default';
 
   useEffect(() => {
     let isMounted = true;
@@ -138,11 +128,12 @@ export function Plugins() {
     currentPage * itemsPerPage
   );
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const query = String(new FormData(e.currentTarget).get('search') ?? '').trim();
     const params = new URLSearchParams(searchParams);
-    if (searchQuery.trim()) {
-      params.set('search', searchQuery.trim());
+    if (query) {
+      params.set('search', query);
     } else {
       params.delete('search');
     }
@@ -151,7 +142,6 @@ export function Plugins() {
   };
 
   const handleZoneChange = (zone: string) => {
-    setSelectedZone(zone);
     const params = new URLSearchParams(searchParams);
     if (zone !== 'all') {
       params.set('zone', zone);
@@ -163,7 +153,6 @@ export function Plugins() {
   };
 
   const handleSortChange = (sort: SortOption) => {
-    setSortBy(sort);
     const params = new URLSearchParams(searchParams);
     if (sort !== 'default') {
       params.set('sort', sort);
@@ -187,14 +176,14 @@ export function Plugins() {
         {/* Filters */}
         <div className="flex flex-col lg:flex-row gap-4 mb-8">
           {/* Search */}
-          <form onSubmit={handleSearch} className="flex-1">
+          <form key={searchQuery} onSubmit={handleSearch} className="flex-1">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <Input
                 type="text"
+                name="search"
                 placeholder="搜索插件..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                defaultValue={searchQuery}
                 className="w-full pl-10 pr-4 py-2 bg-[#1A1A2E] border-slate-700 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20"
               />
             </div>

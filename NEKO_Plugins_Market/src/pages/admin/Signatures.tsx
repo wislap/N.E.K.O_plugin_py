@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle, Copy, KeyRound, Plus, PowerOff, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -45,11 +45,7 @@ export default function AdminSignatures() {
 
   const activeKeys = useMemo(() => keys.filter((key) => key.is_active), [keys]);
 
-  useEffect(() => {
-    fetchKeys();
-  }, []);
-
-  const fetchKeys = async () => {
+  const fetchKeys = useCallback(async () => {
     try {
       setIsLoading(true);
       setMessage("");
@@ -72,7 +68,11 @@ export default function AdminSignatures() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    void fetchKeys();
+  }, [fetchKeys]);
 
   const createKey = async () => {
     if (!newKeyName.trim()) return;

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -61,7 +61,7 @@ export function PublishFromReleaseDialog({
     setValidationError("");
   }
 
-  async function loadReleaseCandidates() {
+  const loadReleaseCandidates = useCallback(async () => {
     setLoadingCandidates(true);
     setCandidateError("");
     try {
@@ -93,13 +93,13 @@ export function PublishFromReleaseDialog({
     } finally {
       setLoadingCandidates(false);
     }
-  }
+  }, [pluginId]);
 
   useEffect(() => {
     if (open) {
       void loadReleaseCandidates();
     }
-  }, [open, pluginId]);
+  }, [open, loadReleaseCandidates]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

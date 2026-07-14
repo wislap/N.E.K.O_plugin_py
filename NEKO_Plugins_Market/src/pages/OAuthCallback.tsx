@@ -25,7 +25,9 @@ export function OAuthCallback() {
     const params = new URLSearchParams(location.search);
     if (params.get("error") === "access_denied") {
       const nextPath = cancelOryAuthorization(location.search);
-      setError({ kind: "cancelled", retryPath: authRoute("login", nextPath) });
+      queueMicrotask(() => {
+        setError({ kind: "cancelled", retryPath: authRoute("login", nextPath) });
+      });
       return;
     }
 

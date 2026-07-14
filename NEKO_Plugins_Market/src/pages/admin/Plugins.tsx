@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Calendar,
   ChevronLeft,
@@ -104,11 +104,7 @@ export default function AdminPlugins() {
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
-  useEffect(() => {
-    void fetchPlugins();
-  }, [debouncedSearch, status, featured, sort, page, pageSize]);
-
-  const fetchPlugins = async () => {
+  const fetchPlugins = useCallback(async () => {
     const [sortBy, sortOrder] = sort.split(":") as [SortValue extends `${infer Field}:${string}` ? Field : string, "asc" | "desc"];
     try {
       setIsLoading(true);
@@ -136,7 +132,11 @@ export default function AdminPlugins() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [debouncedSearch, featured, page, pageSize, sort, status]);
+
+  useEffect(() => {
+    void fetchPlugins();
+  }, [fetchPlugins]);
 
   const openDelete = (plugin: Plugin) => {
     setSelectedPlugin(plugin);

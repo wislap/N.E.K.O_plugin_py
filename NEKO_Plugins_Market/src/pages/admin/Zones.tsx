@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Edit, Layers3, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -41,11 +41,7 @@ export default function AdminZones() {
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
-  useEffect(() => {
-    fetchZones();
-  }, []);
-
-  const fetchZones = async () => {
+  const fetchZones = useCallback(async () => {
     try {
       setIsLoading(true);
       const data = await adminApi.getAdminZones();
@@ -60,7 +56,11 @@ export default function AdminZones() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    void fetchZones();
+  }, [fetchZones]);
 
   const openCreate = () => {
     setSelectedZone(null);

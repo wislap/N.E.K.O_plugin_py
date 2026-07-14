@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { marked } from "marked";
 
@@ -47,8 +47,8 @@ export function VersionList({
   const canManage = canAuthorManage || isAdmin;
   const adminAction = isAdmin && !canAuthorManage;
 
-  const refresh = useMemo(
-    () => async () => {
+  const refresh = useCallback(
+    async () => {
       setLoading(true);
       setError("");
       try {

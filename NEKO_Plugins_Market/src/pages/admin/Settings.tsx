@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
   EyeOff,
@@ -51,7 +51,7 @@ export default function AdminSettings() {
   const [isLoading, setIsLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
-  const fetchSettings = async () => {
+  const fetchSettings = useCallback(async () => {
     setIsLoading(true);
     setMessage("");
     setError("");
@@ -76,11 +76,11 @@ export default function AdminSettings() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchSettings();
-  }, []);
+    void fetchSettings();
+  }, [fetchSettings]);
 
   const groupedSettings = useMemo(() => {
     return settings.reduce<Record<string, SystemSetting[]>>((groups, setting) => {
