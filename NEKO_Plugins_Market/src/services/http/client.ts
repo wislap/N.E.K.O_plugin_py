@@ -1,5 +1,5 @@
 import { logError } from "@/lib/error-reporting";
-import { broadcastAuthChanged, clearMarketSession, getStoredAccessToken } from "@/services/auth-session";
+import { getStoredAccessToken } from "@/services/auth-session";
 import { refreshOryAccessToken } from "@/services/oauth";
 import type { RequestBody } from "@/services/types";
 import { ApiError, parseErrorResponse } from "./errors";
@@ -13,21 +13,6 @@ const requestMonitor = new Map<string, number[]>();
 
 function getToken() {
   return getStoredAccessToken();
-}
-
-async function refreshAccessToken() {
-  try {
-    const token = await refreshOryAccessToken();
-    if (!token) {
-      clearMarketSession();
-      return null;
-    }
-    broadcastAuthChanged();
-    return token;
-  } catch {
-    clearMarketSession();
-    return null;
-  }
 }
 
 function createRequestId() {
@@ -93,7 +78,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   const responseRequestId = response.headers.get(REQUEST_ID_HEADER) ?? requestId;
 
   if (response.status === 401 && token) {
-    const newToken = await refreshAccessToken();
+    const newToken = await refreshOryAccessToken();
     if (newToken) {
       const retryHeaders = new Headers(headers);
       retryHeaders.set("Authorization", `Bearer ${newToken}`);

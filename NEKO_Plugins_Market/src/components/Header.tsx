@@ -19,6 +19,7 @@ import {
   clearMarketSession,
   clearStoredCurrentUser,
   getStoredAccessToken,
+  isMarketSessionChangeStorageKey,
   shouldClearStoredCredentials,
   storeCurrentUser
 } from '@/services/auth-session';
@@ -192,10 +193,10 @@ export function Header() {
         if (isMounted && version === syncVersion) {
           window.clearTimeout(timeout);
           setIsAuthChecking(false);
-          setCurrentUser(null);
-          setCanAccessAdmin(false);
-          clearStoredCurrentUser();
           if (shouldClearStoredCredentials(error)) {
+            setCurrentUser(null);
+            setCanAccessAdmin(false);
+            clearStoredCurrentUser();
             clearMarketSession({ notify: false });
           }
         }
@@ -203,13 +204,18 @@ export function Header() {
     }
 
     syncUser();
+    const syncStoredSession = (event: StorageEvent) => {
+      if (isMarketSessionChangeStorageKey(event.key)) {
+        void syncUser();
+      }
+    };
     window.addEventListener('auth:changed', syncUser);
-    window.addEventListener('storage', syncUser);
+    window.addEventListener('storage', syncStoredSession);
 
     return () => {
       isMounted = false;
       window.removeEventListener('auth:changed', syncUser);
-      window.removeEventListener('storage', syncUser);
+      window.removeEventListener('storage', syncStoredSession);
     };
   }, []);
 

@@ -7,6 +7,7 @@ import {
 
 import {
   broadcastAuthChanged,
+  clearStoredRefreshToken,
   clearMarketSession,
   getStoredAccessToken,
   getStoredRefreshToken,
@@ -20,6 +21,9 @@ const AUTH_WEB_URL = (viteEnv.VITE_ORY_AUTH_WEB_URL ?? "http://127.0.0.1:4455").
 const CLIENT_ID = viteEnv.VITE_OAUTH_CLIENT_ID ?? "neko-plugin-market-web-dev";
 const SCOPES = viteEnv.VITE_OAUTH_SCOPES ?? "openid email profile offline";
 const AUTH_NEXT_FALLBACK = "/";
+const OAUTH_REQUEST_TIMEOUT_MS = 10_000;
+const REVOKE_TIMEOUT_MS = 3_000;
+const REFRESH_LOCK_NAME = "neko-plugin-market.oauth.refresh";
 const AUTH_NEXT_BLOCKED_PATHS = new Set([
   "/login",
   "/register",
@@ -44,17 +48,42 @@ let authClient: BrowserAuthClient | null = null;
 const marketSessionStore: AuthSessionStore = {
   getAccessToken: getStoredAccessToken,
   getRefreshToken: getStoredRefreshToken,
-  storeTokens(token) {
+  storeTokens(token, context) {
     if (!token.access_token) {
       throw new Error("Token response did not include access_token");
     }
     storeAccessToken(token.access_token);
+    if (context?.grantType === "authorization_code") {
+      clearStoredRefreshToken();
+    }
     if (token.refresh_token) {
       storeRefreshToken(token.refresh_token);
     }
   },
   clear() {
     clearMarketSession({ notify: false });
+  },
+};
+
+const marketRefreshCoordinator = {
+  runExclusive<T>(task: () => Promise<T>) {
+    if (!globalThis.navigator?.locks) {
+      return Promise.reject(new Error("当前浏览器不支持安全的登录续期，请升级浏览器后重新登录。"));
+    }
+    const abortController = new AbortController();
+    const timeout = setTimeout(() => {
+      const error = new Error("等待登录续期锁超时，请稍后重试。");
+      error.name = "TimeoutError";
+      abortController.abort(error);
+    }, OAUTH_REQUEST_TIMEOUT_MS);
+    return globalThis.navigator.locks.request<Promise<T>>(
+      REFRESH_LOCK_NAME,
+      { signal: abortController.signal },
+      () => {
+        clearTimeout(timeout);
+        return task();
+      },
+    ).then((result) => result).finally(() => clearTimeout(timeout));
   },
 };
 
@@ -100,6 +129,11 @@ function getAuthClient() {
         continuation: "oryOAuthNext",
         prefix: "oryOAuthTx:",
       },
+      oauthRequestTimeoutMs: OAUTH_REQUEST_TIMEOUT_MS,
+      preserveSessionOnRefreshError: true,
+      refreshCoordinator: marketRefreshCoordinator,
+      localFirstRevoke: true,
+      revokeTimeoutMs: REVOKE_TIMEOUT_MS,
       navigation: {
         assign: (url) => window.location.assign(url),
       },
