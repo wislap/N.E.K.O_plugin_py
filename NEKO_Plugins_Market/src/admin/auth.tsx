@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { authApi } from "@/services/auth";
-import { clearMarketSession, getStoredAccessToken } from "@/services/auth-session";
+import {
+  clearMarketSession,
+  getStoredAccessToken,
+  isMarketSessionChangeStorageKey
+} from "@/services/auth-session";
 import { adminApi } from "@/services/adminApi";
 import { AdminSessionContext, type AdminSession } from "@/admin/session";
 
@@ -16,12 +20,17 @@ export function AdminSessionProvider({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     const syncToken = () => setToken(getStoredToken());
+    const syncStoredToken = (event: StorageEvent) => {
+      if (isMarketSessionChangeStorageKey(event.key)) {
+        syncToken();
+      }
+    };
 
     window.addEventListener("auth:changed", syncToken);
-    window.addEventListener("storage", syncToken);
+    window.addEventListener("storage", syncStoredToken);
     return () => {
       window.removeEventListener("auth:changed", syncToken);
-      window.removeEventListener("storage", syncToken);
+      window.removeEventListener("storage", syncStoredToken);
     };
   }, []);
 

@@ -49,12 +49,16 @@ const session = new MemoryStorage();
 let assignedUrl = "";
 let assignedUrls: string[] = [];
 let dispatchedEvents: string[] = [];
+let lockRequestCount = 0;
+let lockTail: Promise<unknown> = Promise.resolve();
 const originalCrypto = globalThis.crypto;
 
 function installBrowserGlobals(origin = "http://market.neko.test") {
   assignedUrl = "";
   assignedUrls = [];
   dispatchedEvents = [];
+  lockRequestCount = 0;
+  lockTail = Promise.resolve();
 
   Object.defineProperty(globalThis, "window", {
     configurable: true,
@@ -81,12 +85,32 @@ function installBrowserGlobals(origin = "http://market.neko.test") {
     configurable: true,
     value: session,
   });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      locks: {
+        request<T>(
+          _name: string,
+          optionsOrTask: LockOptions | (() => T),
+          maybeTask?: () => T,
+        ) {
+          lockRequestCount += 1;
+          const task = typeof optionsOrTask === "function" ? optionsOrTask : maybeTask;
+          assert.ok(task);
+          const result = lockTail.then(task, task);
+          lockTail = result.then(() => undefined, () => undefined);
+          return result;
+        },
+      },
+    },
+  });
 }
 
 function uninstallBrowserGlobals() {
   Reflect.deleteProperty(globalThis, "window");
   Reflect.deleteProperty(globalThis, "localStorage");
   Reflect.deleteProperty(globalThis, "sessionStorage");
+  Reflect.deleteProperty(globalThis, "navigator");
   Reflect.deleteProperty(globalThis, "fetch");
   Object.defineProperty(globalThis, "crypto", {
     configurable: true,
@@ -339,6 +363,40 @@ describe("Ory OAuth browser client", () => {
     assert.equal(fetchCount, 1);
     assert.equal(local.getItem("token"), "access-2");
     assert.equal(local.getItem("refreshToken"), "refresh-2");
+    assert.deepEqual(dispatchedEvents, []);
+  });
+
+  it("runs refresh-token exchange inside the shared browser lock", async () => {
+    storeRefreshToken("refresh-1");
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async () => Response.json({
+        access_token: "access-2",
+        refresh_token: "refresh-2",
+        token_type: "bearer",
+      }),
+    });
+
+    assert.equal(await refreshOryAccessToken(), "access-2");
+    assert.equal(lockRequestCount, 1);
+  });
+
+  it("preserves the session when the browser cannot provide a cross-tab lock", async () => {
+    storeAccessToken("access-1");
+    storeRefreshToken("refresh-1");
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {},
+    });
+
+    await assert.rejects(
+      () => refreshOryAccessToken(),
+      /不支持安全的登录续期/,
+    );
+    assert.equal(local.getItem("token"), "access-1");
+    assert.equal(local.getItem("refreshToken"), "refresh-1");
+    assert.deepEqual(dispatchedEvents, []);
   });
 
   it("clears stale local tokens when refresh-token exchange is rejected", async () => {
@@ -369,7 +427,7 @@ describe("Ory OAuth browser client", () => {
     assert.deepEqual(dispatchedEvents, ["auth:changed"]);
   });
 
-  it("clears stale local tokens when a successful refresh response is malformed", async () => {
+  it("preserves local tokens when a successful refresh response is malformed", async () => {
     storeAccessToken("stale-access");
     storeRefreshToken("stale-refresh");
 
@@ -378,10 +436,10 @@ describe("Ory OAuth browser client", () => {
       value: async () => new Response("not-json", { status: 200 }),
     });
 
-    assert.equal(await refreshOryAccessToken(), null);
-    assert.equal(local.getItem("token"), null);
-    assert.equal(local.getItem("refreshToken"), null);
-    assert.deepEqual(dispatchedEvents, ["auth:changed"]);
+    await assert.rejects(() => refreshOryAccessToken(), /not valid JSON/);
+    assert.equal(local.getItem("token"), "stale-access");
+    assert.equal(local.getItem("refreshToken"), "stale-refresh");
+    assert.deepEqual(dispatchedEvents, []);
   });
 
   it("keeps local tokens when refresh fails before Hydra responds", async () => {

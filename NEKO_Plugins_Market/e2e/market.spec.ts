@@ -90,6 +90,46 @@ test('alice logs in through Ory and sees the market account projection', async (
   ).toBe('alice|alice@neko-demo.com');
 });
 
+test('two Market tabs submit one rotating refresh token exchange', async ({ page }) => {
+  await loginThroughOry(page, accounts.alice);
+  const secondPage = await page.context().newPage();
+  await secondPage.goto('/#/my/plugins');
+  await expect.poll(
+    () => secondPage.evaluate(() => localStorage.getItem('currentUser')),
+    { message: 'The second tab should finish its initial session sync' },
+  ).toBeTruthy();
+
+  let refreshRequests = 0;
+  let sessionSyncRequests = 0;
+  page.context().on('request', (request) => {
+    if (
+      request.url() === 'http://127.0.0.1:4444/oauth2/token'
+      && new URLSearchParams(request.postData() ?? '').get('grant_type') === 'refresh_token'
+    ) {
+      refreshRequests += 1;
+    }
+    if (request.url() === 'http://localhost:8000/api/v1/auth/me') {
+      sessionSyncRequests += 1;
+    }
+  });
+
+  const refreshInPage = (target: Page) => target.evaluate(async () => {
+    const auth = await import('/src/services/oauth.ts');
+    return auth.refreshOryAccessToken();
+  });
+  const [firstAccessToken, secondAccessToken] = await Promise.all([
+    refreshInPage(page),
+    refreshInPage(secondPage),
+  ]);
+
+  expect(refreshRequests).toBe(1);
+  expect(firstAccessToken).toBeTruthy();
+  expect(secondAccessToken).toBe(firstAccessToken);
+  await expect.poll(() => secondPage.evaluate(() => localStorage.getItem('token'))).toBe(firstAccessToken);
+  await expect.poll(() => sessionSyncRequests).toBe(1);
+  await secondPage.close();
+});
+
 test('auth owner grants Market access and Market enforces it on the next request', async ({ browser, page }) => {
   await loginThroughOry(page, accounts.root);
   await page.goto('http://127.0.0.1:4455/admin/access?app=market&q=reviewer%40neko-demo.com');

@@ -7,6 +7,7 @@ import {
   getStoredAccessToken,
   getStoredCurrentUser,
   getStoredRefreshToken,
+  isMarketSessionChangeStorageKey,
   shouldClearStoredCredentials,
   storeAccessToken,
   storeCurrentUser,
@@ -103,6 +104,14 @@ describe("Market auth session policy", () => {
     assert.equal(shouldClearStoredCredentials(network), false);
     assert.equal(shouldClearStoredCredentials(unavailable), false);
     assert.equal(shouldClearStoredCredentials(new Error("plain")), false);
+  });
+
+  it("reacts to one storage event per token update instead of every cached field", () => {
+    assert.equal(isMarketSessionChangeStorageKey("token"), true);
+    assert.equal(isMarketSessionChangeStorageKey(null), true);
+    assert.equal(isMarketSessionChangeStorageKey("refreshToken"), false);
+    assert.equal(isMarketSessionChangeStorageKey("oryAuthSessionSource"), false);
+    assert.equal(isMarketSessionChangeStorageKey("currentUser"), false);
   });
 
   it("ignores legacy tokens that were not written by the Ory callback", () => {

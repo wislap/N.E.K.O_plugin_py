@@ -36,6 +36,10 @@ export function storeRefreshToken(token: string) {
   localStorage.setItem(REFRESH_TOKEN_KEY, token);
 }
 
+export function clearStoredRefreshToken() {
+  localStorage.removeItem(REFRESH_TOKEN_KEY);
+}
+
 export function storeCurrentUser(user: unknown) {
   localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(user));
 }
@@ -58,6 +62,10 @@ export function broadcastAuthChanged() {
 
 export function shouldClearStoredCredentials(error: unknown) {
   return error instanceof ApiError && error.status === 401;
+}
+
+export function isMarketSessionChangeStorageKey(key: string | null) {
+  return key === null || key === ACCESS_TOKEN_KEY;
 }
 
 function hasOrySessionSource() {
