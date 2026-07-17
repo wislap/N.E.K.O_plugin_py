@@ -203,7 +203,7 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 
 ```bash
 cp .env.production.example .env.production
-# 编辑 SECRET_KEY / MARKET_SITE_ADDRESS / ALLOWED_HOSTS / AUTHORIZATION_INTERNAL_TOKEN
+# 编辑 SECRET_KEY / 域名 / Auth 资源端点 / 内部 token
 scripts/prod_compose.sh up
 ```
 
@@ -450,9 +450,12 @@ Authorization: Bearer <access_token>
 ### 必需配置
 
 - `SECRET_KEY`: JWT 签名密钥（生产环境必须修改）
-- `AUTH_DOMAIN_SERVICE_URL`: Auth Domain 内部服务地址，是 Market 唯一的角色和权限来源。
+- `ORY_HYDRA_ADMIN_URL`: Market 后端使用的 Hydra introspection 资源入口。生产环境应指向受限的 `https://<auth-host>:8443`，不能使用浏览器公开的 443 入口。
+- `ORY_HYDRA_PUBLIC_URL`: Hydra 的浏览器公开入口，保持标准 HTTPS 443，不得指向内部资源端口。
+- `AUTH_DOMAIN_SERVICE_URL`: Auth Domain 受限资源入口，是 Market 唯一的角色和权限来源；生产环境应与 introspection 使用相同的 `:8443` 服务端入口。
 - `AUTHORIZATION_TIMEOUT_SECONDS`: Auth Domain 权限查询超时秒数，默认 `3`。
 - `AUTHORIZATION_INTERNAL_TOKEN`: Market 调用 Auth Domain 权限接口的服务凭据，必须与 Auth 服务器一致。
+- `ACCOUNT_SUMMARY_INTERNAL_TOKEN`: Auth Web 调用 Market 账户摘要接口的凭据，必须对应 Auth 的 `market_account_summary_token`，不能与 `AUTHORIZATION_INTERNAL_TOKEN` 或其他 Auth Domain token 混用。
 
 Market 的路由继续声明诸如 `plugin:review` 的业务权限 code，不判断中央角色名称。每次认证请求都会按稳定 `auth_user_id` 从 Auth Domain 读取 `market` 应用权限；Auth Domain 不可用或返回不合法数据时，受保护接口失败关闭，不回退到 Market 数据库中的旧管理员字段。
 

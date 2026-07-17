@@ -16,6 +16,10 @@ Internet
 backend
   -> /data/plugin_market.db
   -> Alembic migrations
+  -> Auth restricted resources (:8443 introspection and authorization)
+
+browser
+  -> Auth public OAuth endpoints (:443)
 ```
 
 ## First Deploy
@@ -32,6 +36,13 @@ cp .env.production.example .env.production
 - Set `INITIAL_ADMIN_PASSWORD` before first start.
 - Set `MARKET_SITE_ADDRESS` to your domain, for example `market.example.com`.
 - Set `FRONTEND_BASE_URL` and `ALLOWED_HOSTS` to the public origin.
+- Set `ORY_HYDRA_ADMIN_URL` and `AUTH_DOMAIN_SERVICE_URL` to the Auth
+  server-only resource listener, for example `https://auth.example.com:8443`.
+- Keep `ORY_HYDRA_PUBLIC_URL` and every `VITE_ORY_*` URL on the public HTTPS
+  listener. The browser must never call the restricted resource listener.
+- Set `ACCOUNT_SUMMARY_INTERNAL_TOKEN` to Auth's
+  `market_account_summary_token`; do not reuse an Auth Domain or authorization
+  token.
 
 Example:
 
