@@ -8,6 +8,7 @@ const REQUIRED_NAMES = [
   "VITE_OAUTH_SCOPES",
 ];
 const REQUIRED_SCOPES = ["openid", "email", "profile", "offline"];
+const LOCAL_DEVELOPMENT_CLIENT_ID = "neko-plugin-market-web-dev";
 
 function requiredValue(environment, name) {
   const value = environment[name]?.trim();
@@ -52,6 +53,9 @@ export function validateAuthBuildConfig(environment) {
 
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(config.VITE_OAUTH_CLIENT_ID)) {
     throw new Error("VITE_OAUTH_CLIENT_ID contains unsupported characters");
+  }
+  if (config.VITE_OAUTH_CLIENT_ID === LOCAL_DEVELOPMENT_CLIENT_ID) {
+    throw new Error("VITE_OAUTH_CLIENT_ID must not use the local development client");
   }
 
   return config;
