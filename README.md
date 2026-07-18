@@ -456,6 +456,10 @@ Authorization: Bearer <access_token>
 - `AUTHORIZATION_TIMEOUT_SECONDS`: Auth Domain 权限查询超时秒数，默认 `3`。
 - `AUTHORIZATION_INTERNAL_TOKEN`: Market 调用 Auth Domain 权限接口的服务凭据，必须与 Auth 服务器一致。
 - `ACCOUNT_SUMMARY_INTERNAL_TOKEN`: Auth Web 调用 Market 账户摘要接口的凭据，必须对应 Auth 的 `market_account_summary_token`，不能与 `AUTHORIZATION_INTERNAL_TOKEN` 或其他 Auth Domain token 混用。
+- `AUTH_DOMAIN_MARKET_TOKEN`: Market 查询 Auth 权威用户名、邮箱和账号状态的独立服务凭据；不得与权限查询凭据复用。
+- `COMMUNITY_SERVICE_URL`: N.E.K.O.Servers 的服务端地址，Market 通过其 Profile Directory 读取昵称、头像和介绍。
+- `PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN`: Market 调用 Profile Directory 的独立服务凭据，必须与 Servers 端配置一致。
+- `PERSONALIZATION_TIMEOUT_SECONDS`: Auth/Servers 个性化查询超时秒数，默认 `3`。任一权威来源不可用时 `/auth/me` 明确返回 503，不使用 Market 的旧快照冒充最新资料。
 
 Market 的路由继续声明诸如 `plugin:review` 的业务权限 code，不判断中央角色名称。每次认证请求都会按稳定 `auth_user_id` 从 Auth Domain 读取 `market` 应用权限；Auth Domain 不可用或返回不合法数据时，受保护接口失败关闭，不回退到 Market 数据库中的旧管理员字段。
 

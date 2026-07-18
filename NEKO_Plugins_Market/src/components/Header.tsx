@@ -25,7 +25,7 @@ import {
 } from '@/services/auth-session';
 import { authAccountUrl, authRoute, currentMarketPath, revokeMarketAuthorization } from '@/services/oauth';
 import { notificationsApi } from '@/services/notifications';
-import type { Notification, User as ApiUser } from '@/services/types';
+import type { CurrentUser as ApiUser, Notification } from '@/services/types';
 import { adminApi, hasAnyAdminAccess } from '@/services/adminApi';
 import { logError, reportError } from '@/lib/error-reporting';
 

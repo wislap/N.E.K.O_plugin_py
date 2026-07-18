@@ -63,6 +63,22 @@ export interface User {
   account_summary?: AccountSummary | null;
 }
 
+export interface CurrentUser {
+  id: number;
+  username: string;
+  email?: string | null;
+  display_name?: string | null;
+  avatar_url?: string | null;
+  bio?: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  last_login?: string | null;
+  email_verified: boolean;
+  permissions: string[];
+  account_summary?: AccountSummary | null;
+}
+
 export interface LatestVersion {
   version: string;
   channel: "stable" | "beta";

@@ -606,7 +606,9 @@ async def test_auth_me_uses_current_ory_projection(client: AsyncClient, db_sessi
 
     assert response.status_code == 200
     body = response.json()
-    assert body["ory_subject"] == "test:projected"
+    assert "ory_subject" not in body
+    assert "auth_user_id" not in body
+    assert "website" not in body
     assert body["email_verified"] is True
     assert body["permissions"] == []
     assert body["account_summary"]["market_user"]["username"] == "projected"

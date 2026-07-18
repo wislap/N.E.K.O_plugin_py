@@ -54,7 +54,18 @@ class User(UserBase):
     plugin_count: Optional[int] = 0
 
 
-class CurrentUser(User):
+class CurrentUser(BaseModel):
+    id: int
+    username: str
+    email: Optional[EmailStr] = None
+    display_name: Optional[str] = None
+    avatar_url: Optional[str] = None
+    bio: Optional[str] = None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    last_login: Optional[datetime] = None
+    email_verified: bool = False
     permissions: list[str] = Field(default_factory=list)
     account_summary: Optional[AccountSummary] = None
 

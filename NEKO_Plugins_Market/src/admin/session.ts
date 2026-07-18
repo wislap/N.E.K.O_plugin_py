@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
-import type { User as ApiUser, UserPermissions } from "@/services/adminApi";
+import type { UserPermissions } from "@/services/adminApi";
+import type { CurrentUser as ApiUser } from "@/services/types";
 
 export interface AdminSession {
   user: ApiUser | null;

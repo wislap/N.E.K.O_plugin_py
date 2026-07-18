@@ -31,6 +31,7 @@ from app.routers.admin import signatures as admin_signatures
 from app.routers.admin import users as admin_users
 from app.routers.admin import zones as admin_zones
 from app.middleware.request_id import REQUEST_ID_HEADER, request_id_middleware
+from app.middleware.sensitive_response import sensitive_response_middleware
 
 
 @asynccontextmanager
@@ -53,6 +54,7 @@ app = FastAPI(
 )
 
 app.middleware("http")(request_id_middleware)
+app.middleware("http")(sensitive_response_middleware)
 
 
 @app.exception_handler(VersionDomainError)

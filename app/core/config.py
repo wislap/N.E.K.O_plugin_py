@@ -91,6 +91,10 @@ class Settings(BaseSettings):
     AUTH_DOMAIN_SERVICE_URL: str = "http://127.0.0.1:4470"
     AUTHORIZATION_TIMEOUT_SECONDS: float = 3.0
     AUTHORIZATION_INTERNAL_TOKEN: str = "local-dev-authorization-token"
+    AUTH_DOMAIN_MARKET_TOKEN: str = "local-dev-auth-domain-market-token"
+    COMMUNITY_SERVICE_URL: str = "http://127.0.0.1:8000"
+    PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN: str = "local-dev-profile-directory-market-token"
+    PERSONALIZATION_TIMEOUT_SECONDS: float = 3.0
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -119,6 +123,36 @@ class Settings(BaseSettings):
             )
         ):
             raise ValueError("生产环境必须配置 Auth 权限服务地址和独立内部凭据！")
+        if self.ENVIRONMENT != "development":
+            personalization_values = {
+                "AUTH_DOMAIN_MARKET_TOKEN": self.AUTH_DOMAIN_MARKET_TOKEN,
+                "PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN": (
+                    self.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN
+                ),
+            }
+            for name, value in personalization_values.items():
+                if (
+                    not value.strip()
+                    or value.startswith("local-dev-")
+                    or value.startswith("replace-with-")
+                ):
+                    raise ValueError(f"生产环境必须配置独立的 {name}！")
+            if self.COMMUNITY_SERVICE_URL.strip() in {
+                "",
+                "http://127.0.0.1:8000",
+                "http://localhost:8000",
+            }:
+                raise ValueError("生产环境必须配置 COMMUNITY_SERVICE_URL！")
+            protected_values = {
+                self.SECRET_KEY,
+                self.ACCOUNT_SUMMARY_INTERNAL_TOKEN,
+                self.AUTHORIZATION_INTERNAL_TOKEN,
+                *personalization_values.values(),
+            }
+            if len(protected_values) != 5:
+                raise ValueError("生产环境内部凭据必须互不相同！")
+            if self.PERSONALIZATION_TIMEOUT_SECONDS <= 0:
+                raise ValueError("PERSONALIZATION_TIMEOUT_SECONDS 必须大于 0！")
 
     @property
     def debug_auth_enabled(self) -> bool:
