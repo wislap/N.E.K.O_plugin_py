@@ -29,7 +29,7 @@ import { meInstallsApi } from '@/services/meInstalls';
 import { authRoute, currentMarketPath } from '@/services/oauth';
 import { nekoBridge } from '@/lib/neko-bridge';
 import type { Plugin, Review } from '@/types';
-import type { PluginVersion, User as ApiUser } from '@/services/types';
+import type { CurrentUser as ApiUser, PluginVersion } from '@/services/types';
 import { getErrorMessage, logError, notifySuccess, reportError } from '@/lib/error-reporting';
 import { VersionList } from '@/components/versions/VersionList';
 

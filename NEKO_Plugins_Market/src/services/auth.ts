@@ -1,9 +1,9 @@
 import { post, request } from "./http/client";
-import type { User } from "./types";
+import type { CurrentUser } from "./types";
 
 export const authApi = {
   getCurrentUser(options: RequestInit = {}) {
-    return request<User>("/auth/me", options);
+    return request<CurrentUser>("/auth/me", options);
   },
 
   logout() {
