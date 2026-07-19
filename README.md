@@ -341,7 +341,18 @@ draft → submitted → in_review → closed
 4. 未解决的 Critical 意见会阻止通过；Major 意见需要审核员明确确认后才能覆盖。
 5. 审核通过后创建或更新可发布的插件记录，驳回和重新打开操作均保留事件历史。
 
-当前版本以人工审核流程为权威，并提供绑定不可变投稿快照的只读自动审核证据结构。Ruff/Lint runner、AI Adapter 和自动批准门禁尚未接入；Market Web 进程不会执行投稿代码，也没有对外提供可伪造审核结果的写入接口。
+当前版本以人工审核流程为权威，并提供绑定不可变投稿快照的只读自动审核证据结构。独立运维 CLI 可以对公开 GitHub 插件仓库的精确 commit 执行 Ruff：源码只读挂载到无网络、零 capability、资源受限且镜像 digest 固定的容器，并强制使用 Market 维护且绑定 SHA-256 的隔离 policy，完成结果再经内部服务写入 evidence。投稿仓库自己的 Ruff 配置、ignore 文件、默认隐藏目录和 `noqa` 注释都不能覆盖审核规则。Market Web 进程不会执行投稿代码，也没有对外提供可伪造审核结果的写入接口；AI Adapter 和自动批准门禁仍未接入。
+
+确定性检查由可信服务器操作者从仓库根目录执行，不应把 Docker socket 挂入 Market Web 容器：
+
+```bash
+uv run python scripts/run_deterministic_review.py \
+  --submission-id 17 \
+  --snapshot-id 29 \
+  --run-id operator-20260719-001
+```
+
+CLI 仅支持规范的公开 GitHub 插件仓库，并会重新 checkout、核对 snapshot 中保存的完整 commit。已启动 Ruff 后的退出码 `0/1/2` 分别表示通过、发现 Ruff 问题、runner 错误，这些完成状态会形成不可变 evidence；仓库元数据超限、checkout 失败或其他预检拒绝也返回 `2`，但不会伪造一份“已运行”报告。当前不会因 Ruff 结果自动改变投稿状态或人工审核结论。
 
 ## 代码签名系统
 
