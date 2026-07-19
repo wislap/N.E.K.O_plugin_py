@@ -1,6 +1,6 @@
 import enum
 
-from sqlalchemy import Column, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Column, DateTime, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -55,6 +55,34 @@ class ReviewEvidenceRun(Base):
         cascade="all, delete-orphan",
         order_by="ReviewEvidenceFinding.id",
     )
+
+
+class ReviewEvidenceWaiver(Base):
+    __tablename__ = "plugin_review_evidence_waivers"
+    __table_args__ = (
+        Index(
+            "uq_review_evidence_waivers_active_run",
+            "evidence_run_id",
+            unique=True,
+            sqlite_where=text("revoked_at IS NULL"),
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    evidence_run_id = Column(
+        Integer,
+        ForeignKey("plugin_review_evidence_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    reason = Column(Text, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+    revoked_at = Column(DateTime, nullable=True)
+    revoked_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    evidence_run = relationship("ReviewEvidenceRun")
 
 
 class ReviewEvidenceFinding(Base):

@@ -1,5 +1,19 @@
 import type { ReviewApprovalStatus } from "./reviewApprovalStatus.js";
 
+type AutomatedCheckForWaiver = {
+  state: string;
+  evidence_run_id?: number | null;
+  waiver?: { id: number } | null;
+  waiver_eligible?: boolean;
+};
+
+export function canWaiveRuffResult(check: AutomatedCheckForWaiver) {
+  return check.waiver_eligible === true
+    && check.state === "failed"
+    && typeof check.evidence_run_id === "number"
+    && check.waiver == null;
+}
+
 export function reviewApprovalStatusLabel(status: ReviewApprovalStatus) {
   if (status === "ready") return "可以通过";
   if (status === "waiting") return "等待自动检查";

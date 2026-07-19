@@ -446,18 +446,20 @@ class SubmissionReviewService:
         submission = await self.get_submission(db, review_case.submission_id)
         if submission is None or submission.current_snapshot is None:
             raise ValueError("申请不存在或缺少快照")
-        gate = await self.approval_policy.evaluate(
-            db,
-            submission=submission,
-            review_case=review_case,
-        )
-        if not gate.can_approve:
-            if not (force and gate.override_allowed):
-                raise ValueError("；".join(blocker.message for blocker in gate.blockers))
-            if not summary or not summary.strip():
-                raise ValueError("例外通过必须填写审核结论摘要")
-
         async with commit_or_rollback(db):
+            gate = await self.approval_policy.evaluate(
+                db,
+                submission=submission,
+                review_case=review_case,
+            )
+            if not gate.can_approve:
+                if not (force and gate.override_allowed):
+                    raise ValueError(
+                        "；".join(blocker.message for blocker in gate.blockers)
+                    )
+                if not summary or not summary.strip():
+                    raise ValueError("例外通过必须填写审核结论摘要")
+            await self.approval_policy.lock_active_waiver_for_approval(db, gate)
             plugin = await self._ensure_approved_plugin(db, submission)
             review_case.status = ReviewCaseStatus.CLOSED
             review_case.decision = ReviewDecision.APPROVED

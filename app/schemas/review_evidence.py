@@ -49,3 +49,28 @@ class ReviewEvidenceCollection(BaseModel):
     snapshot_id: int
     commit_sha: str | None
     runs: list[ReviewEvidenceRun] = Field(default_factory=list)
+
+
+class ReviewEvidenceWaiverCreate(BaseModel):
+    reason: str = Field(min_length=10, max_length=2000)
+
+
+class ReviewEvidenceWaiver(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    evidence_run_id: int
+    actor_id: int
+    reason: str
+    created_at: datetime
+    revoked_at: datetime | None
+    revoked_by: int | None
+
+    @field_validator("created_at", "revoked_at", mode="before")
+    @classmethod
+    def attach_utc_to_waiver_timestamps(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)

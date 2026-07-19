@@ -39,6 +39,7 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
         "plugin_review_evidence_runs",
         "plugin_review_evidence_findings",
         "plugin_review_jobs",
+        "plugin_review_evidence_waivers",
     } <= tables
 
     subprocess.run(
@@ -59,6 +60,7 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
     assert "plugin_review_evidence_runs" not in tables
     assert "plugin_review_evidence_findings" not in tables
     assert "plugin_review_jobs" not in tables
+    assert "plugin_review_evidence_waivers" not in tables
 
 
 def test_review_evidence_postgresql_downgrade_removes_owned_enum_types():

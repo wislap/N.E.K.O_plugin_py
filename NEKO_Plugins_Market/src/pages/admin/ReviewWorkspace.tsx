@@ -193,12 +193,14 @@ export default function ReviewWorkspace() {
     try {
       await action();
       notifySuccess(success);
+      return true;
     } catch (error) {
       reportError(error, {
         title: "审核操作失败",
         userMessage: "审核操作没有成功，请检查权限或后端日志。",
         context: { module: "admin.review.workspace" }
       });
+      return false;
     }
   };
 
@@ -331,9 +333,19 @@ export default function ReviewWorkspace() {
               </Card>
 
               <ReviewApprovalGatePanel
+                key={`${activeSelectedId ?? "none"}:${approvalGate?.automated_check.evidence_run_id ?? "none"}`}
                 gate={approvalGate}
                 isLoading={approvalGateQuery.isLoading}
                 isError={approvalGateQuery.isError}
+                isMutating={mutations.waiveEvidence.isPending || mutations.revokeEvidenceWaiver.isPending}
+                onWaive={(evidenceRunId, reason) => runAction(
+                  () => mutations.waiveEvidence.mutateAsync({ evidenceRunId, reason }),
+                  "已记录本次 Ruff 豁免"
+                )}
+                onRevoke={(evidenceRunId) => runAction(
+                  () => mutations.revokeEvidenceWaiver.mutateAsync({ evidenceRunId }),
+                  "Ruff 豁免已撤销"
+                )}
               />
 
               <ReviewEvidencePanel
