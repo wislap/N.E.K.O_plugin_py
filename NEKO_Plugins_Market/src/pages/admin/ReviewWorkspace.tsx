@@ -7,7 +7,7 @@ import {
   MessageSquarePlus,
   RefreshCw,
   Search,
-  ShieldAlert,
+  MessagesSquare,
   Timer,
   XCircle
 } from "lucide-react";
@@ -20,11 +20,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ReviewEvidencePanel } from "@/components/admin/ReviewEvidencePanel";
+import { ReviewApprovalGatePanel } from "@/components/admin/ReviewApprovalGatePanel";
 import type { ReviewComment, ReviewCommentPayload, ReviewSubmission } from "@/services/adminApi";
 import { notifySuccess, reportError } from "@/lib/error-reporting";
 import {
   REVIEW_WORKSPACE_LIST_PARAMS,
   usePrefetchReviewSubmission,
+  useReviewApprovalGate,
   useReviewEvidence,
   useReviewJobs,
   useReviewMutations,
@@ -100,7 +102,7 @@ function ReviewQueueItem({
         </Badge>
       </div>
       <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-        <span>未解决 {submission.review_counts.unresolved}</span>
+        <span>人工未解决 {submission.review_counts.unresolved}</span>
         {submission.review_counts.critical > 0 && <span className="text-red-300">Critical {submission.review_counts.critical}</span>}
         {submission.review_counts.major > 0 && <span className="text-orange-300">Major {submission.review_counts.major}</span>}
       </div>
@@ -146,6 +148,10 @@ export default function ReviewWorkspace() {
   const detailQuery = useReviewSubmission(activeSelectedId);
   const detail = detailQuery.data ?? null;
   const mutations = useReviewMutations(activeSelectedId);
+  const approvalGateQuery = useReviewApprovalGate(activeSelectedId);
+  const { refetch: refetchApprovalGate } = approvalGateQuery;
+  const approvalGate = approvalGateQuery.data;
+  const humanReview = approvalGate?.human_review ?? detail?.review_counts;
 
   const currentCase = detail?.review_cases.find((item) => item.id === detail.current_review_case_id)
     ?? detail?.review_cases.find((item) => item.status === "open")
@@ -158,22 +164,26 @@ export default function ReviewWorkspace() {
   const evidenceRuns = evidenceQuery.data?.runs ?? [];
   const reviewJobs = jobsQuery.data ?? [];
   const isBusy = Object.values(mutations).some((mutation) => mutation.isPending);
-  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching || jobsQuery.isFetching;
+  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching || jobsQuery.isFetching || approvalGateQuery.isFetching;
   const completedEvidenceIds = reviewJobs
     .map((job) => job.evidence_run_id)
     .filter((id): id is number => typeof id === "number")
     .join(",");
+  const latestJobSignal = reviewJobs[0]
+    ? `${reviewJobs[0].id}:${reviewJobs[0].status}:${reviewJobs[0].evidence_run_id ?? ""}:${reviewJobs[0].updated_at}`
+    : "";
 
   useEffect(() => {
-    if (completedEvidenceIds) {
-      void refetchEvidence();
-    }
-  }, [completedEvidenceIds, refetchEvidence]); // evidence is immutable; refresh only when a job links a new run
+    if (!latestJobSignal) return;
+    void refetchApprovalGate();
+    if (completedEvidenceIds) void refetchEvidence();
+  }, [completedEvidenceIds, latestJobSignal, refetchApprovalGate, refetchEvidence]);
 
   const synchronize = async () => {
     await Promise.all([
       submissionsQuery.refetch(),
       activeSelectedId ? detailQuery.refetch() : Promise.resolve(),
+      activeSelectedId ? approvalGateQuery.refetch() : Promise.resolve(),
       activeSelectedId && snapshot?.id ? evidenceQuery.refetch() : Promise.resolve(),
       activeSelectedId && snapshot?.id ? jobsQuery.refetch() : Promise.resolve(),
     ]);
@@ -320,6 +330,12 @@ export default function ReviewWorkspace() {
                 </CardContent>
               </Card>
 
+              <ReviewApprovalGatePanel
+                gate={approvalGate}
+                isLoading={approvalGateQuery.isLoading}
+                isError={approvalGateQuery.isError}
+              />
+
               <ReviewEvidencePanel
                 runs={evidenceRuns}
                 isLoading={evidenceQuery.isLoading}
@@ -343,26 +359,30 @@ export default function ReviewWorkspace() {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
-                    <ShieldAlert className="h-4 w-4" />
-                    阻塞状态
+                    <MessagesSquare className="h-4 w-4" />
+                    人工审核意见
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="grid gap-3 sm:grid-cols-4">
+                <CardContent className="grid gap-3 sm:grid-cols-5">
                   <div className="rounded-md border p-3">
                     <div className="text-xs text-muted-foreground">Critical</div>
-                    <div className="text-2xl font-semibold text-red-300">{detail.review_counts.critical}</div>
+                    <div className="text-2xl font-semibold text-red-300">{humanReview?.critical ?? 0}</div>
                   </div>
                   <div className="rounded-md border p-3">
                     <div className="text-xs text-muted-foreground">Major</div>
-                    <div className="text-2xl font-semibold text-orange-300">{detail.review_counts.major}</div>
+                    <div className="text-2xl font-semibold text-orange-300">{humanReview?.major ?? 0}</div>
                   </div>
                   <div className="rounded-md border p-3">
                     <div className="text-xs text-muted-foreground">Minor</div>
-                    <div className="text-2xl font-semibold">{detail.review_counts.minor}</div>
+                    <div className="text-2xl font-semibold">{humanReview?.minor ?? 0}</div>
+                  </div>
+                  <div className="rounded-md border p-3">
+                    <div className="text-xs text-muted-foreground">Nitpick</div>
+                    <div className="text-2xl font-semibold">{humanReview?.nitpick ?? 0}</div>
                   </div>
                   <div className="rounded-md border p-3">
                     <div className="text-xs text-muted-foreground">未解决</div>
-                    <div className="text-2xl font-semibold">{detail.review_counts.unresolved}</div>
+                    <div className="text-2xl font-semibold">{humanReview?.unresolved ?? 0}</div>
                   </div>
                 </CardContent>
               </Card>
@@ -380,15 +400,28 @@ export default function ReviewWorkspace() {
                 {currentCase && (
                   <>
                     <Button
-                      disabled={isBusy}
+                      disabled={isBusy || !approvalGate?.can_approve}
                       onClick={() => runAction(
-                        () => mutations.approveCase.mutateAsync({ caseId: currentCase.id, summary: decisionSummary, force: true }),
+                        () => mutations.approveCase.mutateAsync({ caseId: currentCase.id, summary: decisionSummary, force: false }),
                         "审核已通过"
                       )}
                     >
                       <CheckCircle2 className="mr-2 h-4 w-4" />
                       通过
                     </Button>
+                    {approvalGate?.override_allowed && (
+                      <Button
+                        variant="outline"
+                        disabled={isBusy || !decisionSummary.trim()}
+                        onClick={() => runAction(
+                          () => mutations.approveCase.mutateAsync({ caseId: currentCase.id, summary: decisionSummary, force: true }),
+                          "已记录理由并例外通过"
+                        )}
+                      >
+                        <CheckCircle2 className="mr-2 h-4 w-4" />
+                        例外通过
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       disabled={isBusy}
@@ -417,7 +450,7 @@ export default function ReviewWorkspace() {
 
         <aside className="flex min-h-0 flex-col rounded-lg border bg-card">
           <div className="border-b p-4">
-            <h3 className="font-semibold">审核评论</h3>
+            <h3 className="font-semibold">人工审核意见</h3>
             <p className="text-sm text-muted-foreground">按严重程度标记问题，resolve 后解除阻塞。</p>
           </div>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">

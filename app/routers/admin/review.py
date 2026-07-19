@@ -17,7 +17,9 @@ from app.schemas.plugin_submission import (
     ReviewStartRequest,
 )
 from app.schemas.review_evidence import ReviewEvidenceCollection
+from app.schemas.review_approval import ReviewApprovalGate
 from app.schemas.review_job import ReviewJob
+from app.services.review_approval_policy import review_approval_policy
 from app.services.review_evidence_service import review_evidence_service
 from app.services.review_job_service import review_job_service
 from app.services.submission_review_service import SubmissionFilters, SubmissionReviewService
@@ -99,6 +101,24 @@ async def get_admin_submission_detail(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
     setattr(submission, "events", events)
     return service.enrich_submission(submission)
+
+
+@router.get(
+    "/submissions/{submission_id}/approval-gate",
+    response_model=ReviewApprovalGate,
+)
+async def get_submission_approval_gate(
+    submission_id: int,
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    submission = await _require_submission(db, submission_id)
+    review_case = submission.current_review_case
+    return await review_approval_policy.evaluate(
+        db,
+        submission=submission,
+        review_case=review_case,
+    )
 
 
 @router.get(

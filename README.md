@@ -303,6 +303,7 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 | GET | `/api/v1/admin/review/submissions/{id}/snapshots/{snapshot_id}/evidence` | 查看绑定快照的自动审核证据 | 是（审核员） |
 | POST | `/api/v1/admin/review/submissions/{id}/snapshots/{snapshot_id}/jobs` | 手动运行或重新运行自动审核 | 是（审核员） |
 | GET | `/api/v1/admin/review/submissions/{id}/snapshots/{snapshot_id}/jobs` | 查看自动审核任务状态 | 是（审核员） |
+| GET | `/api/v1/admin/review/submissions/{id}/approval-gate` | 查看当前快照的统一审核门禁 | 是（审核员） |
 | POST | `/api/v1/admin/review/cases/{id}/comments` | 添加结构化审核意见 | 是（审核员） |
 | POST | `/api/v1/admin/review/cases/{id}/approve` | 通过审核 | 是（审核员） |
 | POST | `/api/v1/admin/review/cases/{id}/reject` | 驳回审核 | 是（审核员） |
@@ -353,10 +354,11 @@ draft → submitted → in_review → closed
 1. 投稿者创建草稿并提交 GitHub 仓库和插件元数据；启用自动入队时，Market 在正式提交前通过 GitHub 解析并锁定完整 commit。
 2. 审核员开启审核案件，按严重程度和目标区域添加结构化意见。
 3. 投稿者处理意见后可以提交新的快照；旧的开放审核案件会保留在历史中并标记为被取代。
-4. 未解决的 Critical 意见会阻止通过；Major 意见需要审核员明确确认后才能覆盖。
+4. 当前快照必须通过确定性代码检查；未运行、运行中、检查失败或运行异常都不能普通通过。
+5. 未解决的 Critical 人工意见会阻止通过；Major 人工意见只能在填写理由后明确例外通过。
 5. 审核通过后创建或更新可发布的插件记录，驳回和重新打开操作均保留事件历史。
 
-当前版本以人工审核流程为权威，并提供绑定不可变投稿快照的自动审核任务与只读证据结构。`REVIEW_AUTO_ENQUEUE_ON_SUBMIT` 控制首次正式提交，`REVIEW_AUTO_ENQUEUE_ON_REVISION` 控制带新仓库/ref/commit 的修订；两项可独立关闭，管理员仍可在审核工作区手动运行或重新运行当前快照。独立 worker 可以对公开 GitHub 插件仓库的精确 commit 执行 Ruff：源码只读挂载到无网络、零 capability、资源受限且镜像 digest 固定的容器，并强制使用 Market 维护且绑定 SHA-256 的隔离 policy，完成结果再经内部服务写入 evidence。投稿仓库自己的 Ruff 配置、ignore 文件、默认隐藏目录和 `noqa` 注释都不能覆盖审核规则。Market Web 进程只解析 commit 并持久化任务，不执行投稿代码，也没有对外提供可伪造审核结果的写入接口；AI Adapter 和自动批准门禁仍未接入。
+当前版本以人工审核员作出最终结论，并通过统一审核门禁组合确定性检查结果与人工审核意见。`REVIEW_AUTO_ENQUEUE_ON_SUBMIT` 控制首次正式提交，`REVIEW_AUTO_ENQUEUE_ON_REVISION` 控制带新仓库/ref/commit 的修订；两项可独立关闭，管理员仍可在审核工作区手动运行或重新运行当前快照。独立 worker 可以对公开 GitHub 插件仓库的精确 commit 执行 Ruff：源码只读挂载到无网络、零 capability、资源受限且镜像 digest 固定的容器，并强制使用 Market 维护且绑定 SHA-256 的隔离 policy，完成结果再经内部服务写入 evidence。投稿仓库自己的 Ruff 配置、ignore 文件、默认隐藏目录和 `noqa` 注释都不能覆盖审核规则。Market Web 进程只解析 commit 并持久化任务，不执行投稿代码，也没有对外提供可伪造审核结果的写入接口；AI Adapter 尚未接入。
 
 确定性检查由可信服务器操作者从仓库根目录执行，不应把 Docker socket 挂入 Market Web 容器：
 
@@ -367,7 +369,7 @@ uv run python scripts/run_deterministic_review.py \
   --run-id operator-20260719-001
 ```
 
-CLI 仅支持规范的公开 GitHub 插件仓库，并会重新 checkout、核对 snapshot 中保存的完整 commit。已启动 Ruff 后的退出码 `0/1/2` 分别表示通过、发现 Ruff 问题、runner 错误，这些完成状态会形成不可变 evidence；仓库元数据超限、checkout 失败或其他预检拒绝也返回 `2`，但不会伪造一份“已运行”报告。当前不会因 Ruff 结果自动改变投稿状态或人工审核结论。
+CLI 仅支持规范的公开 GitHub 插件仓库，并会重新 checkout、核对 snapshot 中保存的完整 commit。已启动 Ruff 后的退出码 `0/1/2` 分别表示通过、发现 Ruff 问题、runner 错误，这些完成状态会形成不可变 evidence；仓库元数据超限、checkout 失败或其他预检拒绝也返回 `2`，但不会伪造一份“已运行”报告。Ruff 不会自动关闭投稿或替代人工结论，但当前快照未取得 `passed` 结果时，服务端审核门禁会拒绝批准。
 
 审核员可以通过受权限保护的管理 API 为不可变快照提交确定性检查任务：
 

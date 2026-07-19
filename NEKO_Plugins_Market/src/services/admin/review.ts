@@ -3,6 +3,7 @@ import type { PaginatedResponse } from "@/services/types";
 import type {
   ReviewComment,
   ReviewCommentPayload,
+  ReviewApprovalGate,
   ReviewEvidenceCollection,
   ReviewJob,
   ReviewOverview,
@@ -35,6 +36,12 @@ export function getReviewSubmissions(params: {
 
 export function getReviewSubmission(submissionId: number) {
   return request<ReviewSubmissionDetail>(`/admin/review/submissions/${submissionId}`);
+}
+
+export function getReviewApprovalGate(submissionId: number) {
+  return request<ReviewApprovalGate>(
+    `/admin/review/submissions/${submissionId}/approval-gate`
+  );
 }
 
 export function getReviewEvidence(submissionId: number, snapshotId: number) {

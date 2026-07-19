@@ -16,6 +16,7 @@ export type {
   LogStats,
   Plugin,
   ReviewCase,
+  ReviewApprovalGate,
   ReviewComment,
   ReviewCommentPayload,
   ReviewCounts,
