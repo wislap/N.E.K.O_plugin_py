@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/deterministic-review-runner.yml"
+      - "alembic/versions/20260719_0001_review_evidence_foundation.py"
       - "app/models/review_evidence.py"
       - "app/services/deterministic_review_job.py"
       - "app/services/deterministic_review_runner.py"
@@ -13,11 +14,13 @@ on:
       - "tests/test_deterministic_review_job.py"
       - "tests/test_deterministic_review_runner.py"
       - "tests/test_review_evidence.py"
+      - "tests/test_review_evidence_migration.py"
       - "uv.lock"
   push:
     branches: [main]
     paths:
       - ".github/workflows/deterministic-review-runner.yml"
+      - "alembic/versions/20260719_0001_review_evidence_foundation.py"
       - "app/models/review_evidence.py"
       - "app/services/deterministic_review_job.py"
       - "app/services/deterministic_review_runner.py"
@@ -27,6 +30,7 @@ on:
       - "tests/test_deterministic_review_job.py"
       - "tests/test_deterministic_review_runner.py"
       - "tests/test_review_evidence.py"
+      - "tests/test_review_evidence_migration.py"
       - "uv.lock"
   workflow_dispatch:
 
@@ -59,6 +63,7 @@ jobs:
           tests/test_deterministic_review_runner.py
           tests/test_deterministic_review_job.py
           tests/test_review_evidence.py
+          tests/test_review_evidence_migration.py
 
       - name: Verify the pinned Ruff sandbox image
         env:
