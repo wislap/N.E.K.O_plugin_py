@@ -4,7 +4,6 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.plugin_submission import PluginSubmissionSnapshot
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
 from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.services.deterministic_review_runner import ReviewTarget, RunnerError
@@ -21,7 +20,7 @@ pytestmark = pytest.mark.asyncio
 class FakeRunner:
     def __init__(
         self,
-        error: RunnerError | None = None,
+        error: Exception | None = None,
         status: ReviewEvidenceStatus = ReviewEvidenceStatus.PASSED,
     ):
         self.error = error
@@ -387,6 +386,45 @@ async def test_worker_marks_runner_refusal_failed_without_forging_evidence(
     )
     assert evidence.status_code == 200
     assert evidence.json()["runs"] == []
+
+
+async def test_worker_marks_local_process_start_failure_without_exiting_daemon(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "process_owner",
+        "process-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "process_reviewer",
+        "process-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="process_owner",
+        slug="process_plugin",
+        commit_sha="9" * 40,
+    )
+    queued = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jobs",
+        headers=auth("process_reviewer"),
+    )
+    assert queued.status_code == 202
+
+    worker = ReviewJobWorker(
+        runner=FakeRunner(OSError("git executable is unavailable")),
+        clock=lambda: datetime(2026, 7, 19, 11, 30, tzinfo=UTC),
+    )
+    failed = await worker.run_once(db_session, worker_id="worker-process-error")
+    assert failed is not None
+    assert failed.status is ReviewJobStatus.FAILED
+    assert failed.failure_message == "OSError: git executable is unavailable"
+
+    assert await worker.run_once(db_session, worker_id="worker-process-error") is None
 
 
 async def test_worker_completes_with_error_evidence_after_runner_started(

@@ -86,7 +86,7 @@ class ReviewJobWorker:
                 target,
                 external_run_id=external_run_id,
             )
-        except (RunnerError, ValueError) as error:
+        except (OSError, RunnerError, ValueError) as error:
             message = f"{type(error).__name__}: {error}"[:2000]
             try:
                 return await self.job_service.fail(
