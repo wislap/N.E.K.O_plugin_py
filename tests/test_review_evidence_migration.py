@@ -1,8 +1,13 @@
+import importlib.util
+from io import StringIO
 import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 
 
 def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
@@ -52,3 +57,33 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
         }
     assert "plugin_review_evidence_runs" not in tables
     assert "plugin_review_evidence_findings" not in tables
+
+
+def test_review_evidence_postgresql_downgrade_removes_owned_enum_types():
+    repository = Path(__file__).resolve().parents[1]
+    migration_path = (
+        repository
+        / "alembic"
+        / "versions"
+        / "20260719_0001_review_evidence_foundation.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "review_evidence_foundation_migration",
+        migration_path,
+    )
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    output = StringIO()
+    context = MigrationContext.configure(
+        dialect_name="postgresql",
+        opts={"as_sql": True, "output_buffer": output},
+    )
+    migration.op = Operations(context)
+
+    migration.downgrade()
+
+    statements = output.getvalue()
+    assert "DROP TYPE reviewevidencestatus" in statements
+    assert "DROP TYPE reviewevidencesource" in statements

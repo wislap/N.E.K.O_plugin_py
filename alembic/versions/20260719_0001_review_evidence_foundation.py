@@ -168,3 +168,8 @@ def downgrade() -> None:
         table_name="plugin_review_evidence_runs",
     )
     op.drop_table("plugin_review_evidence_runs")
+
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        sa.Enum(name="reviewevidencestatus").drop(bind, checkfirst=True)
+        sa.Enum(name="reviewevidencesource").drop(bind, checkfirst=True)
