@@ -20,6 +20,11 @@ backend
 
 browser
   -> Auth public OAuth endpoints (:443)
+
+review-worker
+  -> /data/plugin_market.db (shared market_data volume)
+  -> isolated host checkout directory
+  -> Docker socket -> digest-pinned, network-disabled Ruff container
 ```
 
 ## First Deploy
@@ -43,6 +48,9 @@ cp .env.production.example .env.production
 - Set `ACCOUNT_SUMMARY_INTERNAL_TOKEN` to Auth's
   `market_account_summary_token`; do not reuse an Auth Domain or authorization
   token.
+- Set `MARKET_REVIEW_WORKSPACE_ROOT` to a dedicated absolute host path. Only
+  the review worker mounts this path and the Docker socket; Web containers do
+  not receive either mount.
 
 Example:
 
@@ -54,6 +62,14 @@ FRONTEND_BASE_URL=https://market.example.com
 ALLOWED_HOSTS=["https://market.example.com"]
 DATABASE_URL=sqlite+aiosqlite:////data/plugin_market.db
 DEV_AUTO_CREATE_TABLES=false
+MARKET_REVIEW_WORKSPACE_ROOT=/srv/neko-plugin-market/review-workspaces
+```
+
+Create the checkout root before starting Compose:
+
+```bash
+sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" \
+  /srv/neko-plugin-market/review-workspaces
 ```
 
 For a local smoke test without binding privileged ports, keep
@@ -72,7 +88,11 @@ ALLOWED_HOSTS=["http://localhost:18080"]
 scripts/prod_compose.sh up
 ```
 
-The `migrate` service runs `alembic upgrade head` before the backend starts.
+The `migrate` service runs `alembic upgrade head` before the backend and review
+worker start. The worker shares `market_data`, but it has no published port and
+does not run inside the Web process. Docker socket access remains confined to
+the worker; each Ruff child container is read-only, network-disabled,
+capability-free, and resource-limited.
 
 ## Backup
 
@@ -145,6 +165,9 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d
 - Keep `ENVIRONMENT=production`; development auto-create is intentionally off.
 - Do not use `docker-compose.yml` for production. It runs dev servers and mounts
   source code into containers.
+- Treat the review worker as a privileged operational boundary: Docker socket
+  access is equivalent to host control. Never add that mount to backend,
+  frontend, Caddy, or an untrusted plugin container.
 - SQLite is fine for this stage because the operational goal is portability and
   recoverability, not high write concurrency.
 - If the service later needs multiple backend replicas or heavier write load,
