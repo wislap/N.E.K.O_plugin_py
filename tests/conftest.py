@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 os.environ.setdefault("ENVIRONMENT", "development")
-os.environ.setdefault("EMAIL_DELIVERY_MODE", "log")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.database import Base, get_db
@@ -30,7 +29,7 @@ from app.core.time import utc_now
 
 MARKET_TEST_PERMISSIONS = {
     "authorization:manage",
-    "system:settings", "system:smtp", "system:logs", "system:role",
+    "system:settings", "system:logs", "system:role",
     "system:permission_definition", "system:user", "plugin:review",
     "plugin:manage", "plugin:category", "plugin:zone", "plugin:signature",
     "plugin:submit_logs",

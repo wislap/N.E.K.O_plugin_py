@@ -23,7 +23,6 @@ export type {
   RegisterRequest,
   RequestBody,
   ReviewCreateRequest,
-  SMTPSettings,
   SystemSetting,
   UserPluginInstall,
   UserPluginInstallCreate,

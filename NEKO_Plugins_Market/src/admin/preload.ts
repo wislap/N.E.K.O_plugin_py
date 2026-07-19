@@ -11,7 +11,6 @@ export const adminPageModules = {
   plugins: () => import("@/pages/admin/Plugins"),
   users: () => import("@/pages/admin/Users"),
   permissions: () => import("@/pages/admin/Permissions"),
-  smtp: () => import("@/pages/admin/SMTP"),
   settings: () => import("@/pages/admin/Settings"),
   logs: () => import("@/pages/admin/Logs"),
   categories: () => import("@/pages/admin/Categories"),
@@ -59,7 +58,6 @@ export function preloadAdminRouteModule(pathname: string) {
   if (pathname === "/admin/plugins") return adminPageModules.plugins();
   if (pathname === "/admin/users") return adminPageModules.users();
   if (pathname === "/admin/permissions") return adminPageModules.permissions();
-  if (pathname === "/admin/smtp") return adminPageModules.smtp();
   if (pathname === "/admin/settings") return adminPageModules.settings();
   if (pathname === "/admin/logs") return adminPageModules.logs();
   if (pathname === "/admin/categories") return adminPageModules.categories();
