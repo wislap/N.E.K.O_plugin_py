@@ -25,6 +25,7 @@ review-worker
   -> /data/plugin_market.db (shared market_data volume)
   -> isolated host checkout directory
   -> Docker socket -> digest-pinned, network-disabled Ruff container
+  -> plugin_review_workers heartbeat (stable REVIEW_WORKER_ID)
 ```
 
 ## First Deploy
@@ -51,6 +52,8 @@ cp .env.production.example .env.production
 - Set `MARKET_REVIEW_WORKSPACE_ROOT` to a dedicated absolute host path. Only
   the review worker mounts this path and the Docker socket; Web containers do
   not receive either mount.
+- Keep `REVIEW_WORKER_ID` stable across restarts. Assign a unique value to each
+  instance before horizontally scaling the worker service.
 - Set `REVIEW_AUTO_ENQUEUE_ON_SUBMIT=true` and
   `REVIEW_AUTO_ENQUEUE_ON_REVISION=true` to queue deterministic checks for
   initial submissions and code-bearing revisions. These switches do not

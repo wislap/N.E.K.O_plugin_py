@@ -10,7 +10,7 @@ import socket
 import sys
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,10 @@ from app.services.deterministic_review_runner import DeterministicReviewRunner
 from app.services.deterministic_review_runner import ReviewRunnerConfig
 from app.services.review_job_worker import MIN_REVIEW_JOB_LEASE, ReviewJobWorker
 from app.services.review_runtime_cleanup import ReviewRuntimeCleaner
+from app.services.review_worker_presence_service import (
+    ReviewWorkerPresenceService,
+    review_worker_presence_service,
+)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -29,9 +33,11 @@ def parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--worker-id",
-        default=f"{socket.gethostname()}-{os.getpid()}",
+        default=os.environ.get("REVIEW_WORKER_ID")
+        or f"{socket.gethostname()}-review-worker",
     )
     command.add_argument("--poll-seconds", type=float, default=5.0)
+    command.add_argument("--heartbeat-seconds", type=float, default=15.0)
     command.add_argument("--lease-seconds", type=int, default=900)
     command.add_argument(
         "--workspace-root",
@@ -69,11 +75,14 @@ async def run(
     worker: ReviewJobWorker | None = None,
     session_factory: Callable[[], AbstractAsyncContextManager[Any]] = AsyncSessionLocal,
     stop_event: asyncio.Event | None = None,
+    presence_service: ReviewWorkerPresenceService = review_worker_presence_service,
 ) -> int:
     if args.poll_seconds <= 0:
         raise ValueError("poll seconds must be positive")
     if args.lease_seconds < int(MIN_REVIEW_JOB_LEASE.total_seconds()):
         raise ValueError("lease seconds must be at least 900")
+    if args.heartbeat_seconds <= 0:
+        raise ValueError("heartbeat seconds must be positive")
     workspace_root = Path(args.workspace_root) if args.workspace_root else None
     docker_workspace_root = (
         Path(args.docker_workspace_root) if args.docker_workspace_root else None
@@ -106,12 +115,30 @@ async def run(
     )
     owns_stop_event = stop_event is None
     stop_event = stop_event or asyncio.Event()
-    installed_signals = (
-        install_shutdown_handlers(stop_event) if owns_stop_event else ()
+    installed_signals = install_shutdown_handlers(stop_event) if owns_stop_event else ()
+    async with session_factory() as database:
+        registration = await presence_service.register(
+            database,
+            worker_id=args.worker_id,
+            now=datetime.now(UTC),
+        )
+    heartbeat_stop = asyncio.Event()
+    heartbeat_task = asyncio.create_task(
+        heartbeat_loop(
+            worker=worker,
+            worker_id=args.worker_id,
+            incarnation_id=registration.incarnation_id,
+            heartbeat_seconds=args.heartbeat_seconds,
+            session_factory=session_factory,
+            presence_service=presence_service,
+            stop_event=heartbeat_stop,
+        )
     )
 
     try:
         while not stop_event.is_set():
+            if heartbeat_task.done():
+                heartbeat_task.result()
             async with session_factory() as database:
                 job = await worker.run_once(database, worker_id=args.worker_id)
             if job is not None:
@@ -140,10 +167,52 @@ async def run(
                     pass
         return 0
     finally:
-        if owns_stop_event:
-            loop = asyncio.get_running_loop()
-            for installed_signal in installed_signals:
-                loop.remove_signal_handler(installed_signal)
+        heartbeat_stop.set()
+        heartbeat_error: BaseException | None = None
+        try:
+            await heartbeat_task
+        except BaseException as error:
+            heartbeat_error = error
+        try:
+            async with session_factory() as database:
+                await presence_service.mark_offline(
+                    database,
+                    worker_id=args.worker_id,
+                    incarnation_id=registration.incarnation_id,
+                    now=datetime.now(UTC),
+                )
+        finally:
+            if owns_stop_event:
+                loop = asyncio.get_running_loop()
+                for installed_signal in installed_signals:
+                    loop.remove_signal_handler(installed_signal)
+        if heartbeat_error is not None:
+            raise heartbeat_error
+
+
+async def heartbeat_loop(
+    *,
+    worker: ReviewJobWorker,
+    worker_id: str,
+    incarnation_id: str,
+    heartbeat_seconds: float,
+    session_factory: Callable[[], AbstractAsyncContextManager[Any]],
+    presence_service: ReviewWorkerPresenceService,
+    stop_event: asyncio.Event,
+) -> None:
+    while not stop_event.is_set():
+        async with session_factory() as database:
+            await presence_service.heartbeat(
+                database,
+                worker_id=worker_id,
+                incarnation_id=incarnation_id,
+                current_job_id=worker.current_job_id,
+                now=datetime.now(UTC),
+            )
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=heartbeat_seconds)
+        except TimeoutError:
+            pass
 
 
 def main() -> int:

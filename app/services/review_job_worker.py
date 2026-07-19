@@ -43,6 +43,7 @@ class ReviewJobWorker:
         self.job_service = job_service
         self.clock = clock or (lambda: datetime.now(UTC))
         self.lease_duration = lease_duration
+        self.current_job_id: int | None = None
 
     async def run_once(
         self,
@@ -59,6 +60,18 @@ class ReviewJobWorker:
         if job is None:
             return None
 
+        self.current_job_id = job.id
+        try:
+            return await self._execute_claimed_job(db, job=job)
+        finally:
+            self.current_job_id = None
+
+    async def _execute_claimed_job(
+        self,
+        db: AsyncSession,
+        *,
+        job: ReviewJob,
+    ) -> ReviewJob | None:
         job_id = job.id
         attempt_count = job.attempt_count
         lease_token = job.lease_token

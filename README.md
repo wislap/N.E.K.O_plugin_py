@@ -394,6 +394,13 @@ docker compose --env-file .env.production -f docker-compose.prod.yml \
   logs -f review-worker
 ```
 
+审核工作区的 Worker 运维卡每 15 秒读取一次只读状态，显示稳定实例 ID、
+最近心跳、当前任务、队列积压、24 小时基础设施失败率和维护积压。生产环境
+应保持 `REVIEW_WORKER_ID` 在重启间稳定；横向扩容时为每个实例配置唯一值。
+每次启动会生成新的 incarnation token，旧进程不能覆盖或停止替代实例；超过
+30 天未出现的退役 Worker ID 会从运维视图隐藏，并在后续注册时回收。
+后台不会通过该界面控制进程、执行 Docker 命令或清理数据。
+
 宿主机直接运行 CLI 仍可用于诊断：
 
 ```bash

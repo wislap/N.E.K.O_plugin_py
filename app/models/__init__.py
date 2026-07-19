@@ -36,6 +36,7 @@ from app.models.review_evidence import (
     ReviewEvidenceWaiver,
 )
 from app.models.review_job import ReviewJob, ReviewJobStatus
+from app.models.review_worker import ReviewWorkerInstance
 
 __all__ = [
     "Plugin", "PluginStatus",
@@ -63,4 +64,5 @@ __all__ = [
     "ReviewEvidenceSource", "ReviewEvidenceStatus",
     "ReviewEvidenceWaiver",
     "ReviewJob", "ReviewJobStatus",
+    "ReviewWorkerInstance",
 ]

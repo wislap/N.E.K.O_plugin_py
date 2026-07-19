@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ReviewEvidencePanel } from "@/components/admin/ReviewEvidencePanel";
 import { ReviewCheckMatrixPanel } from "@/components/admin/ReviewCheckMatrixPanel";
+import { ReviewWorkerOperationsPanel } from "@/components/admin/ReviewWorkerOperationsPanel";
 import { ReviewApprovalGatePanel } from "@/components/admin/ReviewApprovalGatePanel";
 import type { ReviewComment, ReviewCommentPayload, ReviewSubmission } from "@/services/adminApi";
 import { notifySuccess, reportError } from "@/lib/error-reporting";
@@ -30,7 +31,7 @@ import {
   useReviewApprovalGate,
   useReviewCheckMatrix,
   useReviewEvidence,
-  useReviewMaintenanceStats,
+  useReviewOperations,
   useReviewMutations,
   useReviewSubmission,
   useReviewSubmissions
@@ -142,7 +143,7 @@ export default function ReviewWorkspace() {
   }, [q, status]);
 
   const submissionsQuery = useReviewSubmissions(listParams);
-  const maintenanceQuery = useReviewMaintenanceStats();
+  const operationsQuery = useReviewOperations();
   const submissions = useMemo(() => submissionsQuery.data?.items ?? [], [submissionsQuery.data?.items]);
   const prefetchSubmission = usePrefetchReviewSubmission();
   const activeSelectedId = selectedId && submissions.some((submission) => submission.id === selectedId)
@@ -166,7 +167,7 @@ export default function ReviewWorkspace() {
   const checkMatrixQuery = useReviewCheckMatrix(activeSelectedId, snapshot?.id ?? null);
   const evidenceRuns = evidenceQuery.data?.runs ?? [];
   const isBusy = Object.values(mutations).some((mutation) => mutation.isPending);
-  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching || checkMatrixQuery.isFetching || approvalGateQuery.isFetching;
+  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching || checkMatrixQuery.isFetching || approvalGateQuery.isFetching || operationsQuery.isFetching;
   const matrixSignal = checkMatrixQuery.data?.checks
     .map((check) => `${check.check_id}:${check.execution_state}:${check.conclusion ?? ""}:${check.job_id ?? ""}:${check.evidence_run_id ?? ""}`)
     .join(",") ?? "";
@@ -186,7 +187,7 @@ export default function ReviewWorkspace() {
       activeSelectedId ? approvalGateQuery.refetch() : Promise.resolve(),
       activeSelectedId && snapshot?.id ? evidenceQuery.refetch() : Promise.resolve(),
       activeSelectedId && snapshot?.id ? checkMatrixQuery.refetch() : Promise.resolve(),
-      maintenanceQuery.refetch(),
+      operationsQuery.refetch(),
     ]);
   };
 
@@ -236,20 +237,18 @@ export default function ReviewWorkspace() {
           <p className="text-muted-foreground">左侧选择申请，中间查看快照，右侧处理结构化审核意见。</p>
         </div>
         <div className="flex items-center gap-3">
-          {maintenanceQuery.data && (
-            <div className="hidden text-right text-xs text-muted-foreground lg:block">
-              <div>证据 {maintenanceQuery.data.evidence_run_count} · Findings {maintenanceQuery.data.finding_count}</div>
-              <div>
-                待清理 {maintenanceQuery.data.cleanup_eligible_evidence_run_count} 份证据 / {maintenanceQuery.data.cleanup_eligible_job_count} 个任务
-              </div>
-            </div>
-          )}
           <Button variant="outline" onClick={() => void synchronize()} disabled={isSynchronizing}>
             <RefreshCw className={`mr-2 h-4 w-4 ${isSynchronizing ? "animate-spin" : ""}`} />
             同步
           </Button>
         </div>
       </div>
+
+      <ReviewWorkerOperationsPanel
+        operations={operationsQuery.data}
+        isLoading={operationsQuery.isLoading}
+        isError={operationsQuery.isError}
+      />
 
       <div className="grid min-h-0 flex-1 grid-cols-[320px_minmax(0,1fr)_360px] gap-4">
         <aside className="flex min-h-0 flex-col rounded-lg border bg-card">
