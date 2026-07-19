@@ -1,0 +1,111 @@
+name: Deterministic review runner contract
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/deterministic-review-runner.yml"
+      - "app/models/review_evidence.py"
+      - "app/services/deterministic_review_job.py"
+      - "app/services/deterministic_review_runner.py"
+      - "app/services/review_evidence_service.py"
+      - "config/review/ruff.toml"
+      - "scripts/run_deterministic_review.py"
+      - "tests/test_deterministic_review_job.py"
+      - "tests/test_deterministic_review_runner.py"
+      - "tests/test_review_evidence.py"
+      - "uv.lock"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/deterministic-review-runner.yml"
+      - "app/models/review_evidence.py"
+      - "app/services/deterministic_review_job.py"
+      - "app/services/deterministic_review_runner.py"
+      - "app/services/review_evidence_service.py"
+      - "config/review/ruff.toml"
+      - "scripts/run_deterministic_review.py"
+      - "tests/test_deterministic_review_job.py"
+      - "tests/test_deterministic_review_runner.py"
+      - "tests/test_review_evidence.py"
+      - "uv.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install locked dependencies
+        run: uv sync --frozen --dev
+
+      - name: Verify runner and evidence contracts
+        run: >-
+          uv run pytest -q
+          tests/test_deterministic_review_runner.py
+          tests/test_deterministic_review_job.py
+          tests/test_review_evidence.py
+
+      - name: Verify the pinned Ruff sandbox image
+        env:
+          RUFF_IMAGE: ghcr.io/astral-sh/ruff@sha256:d45e9732163e5397a2140f104ec4e67d822a151114927183bf44a9b7a0bb5f12
+        run: |
+          set -euo pipefail
+          fixture="${RUNNER_TEMP}/ruff-contract"
+          mkdir -p "${fixture}/.venv"
+          printf '# ruff: noqa\nimport os\n' > "${fixture}/.venv/hidden.py"
+          printf '.venv/\n' > "${fixture}/.gitignore"
+          printf '[tool.ruff.lint]\nignore = ["F401"]\n' > "${fixture}/pyproject.toml"
+          chmod -R a+rX "${fixture}"
+
+          set +e
+          docker run --rm \
+            --network=none \
+            --read-only \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            --pids-limit=64 \
+            --memory=512m \
+            --cpus=1 \
+            --user=65534:65534 \
+            --tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m \
+            --mount="type=bind,src=${fixture},dst=/workspace,readonly" \
+            --workdir=/workspace \
+            "${RUFF_IMAGE}" check --isolated \
+              --target-version=py311 \
+              --line-length=120 \
+              --select=E4,E7,E9,F,I \
+              --exclude=.git \
+              --no-respect-gitignore \
+              --ignore-noqa \
+              --output-format=json --no-cache . \
+            > "${RUNNER_TEMP}/ruff-report.json"
+          status=$?
+          set -e
+
+          test "${status}" -eq 1
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads(
+              (Path(os.environ["RUNNER_TEMP"]) / "ruff-report.json").read_text()
+          )
+          assert len(report) == 1
+          assert report[0]["code"] == "F401"
+          PY
