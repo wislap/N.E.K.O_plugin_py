@@ -14,6 +14,9 @@ export const reviewKeys = {
   submission: (submissionId: number | null) => ["admin", "review", "submission", submissionId] as const,
   evidence: (submissionId: number | null, snapshotId: number | null) => [
     "admin", "review", "evidence", submissionId, snapshotId
+  ] as const,
+  jobs: (submissionId: number | null, snapshotId: number | null) => [
+    "admin", "review", "jobs", submissionId, snapshotId
   ] as const
 };
 
@@ -52,6 +55,20 @@ export function useReviewEvidence(submissionId: number | null, snapshotId: numbe
     queryFn: () => adminApi.getReviewEvidence(submissionId as number, snapshotId as number),
     enabled: submissionId !== null && snapshotId !== null,
     staleTime: 60 * 1000
+  });
+}
+
+export function useReviewJobs(submissionId: number | null, snapshotId: number | null) {
+  return useQuery({
+    queryKey: reviewKeys.jobs(submissionId, snapshotId),
+    queryFn: () => adminApi.getReviewJobs(submissionId as number, snapshotId as number),
+    enabled: submissionId !== null && snapshotId !== null,
+    refetchInterval: (query) => (
+      query.state.data?.some((job) => job.status === "queued" || job.status === "running")
+        ? 2000
+        : false
+    ),
+    staleTime: 1000
   });
 }
 
@@ -129,6 +146,21 @@ export function useReviewMutations(selectedSubmissionId: number | null) {
         adminApi.startReviewSubmission(submissionId, note)
       ),
       onSuccess: invalidateReview
+    }),
+    enqueueReviewJob: useMutation({
+      mutationFn: ({ submissionId, snapshotId }: { submissionId: number; snapshotId: number }) => (
+        adminApi.enqueueReviewJob(submissionId, snapshotId)
+      ),
+      onSuccess: async (_job, variables) => {
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: reviewKeys.jobs(variables.submissionId, variables.snapshotId)
+          }),
+          queryClient.invalidateQueries({
+            queryKey: reviewKeys.evidence(variables.submissionId, variables.snapshotId)
+          })
+        ]);
+      }
     }),
     addComment: useMutation({
       mutationFn: ({ caseId, payload }: { caseId: number; payload: ReviewCommentPayload }) => (

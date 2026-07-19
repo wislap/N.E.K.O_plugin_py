@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.time import utc_now
+from app.core.config import settings
 from app.models.plugin import Plugin, PluginStatus
 from app.models.plugin_submission import (
     PluginReviewCase,
@@ -34,6 +35,12 @@ from app.schemas.plugin_submission import (
     SubmissionRevisionCreate,
 )
 from app.services.transactions import commit_or_rollback
+from app.services.repository_target_resolver import (
+    GitHubRepositoryTargetResolver,
+    VerifiedRepositoryTarget,
+    repository_target_resolver,
+)
+from app.services.review_job_service import ReviewJobService
 from app.utils.plugin_validator import PluginValidator, validate_plugin_repo
 
 
@@ -55,6 +62,27 @@ class SubmissionReviewService:
         selectinload(PluginSubmission.snapshots),
         selectinload(PluginSubmission.review_cases).selectinload(PluginReviewCase.comments),
     )
+
+    def __init__(
+        self,
+        *,
+        target_resolver: GitHubRepositoryTargetResolver = repository_target_resolver,
+        review_job_service: ReviewJobService | None = None,
+        auto_enqueue_on_submit: bool | None = None,
+        auto_enqueue_on_revision: bool | None = None,
+    ):
+        self.repository_target_resolver = target_resolver
+        self.review_job_service = review_job_service or ReviewJobService()
+        self.auto_enqueue_on_submit = (
+            settings.REVIEW_AUTO_ENQUEUE_ON_SUBMIT
+            if auto_enqueue_on_submit is None
+            else auto_enqueue_on_submit
+        )
+        self.auto_enqueue_on_revision = (
+            settings.REVIEW_AUTO_ENQUEUE_ON_REVISION
+            if auto_enqueue_on_revision is None
+            else auto_enqueue_on_revision
+        )
 
     async def create_draft(
         self,
@@ -164,11 +192,31 @@ class SubmissionReviewService:
         self._validate_repo(merged.repo_url)
         self._validate_slug_matches_repo(merged.repo_url, merged.plugin_slug)
 
+        code_target_changed = any(
+            value is not None
+            for value in (data.repo_url, data.submitted_ref, data.resolved_commit)
+        )
+        if self.auto_enqueue_on_revision and code_target_changed:
+            target = await self.repository_target_resolver.resolve(
+                merged.repo_url,
+                submitted_ref=merged.submitted_ref,
+                claimed_commit=data.resolved_commit,
+            )
+            merged = self._apply_verified_target(merged, target)
+
         next_revision = len(submission.snapshots or []) + 1
         async with commit_or_rollback(db):
             snapshot = self._build_snapshot(submission.id, next_revision, merged)
             db.add(snapshot)
             await db.flush()
+
+            review_job = None
+            if self.auto_enqueue_on_revision and code_target_changed:
+                review_job = await self.review_job_service.stage_enqueue(
+                    db,
+                    snapshot=snapshot,
+                    requested_by=actor_id,
+                )
 
             previous_case_id = submission.current_review_case_id
             if submission.current_review_case and submission.current_review_case.status == ReviewCaseStatus.OPEN:
@@ -201,6 +249,7 @@ class SubmissionReviewService:
                     "snapshot_id": snapshot.id,
                     "revision_number": next_revision,
                     "previous_case_id": previous_case_id,
+                    "review_job_id": review_job.id if review_job else None,
                 },
             )
         return await self._reload_submission(db, submission.id)
@@ -220,7 +269,22 @@ class SubmissionReviewService:
         snap = submission.current_snapshot
         self._validate_repo(snap.repo_url)
         self._validate_slug_matches_repo(snap.repo_url, snap.plugin_slug)
+        target = None
+        if self.auto_enqueue_on_submit:
+            target = await self.repository_target_resolver.resolve(
+                snap.repo_url,
+                submitted_ref=snap.submitted_ref,
+                claimed_commit=snap.resolved_commit,
+            )
         async with commit_or_rollback(db):
+            review_job = None
+            if target is not None:
+                self._apply_target_to_snapshot(snap, target)
+                review_job = await self.review_job_service.stage_enqueue(
+                    db,
+                    snapshot=snap,
+                    requested_by=actor_id,
+                )
             submission.status = SubmissionStatus.SUBMITTED
             submission.submitted_at = utc_now()
             submission.updated_at = utc_now()
@@ -229,7 +293,11 @@ class SubmissionReviewService:
                 submission_id=submission.id,
                 actor_id=actor_id,
                 event_type=ReviewEventType.SUBMITTED,
-                payload={"note": note, "snapshot_id": submission.current_snapshot_id},
+                payload={
+                    "note": note,
+                    "snapshot_id": submission.current_snapshot_id,
+                    "review_job_id": review_job.id if review_job else None,
+                },
             )
         return await self._reload_submission(db, submission.id)
 
@@ -718,6 +786,30 @@ class SubmissionReviewService:
         db.add(plugin)
         await db.flush()
         return plugin
+
+    @staticmethod
+    def _apply_verified_target(
+        data: SubmissionDraftCreate,
+        target: VerifiedRepositoryTarget,
+    ) -> SubmissionDraftCreate:
+        return data.model_copy(
+            update={
+                "submitted_ref": target.submitted_ref,
+                "resolved_commit": target.commit_sha,
+                "commit_url": target.commit_url,
+            }
+        )
+
+    @staticmethod
+    def _apply_target_to_snapshot(
+        snapshot: PluginSubmissionSnapshot,
+        target: VerifiedRepositoryTarget,
+    ) -> None:
+        snapshot.repo_owner = target.owner
+        snapshot.repo_name = target.repository
+        snapshot.submitted_ref = target.submitted_ref
+        snapshot.resolved_commit = target.commit_sha
+        snapshot.commit_url = target.commit_url
 
     @staticmethod
     def _build_snapshot(

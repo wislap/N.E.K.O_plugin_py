@@ -180,6 +180,20 @@ export interface ReviewEvidenceCollection {
   runs: ReviewEvidenceRun[];
 }
 
+export interface ReviewJob {
+  id: number;
+  snapshot_id: number;
+  requested_by: number;
+  evidence_run_id?: number | null;
+  status: "queued" | "running" | "completed" | "failed";
+  attempt_count: number;
+  failure_message?: string | null;
+  created_at: string;
+  updated_at: string;
+  started_at?: string | null;
+  completed_at?: string | null;
+}
+
 export interface ReviewCommentPayload {
   severity: ReviewComment["severity"];
   target_area: ReviewComment["target_area"];

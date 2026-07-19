@@ -51,6 +51,10 @@ cp .env.production.example .env.production
 - Set `MARKET_REVIEW_WORKSPACE_ROOT` to a dedicated absolute host path. Only
   the review worker mounts this path and the Docker socket; Web containers do
   not receive either mount.
+- Set `REVIEW_AUTO_ENQUEUE_ON_SUBMIT=true` and
+  `REVIEW_AUTO_ENQUEUE_ON_REVISION=true` to queue deterministic checks for
+  initial submissions and code-bearing revisions. These switches do not
+  disable the administrator's manual run/retry action.
 
 Example:
 
@@ -63,6 +67,8 @@ ALLOWED_HOSTS=["https://market.example.com"]
 DATABASE_URL=sqlite+aiosqlite:////data/plugin_market.db
 DEV_AUTO_CREATE_TABLES=false
 MARKET_REVIEW_WORKSPACE_ROOT=/srv/neko-plugin-market/review-workspaces
+REVIEW_AUTO_ENQUEUE_ON_SUBMIT=true
+REVIEW_AUTO_ENQUEUE_ON_REVISION=true
 ```
 
 Create the checkout root before starting Compose:
