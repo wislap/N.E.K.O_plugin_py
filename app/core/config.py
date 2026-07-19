@@ -26,10 +26,6 @@ class Settings(BaseSettings):
     AUTH_LOGIN_MAX_FAILURES: int = 5
     AUTH_LOGIN_LOCKOUT_MINUTES: int = 15
     FRONTEND_BASE_URL: str = "http://127.0.0.1:5173"
-    EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES: int = 30
-    EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS: int = 60
-    EMAIL_DELIVERY_MODE: str = "disabled"  # disabled | log | smtp
-
     # Debug auth. Development only; keep disabled in production.
     DEBUG_AUTH_ENABLED: bool = False
     DEBUG_AUTH_USERNAME: str = "debug_user"
@@ -59,15 +55,6 @@ class Settings(BaseSettings):
     PERMISSION_AUDIT_RETENTION_DAYS: int = 180  # 权限审计日志保留天数
     LOG_CLEANUP_INTERVAL_HOURS: int = 24  # 自动清理间隔（小时）
     
-    # SMTP 邮件配置
-    SMTP_HOST: Optional[str] = None
-    SMTP_PORT: int = 587
-    SMTP_USER: Optional[str] = None
-    SMTP_PASSWORD: Optional[str] = None
-    SMTP_SSL: bool = False
-    SMTP_TLS: bool = True
-    SMTP_FROM: Optional[str] = None  # 发件人地址
-
     # Ory local PoC integration. Hydra admin is used for token introspection,
     # and Hydra public is used for userinfo/token endpoints from trusted code.
     ORY_HYDRA_ADMIN_URL: str = "http://127.0.0.1:4445"

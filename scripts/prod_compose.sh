@@ -32,7 +32,6 @@ Edit it before starting production:
   - MARKET_SITE_ADDRESS
   - FRONTEND_BASE_URL
   - ALLOWED_HOSTS
-  - EMAIL_DELIVERY_MODE / SMTP_* when email verification is enabled
 EOF
     exit 1
   fi

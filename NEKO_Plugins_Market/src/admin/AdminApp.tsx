@@ -13,7 +13,6 @@ const ReviewArchive = lazy(adminPageModules.reviewArchive);
 const AdminPlugins = lazy(adminPageModules.plugins);
 const AdminUsers = lazy(adminPageModules.users);
 const AdminPermissions = lazy(adminPageModules.permissions);
-const AdminSMTP = lazy(adminPageModules.smtp);
 const AdminSettings = lazy(adminPageModules.settings);
 const AdminLogs = lazy(adminPageModules.logs);
 const AdminCategories = lazy(adminPageModules.categories);
@@ -60,7 +59,6 @@ function AdminRouteTree() {
         <Route path="plugins" element={withPageSuspense(<AdminPlugins />)} />
         <Route path="users" element={withPageSuspense(<AdminUsers />)} />
         <Route path="permissions" element={withPageSuspense(<AdminPermissions />)} />
-        <Route path="smtp" element={withPageSuspense(<AdminSMTP />)} />
         <Route path="settings" element={withPageSuspense(<AdminSettings />)} />
         <Route path="logs" element={withPageSuspense(<AdminLogs />)} />
         <Route path="categories" element={withPageSuspense(<AdminCategories />)} />

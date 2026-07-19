@@ -20,7 +20,6 @@ ADMIN_DASHBOARD_PERMISSIONS = [
     "plugin:review",
     "system:user",
     "system:role",
-    "system:smtp",
     "system:settings",
     "system:logs",
     "plugin:category",

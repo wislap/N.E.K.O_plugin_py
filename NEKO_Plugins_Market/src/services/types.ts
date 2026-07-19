@@ -166,17 +166,6 @@ export interface MarketStats {
   newPluginsThisWeek: number;
 }
 
-export interface SMTPSettings {
-  host: string;
-  port: number;
-  user: string;
-  password?: string;
-  ssl: boolean;
-  tls: boolean;
-  from_email: string;
-  enabled: boolean;
-}
-
 export interface SystemSetting {
   key: string;
   value: string | number | boolean | null;
@@ -231,23 +220,12 @@ export interface LoginResponse {
 
 export interface RegisterResponse {
   user: User;
-  verification_email_sent?: boolean;
 }
 
 export interface TokenResponse {
   access_token: string;
   refresh_token?: string | null;
   token_type: string;
-}
-
-export interface ResendVerificationResponse {
-  already_verified: boolean;
-  verification_email_sent: boolean;
-  message: string;
-}
-
-export interface PublicResendVerificationRequest {
-  email: string;
 }
 
 export interface PaginatedResponse<T> {

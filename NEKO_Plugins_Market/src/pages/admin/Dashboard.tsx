@@ -42,7 +42,6 @@ export default function AdminDashboard() {
   const canReviewPlugins = canAccessAdminPermission(permissions, "plugin:review");
   const canManageUsers = canAccessAdminPermission(permissions, "system:user");
   const canManagePermissions = canAccessAdminPermission(permissions, "authorization:manage");
-  const canManageSmtp = canAccessAdminPermission(permissions, "system:smtp");
   const canManageSettings = canAccessAdminPermission(permissions, "system:settings");
   const canViewLogs = canAccessAdminPermission(permissions, "system:logs");
   const canManageCategories = canAccessAdminPermission(permissions, "plugin:category");
@@ -126,7 +125,6 @@ export default function AdminDashboard() {
   const statusItems = [
     { title: "插件审核服务", visible: canReviewPlugins },
     { title: "权限系统", visible: canManagePermissions },
-    { title: "邮件服务", visible: canManageSmtp },
     { title: "系统配置", visible: canManageSettings },
     { title: "日志服务", visible: canViewLogs },
     { title: "分类配置", visible: canManageCategories },

@@ -3,6 +3,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin import Plugin, PluginStatus
+from app.models.system_setting import SystemSetting
 from tests.conftest import create_test_user, grant_permission
 
 
@@ -176,6 +177,15 @@ async def test_settings_and_logs_require_permissions(
 
     member_token = await login(client, "member")
     admin_token = await login(client, "admin")
+    db_session.add(
+        SystemSetting(
+            key="market_notice",
+            value="",
+            group="general",
+            description="市场公告",
+        )
+    )
+    await db_session.commit()
 
     member_settings = await client.get(
         "/api/v1/admin/settings",
@@ -187,7 +197,7 @@ async def test_settings_and_logs_require_permissions(
         "/api/v1/admin/settings/init",
         headers={"Authorization": f"Bearer {admin_token}"},
     )
-    assert admin_init.status_code == 200
+    assert admin_init.status_code == 405
 
     admin_settings = await client.get(
         "/api/v1/admin/settings",
@@ -197,19 +207,19 @@ async def test_settings_and_logs_require_permissions(
     assert isinstance(admin_settings.json()["settings"], list)
 
     member_update = await client.put(
-        "/api/v1/admin/settings/smtp_host",
+        "/api/v1/admin/settings/market_notice",
         headers={"Authorization": f"Bearer {member_token}"},
-        json={"value": "smtp.example.com"},
+        json={"value": "维护公告"},
     )
     assert member_update.status_code == 403
 
     admin_update = await client.put(
-        "/api/v1/admin/settings/smtp_host",
+        "/api/v1/admin/settings/market_notice",
         headers={"Authorization": f"Bearer {admin_token}"},
-        json={"value": "smtp.example.com"},
+        json={"value": "维护公告"},
     )
     assert admin_update.status_code == 200
-    assert admin_update.json()["key"] == "smtp_host"
+    assert admin_update.json()["key"] == "market_notice"
 
     member_logs = await client.get(
         "/api/v1/admin/logs/stats",

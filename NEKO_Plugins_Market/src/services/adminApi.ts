@@ -25,7 +25,6 @@ export type {
   ReviewSubmissionDetail,
   ReviewSubmissionSnapshot,
   ServerKeyPair,
-  SMTPSettings,
   SystemSetting,
   User,
   UserPermissions,

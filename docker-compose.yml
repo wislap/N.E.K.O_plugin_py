@@ -14,7 +14,6 @@ services:
       ORY_ISSUER: http://127.0.0.1:4444/
       ORY_REQUIRED_SCOPES: '["openid"]'
       ACCOUNT_SUMMARY_INTERNAL_TOKEN: local-dev-account-summary-token
-      EMAIL_DELIVERY_MODE: log
     volumes:
       - .:/app
       - backend_data:/data

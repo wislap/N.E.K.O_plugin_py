@@ -2,7 +2,6 @@ export type {
   DashboardStats,
   LogStats,
   Plugin,
-  SMTPSettings,
   SystemSetting,
   User
 } from "@/services/types";

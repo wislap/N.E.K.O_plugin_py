@@ -9,7 +9,7 @@ from app.models.zone import Zone
 from app.models.plugin_rating import PluginRating, RatingGrade
 from app.models.permission import Permission, PermissionGroup, PermissionAuditLog
 from app.models.jwt_key import JWTKeyRecord
-from app.models.system_setting import SystemSetting, SMTPSettingKeys
+from app.models.system_setting import SystemSetting
 from app.models.notification import Notification
 from app.models.email_verification import EmailVerificationToken
 from app.models.user_plugin_install import UserPluginInstall
@@ -41,7 +41,7 @@ __all__ = [
     "PluginRating", "RatingGrade",
     "Permission", "PermissionGroup", "PermissionAuditLog",
     "JWTKeyRecord",
-    "SystemSetting", "SMTPSettingKeys",
+    "SystemSetting",
     "Notification",
     "EmailVerificationToken",
     "UserPluginInstall",

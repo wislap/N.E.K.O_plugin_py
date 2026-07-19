@@ -5,8 +5,7 @@ import {
   RefreshCw,
   Save,
   Settings as SettingsIcon,
-  Shield,
-  Wand2
+  Shield
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +19,6 @@ import { getErrorMessage, notifySuccess, reportError } from "@/lib/error-reporti
 type EditableValue = string | number | boolean | null;
 
 const groupLabels: Record<string, string> = {
-  smtp: "邮件服务",
   general: "通用设置",
   security: "安全设置",
   review: "审核设置"
@@ -93,25 +91,6 @@ export default function AdminSettings() {
   const hasSettings = settings.length > 0;
   const encryptedCount = settings.filter((setting) => setting.is_encrypted).length;
 
-  const handleInit = async () => {
-    setMessage("");
-    setError("");
-    try {
-      const result = await adminApi.initSettings();
-      setMessage(result.message);
-      await fetchSettings();
-      notifySuccess("默认设置已初始化");
-    } catch (err) {
-      const message = getErrorMessage(err, "初始化失败");
-      setError(message);
-      reportError(err, {
-        title: "初始化系统设置失败",
-        userMessage: message,
-        context: { module: "admin.settings", action: "initSettings" }
-      });
-    }
-  };
-
   const saveSetting = async (setting: SystemSetting) => {
     setMessage("");
     setError("");
@@ -151,16 +130,12 @@ export default function AdminSettings() {
             系统配置
           </div>
           <h2 className="text-2xl font-bold">系统设置</h2>
-          <p className="text-muted-foreground">初始化、查看并编辑后端运行配置</p>
+          <p className="text-muted-foreground">查看并编辑后端运行配置</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={fetchSettings} disabled={isLoading}>
             <RefreshCw className="h-4 w-4 mr-2" />
             刷新
-          </Button>
-          <Button onClick={handleInit}>
-            <Wand2 className="h-4 w-4 mr-2" />
-            初始化默认设置
           </Button>
         </div>
       </div>
@@ -210,10 +185,6 @@ export default function AdminSettings() {
         <Card>
           <CardContent className="py-10 text-center">
             <p className="text-muted-foreground">暂无配置项</p>
-            <Button onClick={handleInit} className="mt-4">
-              <Wand2 className="h-4 w-4 mr-2" />
-              初始化默认设置
-            </Button>
           </CardContent>
         </Card>
       ) : (
