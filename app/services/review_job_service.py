@@ -6,16 +6,31 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin_submission import PluginSubmissionSnapshot
-from app.models.review_evidence import ReviewEvidenceRun
 from app.models.review_job import ReviewJob, ReviewJobStatus
-from app.services.review_evidence_service import FULL_GIT_COMMIT
+from app.services.review_evidence_service import (
+    FULL_GIT_COMMIT,
+    ReviewEvidenceReport,
+    ReviewEvidenceService,
+    review_evidence_service,
+)
 from app.services.transactions import commit_or_rollback
 
 
 ACTIVE_JOB_STATUSES = (ReviewJobStatus.QUEUED, ReviewJobStatus.RUNNING)
 
 
+class ReviewJobLeaseLost(ValueError):
+    """The worker no longer owns a live lease for this review job."""
+
+
 class ReviewJobService:
+    def __init__(
+        self,
+        *,
+        evidence_service: ReviewEvidenceService = review_evidence_service,
+    ):
+        self.evidence_service = evidence_service
+
     async def enqueue(
         self,
         db: AsyncSession,
@@ -148,6 +163,7 @@ class ReviewJobService:
                 ReviewJob.id == job_id,
                 ReviewJob.status == ReviewJobStatus.RUNNING,
                 ReviewJob.lease_token == lease_token,
+                ReviewJob.lease_expires_at > completed_at,
             )
             .values(
                 status=ReviewJobStatus.FAILED,
@@ -161,47 +177,59 @@ class ReviewJobService:
         )
         if result.rowcount != 1:
             await db.rollback()
-            raise ValueError("review job lease is no longer owned by this worker")
+            raise ReviewJobLeaseLost("review job lease is no longer owned by this worker")
         await db.commit()
         return await self._get(db, job_id)
 
-    async def complete(
+    async def complete_with_report(
         self,
         db: AsyncSession,
         *,
         job_id: int,
         lease_token: str,
-        evidence_run_id: int,
+        report: ReviewEvidenceReport,
         now: datetime,
     ) -> ReviewJob:
         job = await self._get(db, job_id)
-        evidence = await db.get(ReviewEvidenceRun, evidence_run_id)
-        if evidence is None or evidence.snapshot_id != job.snapshot_id:
-            raise ValueError("review job evidence does not belong to its snapshot")
+        snapshot = await db.get(PluginSubmissionSnapshot, job.snapshot_id)
+        if snapshot is None:
+            raise ValueError("review job snapshot no longer exists")
 
-        completed_at = self._database_time(now)
-        result = await db.execute(
-            update(ReviewJob)
-            .where(
-                ReviewJob.id == job_id,
-                ReviewJob.status == ReviewJobStatus.RUNNING,
-                ReviewJob.lease_token == lease_token,
+        try:
+            evidence = await self.evidence_service.stage_completed_report(
+                db,
+                snapshot=snapshot,
+                report=report,
             )
-            .values(
-                status=ReviewJobStatus.COMPLETED,
-                evidence_run_id=evidence_run_id,
-                lease_token=None,
-                lease_owner=None,
-                lease_expires_at=None,
-                failure_message=None,
-                completed_at=completed_at,
-                updated_at=completed_at,
+
+            completed_at = self._database_time(now)
+            result = await db.execute(
+                update(ReviewJob)
+                .where(
+                    ReviewJob.id == job_id,
+                    ReviewJob.status == ReviewJobStatus.RUNNING,
+                    ReviewJob.lease_token == lease_token,
+                    ReviewJob.lease_expires_at > completed_at,
+                )
+                .values(
+                    status=ReviewJobStatus.COMPLETED,
+                    evidence_run_id=evidence.id,
+                    lease_token=None,
+                    lease_owner=None,
+                    lease_expires_at=None,
+                    failure_message=None,
+                    completed_at=completed_at,
+                    updated_at=completed_at,
+                )
             )
-        )
-        if result.rowcount != 1:
+            if result.rowcount != 1:
+                raise ReviewJobLeaseLost(
+                    "review job lease is no longer owned by this worker"
+                )
+            await db.commit()
+        except Exception:
             await db.rollback()
-            raise ValueError("review job lease is no longer owned by this worker")
-        await db.commit()
+            raise
         return await self._get(db, job_id)
 
     async def _get(self, db: AsyncSession, job_id: int) -> ReviewJob:

@@ -345,12 +345,19 @@ class DeterministicReviewRunner:
                     max_stderr_bytes=self.config.max_stderr_bytes,
                 )
             except RunnerError:
-                self._remove_container(container_name)
+                try:
+                    self._remove_container(container_name)
+                    message = "Ruff exceeded the trusted execution boundary"
+                except RunnerError:
+                    message = (
+                        "Ruff exceeded the trusted execution boundary and its "
+                        "isolated container could not be removed"
+                    )
                 return self._error_report(
                     external_run_id=external_run_id.strip(),
                     commit_sha=commit_sha,
                     completed_at=self._completed_at(),
-                    message="Ruff exceeded the trusted execution boundary",
+                    message=message,
                 )
 
         return self._build_report(

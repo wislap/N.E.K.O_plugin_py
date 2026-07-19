@@ -303,12 +303,17 @@ def test_runner_records_a_safe_error_and_removes_the_container_after_output_over
     assert cleanup[-1].startswith("neko-plugin-review-")
 
 
-def test_runner_rejects_the_report_when_the_overflowed_container_cannot_be_removed():
+def test_runner_records_error_evidence_when_the_container_cannot_be_removed():
     executor = FakeExecutor(
         ruff_result=CommandResult(0, "[]", ""),
         ruff_error=RunnerError("untrusted output overflow"),
         cleanup_result=CommandResult(1, "", "daemon refused cleanup"),
     )
 
-    with pytest.raises(RunnerError, match="could not remove isolated review container"):
-        runner(executor).run(target(), external_run_id="manual-20260719-008")
+    report = runner(executor).run(target(), external_run_id="manual-20260719-008")
+
+    assert report.status is ReviewEvidenceStatus.ERROR
+    assert report.findings[0].message == (
+        "Ruff exceeded the trusted execution boundary and its isolated container "
+        "could not be removed"
+    )

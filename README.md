@@ -378,7 +378,7 @@ ENVIRONMENT=production uv run python scripts/run_review_worker.py \
   --once
 ```
 
-worker 主机必须使用系统 Git、Docker 和已迁移的 Market 数据库，但不得把 Docker socket 挂入 Market Web 容器。Ruff finding 会形成 completed job 及对应 evidence；仓库预检、checkout 或 runner 基础设施错误会将任务标记为 failed，且不会伪造 evidence。
+worker 主机必须使用系统 Git、Docker 和已迁移的 Market 数据库，但不得把 Docker socket 挂入 Market Web 容器。Ruff finding 会形成 completed job 及对应 evidence；在 Ruff 启动前发生的仓库预检或 checkout 拒绝会将任务标记为 failed，且不会伪造 evidence。Ruff 已启动后的超时、异常退出或报告解析错误则形成 completed job 及不可变的 ERROR evidence。
 
 ## 代码签名系统
 

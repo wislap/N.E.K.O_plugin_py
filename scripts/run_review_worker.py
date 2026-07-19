@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.database import AsyncSessionLocal
 from app.services.deterministic_review_runner import DeterministicReviewRunner
-from app.services.review_job_worker import ReviewJobWorker
+from app.services.review_job_worker import MIN_REVIEW_JOB_LEASE, ReviewJobWorker
 
 
 def parser() -> argparse.ArgumentParser:
@@ -26,7 +26,7 @@ def parser() -> argparse.ArgumentParser:
         default=f"{socket.gethostname()}-{os.getpid()}",
     )
     command.add_argument("--poll-seconds", type=float, default=5.0)
-    command.add_argument("--lease-seconds", type=int, default=600)
+    command.add_argument("--lease-seconds", type=int, default=900)
     command.add_argument(
         "--once",
         action="store_true",
@@ -38,8 +38,8 @@ def parser() -> argparse.ArgumentParser:
 async def run(args: argparse.Namespace) -> int:
     if args.poll_seconds <= 0:
         raise ValueError("poll seconds must be positive")
-    if args.lease_seconds < 300:
-        raise ValueError("lease seconds must be at least 300")
+    if args.lease_seconds < int(MIN_REVIEW_JOB_LEASE.total_seconds()):
+        raise ValueError("lease seconds must be at least 900")
     worker = ReviewJobWorker(
         runner=DeterministicReviewRunner(),
         lease_duration=timedelta(seconds=args.lease_seconds),
@@ -78,4 +78,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -5,12 +6,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin_submission import PluginSubmissionSnapshot
 from app.models.review_job import ReviewJob
-from app.services.deterministic_review_job import (
-    CompletedReportRunner,
-    DeterministicReviewJob,
+from app.services.deterministic_review_job import CompletedReportRunner
+from app.services.deterministic_review_runner import ReviewTarget, RunnerError
+from app.services.review_job_service import (
+    ReviewJobLeaseLost,
+    ReviewJobService,
+    review_job_service,
 )
-from app.services.deterministic_review_runner import RunnerError
-from app.services.review_job_service import ReviewJobService, review_job_service
+
+
+MIN_REVIEW_JOB_LEASE = timedelta(minutes=15)
 
 
 class ReviewJobWorker:
@@ -22,10 +27,10 @@ class ReviewJobWorker:
         runner: CompletedReportRunner,
         job_service: ReviewJobService = review_job_service,
         clock: Callable[[], datetime] | None = None,
-        lease_duration: timedelta = timedelta(minutes=10),
+        lease_duration: timedelta = MIN_REVIEW_JOB_LEASE,
     ):
-        if lease_duration <= timedelta(0):
-            raise ValueError("review worker lease duration must be positive")
+        if lease_duration < MIN_REVIEW_JOB_LEASE:
+            raise ValueError("review worker lease duration must be at least 15 minutes")
         self.runner = runner
         self.job_service = job_service
         self.clock = clock or (lambda: datetime.now(UTC))
@@ -53,39 +58,54 @@ class ReviewJobWorker:
             raise RuntimeError("claimed review job did not receive a lease token")
         snapshot = await db.get(PluginSubmissionSnapshot, job.snapshot_id)
         if snapshot is None:
-            return await self.job_service.fail(
-                db,
-                job_id=job_id,
-                lease_token=lease_token,
-                message="submission snapshot no longer exists",
-                now=self.clock(),
-            )
+            try:
+                return await self.job_service.fail(
+                    db,
+                    job_id=job_id,
+                    lease_token=lease_token,
+                    message="submission snapshot no longer exists",
+                    now=self.clock(),
+                )
+            except ReviewJobLeaseLost:
+                return None
 
         external_run_id = (
             f"review-job-{job_id}-attempt-{attempt_count}-{lease_token[:12]}"
         )
         try:
-            evidence = await DeterministicReviewJob(runner=self.runner).run(
-                db,
+            if not snapshot.resolved_commit:
+                raise ValueError("submission snapshot has no immutable commit")
+            target = ReviewTarget(
                 submission_id=snapshot.submission_id,
                 snapshot_id=snapshot.id,
+                repo_url=snapshot.repo_url,
+                commit_sha=snapshot.resolved_commit,
+            )
+            report = await asyncio.to_thread(
+                self.runner.run,
+                target,
                 external_run_id=external_run_id,
             )
         except (RunnerError, ValueError) as error:
             message = f"{type(error).__name__}: {error}"[:2000]
-            return await self.job_service.fail(
+            try:
+                return await self.job_service.fail(
+                    db,
+                    job_id=job_id,
+                    lease_token=lease_token,
+                    message=message,
+                    now=self.clock(),
+                )
+            except ReviewJobLeaseLost:
+                return None
+
+        try:
+            return await self.job_service.complete_with_report(
                 db,
                 job_id=job_id,
                 lease_token=lease_token,
-                message=message,
+                report=report,
                 now=self.clock(),
             )
-
-        return await self.job_service.complete(
-            db,
-            job_id=job_id,
-            lease_token=lease_token,
-            evidence_run_id=evidence.id,
-            now=self.clock(),
-        )
-
+        except ReviewJobLeaseLost:
+            return None

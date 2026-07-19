@@ -6,9 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin_submission import PluginSubmissionSnapshot
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
-from app.models.review_job import ReviewJobStatus
+from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.services.deterministic_review_runner import ReviewTarget, RunnerError
 from app.services.review_evidence_service import ReviewEvidenceReport
+from app.services.review_evidence_service import ReviewEvidenceService
 from app.services.review_job_service import ReviewJobService
 from app.services.review_job_worker import ReviewJobWorker
 from tests.conftest import create_test_user, grant_permission
@@ -18,8 +19,13 @@ pytestmark = pytest.mark.asyncio
 
 
 class FakeRunner:
-    def __init__(self, error: RunnerError | None = None):
+    def __init__(
+        self,
+        error: RunnerError | None = None,
+        status: ReviewEvidenceStatus = ReviewEvidenceStatus.PASSED,
+    ):
         self.error = error
+        self.status = status
         self.targets: list[tuple[ReviewTarget, str]] = []
 
     def run(
@@ -36,7 +42,7 @@ class FakeRunner:
             provider="market-ruff-runner",
             external_run_id=external_run_id,
             commit_sha=target.commit_sha,
-            status=ReviewEvidenceStatus.PASSED,
+            status=self.status,
             config_version=(
                 "ruff-0.12.4-bundle-sha256:"
                 "88be4bc0498dfbf58700bbc8c83cc428e52b7f53a6b15d85d94353d37cdca995"
@@ -163,6 +169,7 @@ async def test_expired_job_lease_can_be_reclaimed_without_accepting_stale_result
     assert first.status is ReviewJobStatus.RUNNING
     assert first.attempt_count == 1
     assert first.lease_owner == "worker-a"
+    first_id = first.id
     first_token = first.lease_token
     assert first_token
 
@@ -173,6 +180,25 @@ async def test_expired_job_lease_can_be_reclaimed_without_accepting_stale_result
         lease_duration=timedelta(minutes=10),
     )
     assert unavailable is None
+
+    stale_report = FakeRunner().run(
+        ReviewTarget(
+            submission_id=submission_id,
+            snapshot_id=snapshot_id,
+            repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_lease_plugin",
+            commit_sha="b" * 40,
+        ),
+        external_run_id=f"review-job-{first_id}-attempt-1-{first_token[:12]}",
+    )
+    with pytest.raises(ValueError, match="lease"):
+        await service.complete_with_report(
+            db_session,
+            job_id=first_id,
+            lease_token=first_token,
+            report=stale_report,
+            now=now + timedelta(minutes=10),
+        )
+    assert await ReviewEvidenceService().list_for_snapshot(db_session, snapshot_id) == []
 
     reclaimed = await service.claim_next(
         db_session,
@@ -189,9 +215,19 @@ async def test_expired_job_lease_can_be_reclaimed_without_accepting_stale_result
     reclaimed_token = reclaimed.lease_token
 
     with pytest.raises(ValueError, match="lease"):
+        await service.complete_with_report(
+            db_session,
+            job_id=first_id,
+            lease_token=first_token,
+            report=stale_report,
+            now=now + timedelta(minutes=12),
+        )
+    assert await ReviewEvidenceService().list_for_snapshot(db_session, snapshot_id) == []
+
+    with pytest.raises(ValueError, match="lease"):
         await service.fail(
             db_session,
-            job_id=first.id,
+            job_id=first_id,
             lease_token=first_token,
             message="stale worker result",
             now=now + timedelta(minutes=12),
@@ -236,7 +272,7 @@ async def test_worker_completes_the_queued_job_and_links_immutable_evidence(
     worker = ReviewJobWorker(
         runner=runner,
         clock=lambda: datetime(2026, 7, 19, 10, 0, tzinfo=UTC),
-        lease_duration=timedelta(minutes=10),
+        lease_duration=timedelta(minutes=15),
     )
     completed = await worker.run_once(db_session, worker_id="worker-a")
     assert completed is not None
@@ -262,6 +298,54 @@ async def test_worker_completes_the_queued_job_and_links_immutable_evidence(
 
     idle = await worker.run_once(db_session, worker_id="worker-a")
     assert idle is None
+
+
+async def test_worker_discards_a_report_when_its_lease_expires_during_execution(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "slow_owner", "slow-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "slow_reviewer",
+        "slow-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="slow_owner",
+        slug="slow_plugin",
+        commit_sha="f" * 40,
+    )
+    queued = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jobs",
+        headers=auth("slow_reviewer"),
+    )
+    assert queued.status_code == 202
+
+    timestamps = iter(
+        (
+            datetime(2026, 7, 19, 10, 0, tzinfo=UTC),
+            datetime(2026, 7, 19, 10, 16, tzinfo=UTC),
+        )
+    )
+    worker = ReviewJobWorker(runner=FakeRunner(), clock=lambda: next(timestamps))
+
+    assert await worker.run_once(db_session, worker_id="worker-slow") is None
+    assert await ReviewEvidenceService().list_for_snapshot(db_session, snapshot_id) == []
+    expired = await db_session.get(ReviewJob, queued.json()["id"])
+    assert expired is not None
+    await db_session.refresh(expired)
+    assert expired.status is ReviewJobStatus.RUNNING
+
+    reclaimed = await ReviewJobService().claim_next(
+        db_session,
+        worker_id="worker-replacement",
+        now=datetime(2026, 7, 19, 10, 16, tzinfo=UTC),
+        lease_duration=timedelta(minutes=15),
+    )
+    assert reclaimed is not None
+    assert reclaimed.attempt_count == 2
 
 
 async def test_worker_marks_runner_refusal_failed_without_forging_evidence(
@@ -303,3 +387,51 @@ async def test_worker_marks_runner_refusal_failed_without_forging_evidence(
     )
     assert evidence.status_code == 200
     assert evidence.json()["runs"] == []
+
+
+async def test_worker_completes_with_error_evidence_after_runner_started(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "error_owner", "error-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "error_reviewer",
+        "error-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="error_owner",
+        slug="error_plugin",
+        commit_sha="e" * 40,
+    )
+    queued = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jobs",
+        headers=auth("error_reviewer"),
+    )
+    assert queued.status_code == 202
+
+    worker = ReviewJobWorker(
+        runner=FakeRunner(status=ReviewEvidenceStatus.ERROR),
+        clock=lambda: datetime(2026, 7, 19, 12, 0, tzinfo=UTC),
+    )
+    completed = await worker.run_once(db_session, worker_id="worker-error")
+    assert completed is not None
+    assert completed.status is ReviewJobStatus.COMPLETED
+    assert completed.failure_message is None
+
+    evidence = await client.get(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/evidence",
+        headers=auth("error_reviewer"),
+    )
+    assert evidence.status_code == 200
+    assert [run["status"] for run in evidence.json()["runs"]] == ["error"]
+
+
+async def test_worker_rejects_a_lease_shorter_than_the_runner_time_budget():
+    with pytest.raises(ValueError, match="at least 15 minutes"):
+        ReviewJobWorker(
+            runner=FakeRunner(),
+            lease_duration=timedelta(seconds=899),
+        )
