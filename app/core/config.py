@@ -68,15 +68,14 @@ class Settings(BaseSettings):
     AUTHORIZATION_TIMEOUT_SECONDS: float = 3.0
     AUTHORIZATION_INTERNAL_TOKEN: str = "local-dev-authorization-token"
     AUTH_DOMAIN_MARKET_TOKEN: str = "local-dev-auth-domain-market-token"
-    COMMUNITY_SERVICE_URL: str = "http://127.0.0.1:8000"
-    PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN: str = "local-dev-profile-directory-market-token"
+    COMMUNITY_SERVICE_URL: str = ""
+    PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN: str = ""
     PERSONALIZATION_TIMEOUT_SECONDS: float = 3.0
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         # 如果没有设置 SECRET_KEY，生成一个随机密钥（仅用于开发环境）
         if not self.SECRET_KEY:
-            import os
             # 检查是否在开发环境
             if self.ENVIRONMENT == "development":
                 self.SECRET_KEY = secrets.token_urlsafe(32)
@@ -99,33 +98,44 @@ class Settings(BaseSettings):
             )
         ):
             raise ValueError("生产环境必须配置 Auth 权限服务地址和独立内部凭据！")
+
+        community_url = self.COMMUNITY_SERVICE_URL.strip()
+        community_token = self.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN.strip()
+        if bool(community_url) != bool(community_token):
+            raise ValueError(
+                "COMMUNITY_SERVICE_URL 与 PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN "
+                "必须同时配置或同时留空！"
+            )
+
         if self.ENVIRONMENT != "development":
-            personalization_values = {
-                "AUTH_DOMAIN_MARKET_TOKEN": self.AUTH_DOMAIN_MARKET_TOKEN,
-                "PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN": (
-                    self.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN
-                ),
-            }
-            for name, value in personalization_values.items():
-                if (
-                    not value.strip()
-                    or value.startswith("local-dev-")
-                    or value.startswith("replace-with-")
-                ):
-                    raise ValueError(f"生产环境必须配置独立的 {name}！")
-            if self.COMMUNITY_SERVICE_URL.strip() in {
-                "",
-                "http://127.0.0.1:8000",
-                "http://localhost:8000",
-            }:
-                raise ValueError("生产环境必须配置 COMMUNITY_SERVICE_URL！")
-            protected_values = {
+            auth_domain_market_token = self.AUTH_DOMAIN_MARKET_TOKEN.strip()
+            if (
+                not auth_domain_market_token
+                or auth_domain_market_token.startswith("local-dev-")
+                or auth_domain_market_token.startswith("replace-with-")
+            ):
+                raise ValueError("生产环境必须配置独立的 AUTH_DOMAIN_MARKET_TOKEN！")
+
+            if self.community_profile_enabled:
+                if community_token.startswith(("local-dev-", "replace-with-")):
+                    raise ValueError(
+                        "生产环境必须配置独立的 PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN！"
+                    )
+                if community_url in {
+                    "http://127.0.0.1:8000",
+                    "http://localhost:8000",
+                }:
+                    raise ValueError("生产环境必须配置 COMMUNITY_SERVICE_URL！")
+
+            protected_values = [
                 self.SECRET_KEY,
                 self.ACCOUNT_SUMMARY_INTERNAL_TOKEN,
                 self.AUTHORIZATION_INTERNAL_TOKEN,
-                *personalization_values.values(),
-            }
-            if len(protected_values) != 5:
+                auth_domain_market_token,
+            ]
+            if self.community_profile_enabled:
+                protected_values.append(community_token)
+            if len(set(protected_values)) != len(protected_values):
                 raise ValueError("生产环境内部凭据必须互不相同！")
             if self.PERSONALIZATION_TIMEOUT_SECONDS <= 0:
                 raise ValueError("PERSONALIZATION_TIMEOUT_SECONDS 必须大于 0！")
@@ -133,6 +143,13 @@ class Settings(BaseSettings):
     @property
     def debug_auth_enabled(self) -> bool:
         return self.ENVIRONMENT == "development" and self.DEBUG_AUTH_ENABLED
+
+    @property
+    def community_profile_enabled(self) -> bool:
+        return bool(
+            self.COMMUNITY_SERVICE_URL.strip()
+            and self.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN.strip()
+        )
 
 
 settings = Settings()

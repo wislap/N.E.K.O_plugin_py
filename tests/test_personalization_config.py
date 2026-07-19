@@ -27,12 +27,50 @@ def test_production_accepts_independent_personalization_credentials() -> None:
     )
 
 
+def test_production_accepts_an_explicitly_disabled_community_profile_source() -> None:
+    configured = production_settings(
+        COMMUNITY_SERVICE_URL="",
+        PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN="",
+    )
+
+    assert configured.community_profile_enabled is False
+
+
+@pytest.mark.parametrize(
+    "override",
+    (
+        {
+            "COMMUNITY_SERVICE_URL": "https://servers.example.test",
+            "PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN": "",
+        },
+        {
+            "COMMUNITY_SERVICE_URL": "",
+            "PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN": "profile-directory-market-token",
+        },
+    ),
+)
+def test_production_rejects_a_partially_configured_community_profile_source(
+    override: dict[str, object],
+) -> None:
+    with pytest.raises(ValueError, match="必须同时配置或同时留空"):
+        production_settings(**override)
+
+
+def test_development_rejects_a_partially_configured_community_profile_source() -> None:
+    with pytest.raises(ValueError, match="必须同时配置或同时留空"):
+        Settings(
+            _env_file=None,
+            ENVIRONMENT="development",
+            COMMUNITY_SERVICE_URL="http://community:8000",
+            PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN="",
+        )
+
+
 @pytest.mark.parametrize(
     ("override", "message"),
     (
         ({"AUTH_DOMAIN_MARKET_TOKEN": "local-dev-auth-domain-market-token"}, "AUTH_DOMAIN_MARKET_TOKEN"),
         ({"AUTH_DOMAIN_MARKET_TOKEN": "replace-with-auth-domain-market-token"}, "AUTH_DOMAIN_MARKET_TOKEN"),
-        ({"PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN": ""}, "PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN"),
         ({"COMMUNITY_SERVICE_URL": "http://127.0.0.1:8000"}, "COMMUNITY_SERVICE_URL"),
         ({"PERSONALIZATION_TIMEOUT_SECONDS": 0}, "PERSONALIZATION_TIMEOUT_SECONDS"),
         ({"AUTH_DOMAIN_MARKET_TOKEN": "authorization-token"}, "互不相同"),

@@ -470,9 +470,7 @@ Authorization: Bearer <access_token>
 - `AUTHORIZATION_INTERNAL_TOKEN`: Market 调用 Auth Domain 权限接口的服务凭据，必须与 Auth 服务器一致。
 - `ACCOUNT_SUMMARY_INTERNAL_TOKEN`: Auth Web 调用 Market 账户摘要接口的凭据，必须对应 Auth 的 `market_account_summary_token`，不能与 `AUTHORIZATION_INTERNAL_TOKEN` 或其他 Auth Domain token 混用。
 - `AUTH_DOMAIN_MARKET_TOKEN`: Market 查询 Auth 权威用户名、邮箱和账号状态的独立服务凭据；不得与权限查询凭据复用。
-- `COMMUNITY_SERVICE_URL`: N.E.K.O.Servers 的服务端地址，Market 通过其 Profile Directory 读取昵称、头像和介绍。
-- `PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN`: Market 调用 Profile Directory 的独立服务凭据，必须与 Servers 端配置一致。
-- `PERSONALIZATION_TIMEOUT_SECONDS`: Auth/Servers 个性化查询超时秒数，默认 `3`。任一权威来源不可用时 `/auth/me` 明确返回 503，不使用 Market 的旧快照冒充最新资料。
+- `PERSONALIZATION_TIMEOUT_SECONDS`: Auth/Servers 个性化查询超时秒数，默认 `3`。Auth 或已启用的 Servers 来源不可用时 `/auth/me` 明确返回 503；未启用 Servers 时社区资料字段为空，均不使用 Market 的旧快照冒充最新资料。
 
 Market 的路由继续声明诸如 `plugin:review` 的业务权限 code，不判断中央角色名称。每次认证请求都会按稳定 `auth_user_id` 从 Auth Domain 读取 `market` 应用权限；Auth Domain 不可用或返回不合法数据时，受保护接口失败关闭，不回退到 Market 数据库中的旧管理员字段。
 
@@ -480,6 +478,8 @@ Market 管理后台只负责本站成员列表和 `is_active` 访问开关。权
 
 ### 可选配置
 
+- `COMMUNITY_SERVICE_URL`: N.E.K.O.Servers 的服务端地址，Market 通过其 Profile Directory 读取昵称、头像和介绍。Servers 尚未部署时与下方 token 同时留空，社区资料字段会返回空值。
+- `PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN`: Market 调用 Profile Directory 的独立服务凭据，必须与 Servers 端配置一致；必须与 URL 同时配置或同时留空。
 - `GITHUB_TOKEN`: GitHub Personal Access Token（用于私有仓库）
 - `DATABASE_URL`: 数据库连接字符串（默认 SQLite）
 
