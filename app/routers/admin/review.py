@@ -24,11 +24,13 @@ from app.schemas.review_evidence import (
 from app.schemas.review_approval import ReviewApprovalGate
 from app.schemas.review_job import ReviewJob
 from app.schemas.review_maintenance import ReviewMaintenanceStats
+from app.schemas.review_check import ReviewCheckMatrix
 from app.services.review_approval_policy import review_approval_policy
 from app.services.review_evidence_service import review_evidence_service
 from app.services.review_evidence_waiver_service import review_evidence_waiver_service
 from app.services.review_job_service import review_job_service
 from app.services.review_maintenance_service import review_maintenance_service
+from app.services.review_check_matrix import review_check_matrix_service
 from app.services.submission_review_service import SubmissionFilters, SubmissionReviewService
 
 router = APIRouter(prefix="/review", tags=["admin-review"])
@@ -231,6 +233,56 @@ async def enqueue_snapshot_review_job(
             db,
             snapshot=snapshot,
             requested_by=current_user.id,
+        )
+    except ValueError as error:
+        raise _bad_request(error)
+
+
+@router.get(
+    "/submissions/{submission_id}/snapshots/{snapshot_id}/check-matrix",
+    response_model=ReviewCheckMatrix,
+)
+async def get_snapshot_review_check_matrix(
+    submission_id: int,
+    snapshot_id: int,
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    snapshot = await review_evidence_service.get_submission_snapshot(
+        db,
+        submission_id=submission_id,
+        snapshot_id=snapshot_id,
+    )
+    if snapshot is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    return await review_check_matrix_service.evaluate(db, snapshot=snapshot)
+
+
+@router.post(
+    "/submissions/{submission_id}/snapshots/{snapshot_id}/checks/{check_id}/jobs",
+    response_model=ReviewJob,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def enqueue_snapshot_check_job(
+    submission_id: int,
+    snapshot_id: int,
+    check_id: str,
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    snapshot = await review_evidence_service.get_submission_snapshot(
+        db,
+        submission_id=submission_id,
+        snapshot_id=snapshot_id,
+    )
+    if snapshot is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    try:
+        return await review_job_service.enqueue(
+            db,
+            snapshot=snapshot,
+            requested_by=current_user.id,
+            check_id=check_id,
         )
     except ValueError as error:
         raise _bad_request(error)

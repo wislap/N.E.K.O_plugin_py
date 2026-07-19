@@ -1,0 +1,260 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.plugin_submission import PluginSubmissionSnapshot
+from app.models.review_evidence import (
+    ReviewEvidenceFinding,
+    ReviewEvidenceRun,
+    ReviewEvidenceStatus,
+    ReviewEvidenceWaiver,
+)
+from app.models.review_job import ReviewJob, ReviewJobStatus
+from app.schemas.review_check import ReviewCheckMatrix, ReviewCheckRow, ReviewCheckState
+from app.services.review_check_catalog import (
+    ReviewCheckCatalog,
+    ReviewCheckDefinition,
+    review_check_catalog,
+)
+
+
+@dataclass(frozen=True)
+class _CheckCandidate:
+    job: ReviewJob | None = None
+    evidence: ReviewEvidenceRun | None = None
+    state: ReviewCheckState | None = None
+    failure_message: str | None = None
+
+
+class ReviewCheckMatrixService:
+    """Project jobs, evidence, and waivers into one policy-ready check matrix."""
+
+    def __init__(self, *, catalog: ReviewCheckCatalog = review_check_catalog):
+        self.catalog = catalog
+
+    async def evaluate(
+        self,
+        db: AsyncSession,
+        *,
+        snapshot: PluginSubmissionSnapshot,
+    ) -> ReviewCheckMatrix:
+        definitions = self.catalog.all()
+        check_ids = [definition.check_id for definition in definitions]
+        ranked_jobs = (
+            select(
+                ReviewJob.id.label("job_id"),
+                func.row_number()
+                .over(
+                    partition_by=ReviewJob.check_id,
+                    order_by=(ReviewJob.created_at.desc(), ReviewJob.id.desc()),
+                )
+                .label("rank"),
+            )
+            .where(
+                ReviewJob.snapshot_id == snapshot.id,
+                ReviewJob.check_id.in_(check_ids),
+            )
+            .subquery()
+        )
+        jobs = list(
+            await db.scalars(
+                select(ReviewJob)
+                .join(ranked_jobs, ranked_jobs.c.job_id == ReviewJob.id)
+                .where(ranked_jobs.c.rank == 1)
+            )
+        )
+        linked_evidence_ids = {
+            job.evidence_run_id for job in jobs if job.evidence_run_id is not None
+        }
+        ranked_evidence = (
+            select(
+                ReviewEvidenceRun.id.label("evidence_id"),
+                func.row_number()
+                .over(
+                    partition_by=ReviewEvidenceRun.check_id,
+                    order_by=(
+                        ReviewEvidenceRun.completed_at.desc(),
+                        ReviewEvidenceRun.id.desc(),
+                    ),
+                )
+                .label("rank"),
+            )
+            .where(
+                ReviewEvidenceRun.snapshot_id == snapshot.id,
+                ReviewEvidenceRun.check_id.in_(check_ids),
+            )
+            .subquery()
+        )
+        evidence_runs = list(
+            await db.scalars(
+                select(ReviewEvidenceRun)
+                .where(
+                    or_(
+                        ReviewEvidenceRun.id.in_(linked_evidence_ids),
+                        ReviewEvidenceRun.id.in_(
+                            select(ranked_evidence.c.evidence_id).where(
+                                ranked_evidence.c.rank == 1
+                            )
+                        ),
+                    )
+                )
+                .order_by(
+                    ReviewEvidenceRun.completed_at.desc(),
+                    ReviewEvidenceRun.id.desc(),
+                )
+            )
+        )
+        latest_jobs = {job.check_id: job for job in jobs}
+        latest_evidence: dict[str, ReviewEvidenceRun] = {}
+        for evidence in evidence_runs:
+            latest_evidence.setdefault(evidence.check_id, evidence)
+        evidence_by_id = {evidence.id: evidence for evidence in evidence_runs}
+        candidates = {
+            definition.check_id: self._candidate(
+                latest_jobs.get(definition.check_id),
+                latest_evidence.get(definition.check_id),
+                evidence_by_id,
+            )
+            for definition in definitions
+        }
+        selected_evidence_ids = {
+            candidate.evidence.id
+            for candidate in candidates.values()
+            if candidate.evidence is not None
+        }
+        finding_counts: dict[int, int] = defaultdict(int)
+        finding_tools: dict[int, set[str]] = defaultdict(set)
+        waivers: dict[int, ReviewEvidenceWaiver] = {}
+        if selected_evidence_ids:
+            finding_rows = (
+                await db.execute(
+                    select(
+                        ReviewEvidenceFinding.run_id,
+                        ReviewEvidenceFinding.tool,
+                    ).where(ReviewEvidenceFinding.run_id.in_(selected_evidence_ids))
+                )
+            ).all()
+            for run_id, tool in finding_rows:
+                finding_counts[run_id] += 1
+                finding_tools[run_id].add(tool)
+            active_waivers = list(
+                await db.scalars(
+                    select(ReviewEvidenceWaiver).where(
+                        ReviewEvidenceWaiver.evidence_run_id.in_(selected_evidence_ids),
+                        ReviewEvidenceWaiver.revoked_at.is_(None),
+                    )
+                )
+            )
+            waivers = {waiver.evidence_run_id: waiver for waiver in active_waivers}
+
+        rows = [
+            self._row(
+                definition,
+                snapshot=snapshot,
+                candidate=candidates[definition.check_id],
+                finding_counts=finding_counts,
+                finding_tools=finding_tools,
+                waivers=waivers,
+            )
+            for definition in definitions
+        ]
+        return ReviewCheckMatrix(
+            snapshot_id=snapshot.id,
+            commit_sha=(snapshot.resolved_commit or "").lower(),
+            checks=rows,
+        )
+
+    @staticmethod
+    def _candidate(
+        latest_job: ReviewJob | None,
+        latest_evidence: ReviewEvidenceRun | None,
+        evidence_by_id: dict[int, ReviewEvidenceRun],
+    ) -> _CheckCandidate:
+        if latest_job is None:
+            return _CheckCandidate(evidence=latest_evidence)
+        if latest_job.status == ReviewJobStatus.QUEUED:
+            return _CheckCandidate(job=latest_job, state=ReviewCheckState.QUEUED)
+        if latest_job.status == ReviewJobStatus.RUNNING:
+            return _CheckCandidate(job=latest_job, state=ReviewCheckState.RUNNING)
+
+        job_time = latest_job.completed_at or latest_job.updated_at
+        if (
+            latest_evidence is not None
+            and job_time is not None
+            and latest_evidence.completed_at > job_time
+        ):
+            return _CheckCandidate(evidence=latest_evidence)
+        if latest_job.status == ReviewJobStatus.FAILED:
+            return _CheckCandidate(
+                job=latest_job,
+                state=ReviewCheckState.ERROR,
+                failure_message=latest_job.failure_message,
+            )
+        evidence = (
+            evidence_by_id.get(latest_job.evidence_run_id)
+            if latest_job.evidence_run_id is not None
+            else None
+        )
+        if evidence is None:
+            return _CheckCandidate(job=latest_job, state=ReviewCheckState.ERROR)
+        return _CheckCandidate(job=latest_job, evidence=evidence)
+
+    @staticmethod
+    def _row(
+        definition: ReviewCheckDefinition,
+        *,
+        snapshot: PluginSubmissionSnapshot,
+        candidate: _CheckCandidate,
+        finding_counts: dict[int, int],
+        finding_tools: dict[int, set[str]],
+        waivers: dict[int, ReviewEvidenceWaiver],
+    ) -> ReviewCheckRow:
+        evidence = candidate.evidence
+        waiver = waivers.get(evidence.id) if evidence is not None else None
+        finding_count = (
+            finding_counts.get(evidence.id, 0) if evidence is not None else 0
+        )
+        state = candidate.state
+        if state is None and evidence is None:
+            state = ReviewCheckState.NOT_STARTED
+        elif state is None and evidence is not None:
+            if evidence.commit_sha.lower() != (snapshot.resolved_commit or "").lower():
+                state = ReviewCheckState.STALE
+            elif evidence.status == ReviewEvidenceStatus.PASSED:
+                state = ReviewCheckState.PASSED
+            elif evidence.status == ReviewEvidenceStatus.ERROR:
+                state = ReviewCheckState.ERROR
+            elif waiver is not None:
+                state = ReviewCheckState.WAIVED
+            else:
+                state = ReviewCheckState.FAILED
+        assert state is not None
+        return ReviewCheckRow(
+            check_id=definition.check_id,
+            label=definition.label,
+            category=definition.category,
+            required=definition.required,
+            blocking=definition.blocking,
+            waivable=definition.waivable,
+            waiver_eligible=(
+                state == ReviewCheckState.FAILED
+                and definition.waivable
+                and evidence is not None
+                and finding_tools.get(evidence.id, set()) == {"ruff"}
+            ),
+            state=state,
+            finding_count=finding_count,
+            job_id=candidate.job.id if candidate.job else None,
+            evidence_run_id=evidence.id if evidence else None,
+            config_version=evidence.config_version if evidence else None,
+            completed_at=evidence.completed_at if evidence else None,
+            waiver=waiver,
+            failure_message=candidate.failure_message,
+        )
+
+
+review_check_matrix_service = ReviewCheckMatrixService()

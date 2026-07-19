@@ -99,8 +99,12 @@ async def test_completed_evidence_is_commit_bound_immutable_and_idempotent(
 
     service = ReviewEvidenceService()
     report = deterministic_report(commit_sha)
-    created = await service.record_completed_report(db_session, snapshot=snapshot, report=report)
-    replayed = await service.record_completed_report(db_session, snapshot=snapshot, report=report)
+    created = await service.record_completed_report(
+        db_session, snapshot=snapshot, report=report
+    )
+    replayed = await service.record_completed_report(
+        db_session, snapshot=snapshot, report=report
+    )
 
     spaced_replay = replace(
         report,
@@ -136,7 +140,44 @@ async def test_completed_evidence_is_commit_bound_immutable_and_idempotent(
         findings=(),
     )
     with pytest.raises(ValueError, match="external run id"):
-        await service.record_completed_report(db_session, snapshot=snapshot, report=changed)
+        await service.record_completed_report(
+            db_session, snapshot=snapshot, report=changed
+        )
+
+
+async def test_migrated_legacy_digest_remains_idempotent(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session, "legacy_digest_owner", "legacy-digest@example.com"
+    )
+    commit_sha = "f" * 40
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="legacy_digest_owner",
+        slug="legacy_digest_plugin",
+        commit_sha=commit_sha,
+    )
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None
+    service = ReviewEvidenceService()
+    report = deterministic_report(commit_sha)
+    created = await service.record_completed_report(
+        db_session, snapshot=snapshot, report=report
+    )
+    created.report_digest = service._legacy_report_digest(
+        service._canonicalize_report(report)
+    )
+    await db_session.commit()
+
+    replayed = await service.record_completed_report(
+        db_session,
+        snapshot=snapshot,
+        report=report,
+    )
+
+    assert replayed.id == created.id
 
 
 async def test_evidence_rejects_a_report_for_a_different_commit(
@@ -166,7 +207,9 @@ async def test_reviewer_can_read_evidence_without_exposing_a_write_api(
     db_session: AsyncSession,
 ):
     await create_test_user(db_session, "api_owner", "api-owner@example.com")
-    reviewer = await create_test_user(db_session, "api_reviewer", "api-reviewer@example.com")
+    reviewer = await create_test_user(
+        db_session, "api_reviewer", "api-reviewer@example.com"
+    )
     await grant_permission(db_session, reviewer, "plugin:review")
     commit_sha = "d" * 40
     submission_id, snapshot_id = await create_submitted_snapshot(
@@ -226,7 +269,9 @@ async def test_new_snapshot_does_not_inherit_previous_evidence(
     db_session: AsyncSession,
 ):
     await create_test_user(db_session, "revision_owner", "revision-owner@example.com")
-    reviewer = await create_test_user(db_session, "revision_reviewer", "revision-reviewer@example.com")
+    reviewer = await create_test_user(
+        db_session, "revision_reviewer", "revision-reviewer@example.com"
+    )
     await grant_permission(db_session, reviewer, "plugin:review")
     submission_id, first_snapshot_id = await create_submitted_snapshot(
         client,

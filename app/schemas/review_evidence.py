@@ -25,6 +25,7 @@ class ReviewEvidenceRun(BaseModel):
 
     id: int
     snapshot_id: int
+    check_id: str
     source: ReviewEvidenceSource
     provider: str
     external_run_id: str
