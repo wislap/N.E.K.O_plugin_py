@@ -34,6 +34,7 @@ from app.models.review_evidence import (
     ReviewEvidenceSource,
     ReviewEvidenceStatus,
 )
+from app.models.review_job import ReviewJob, ReviewJobStatus
 
 __all__ = [
     "Plugin", "PluginStatus",
@@ -59,4 +60,5 @@ __all__ = [
     "ReviewCommentSeverity", "ReviewTargetArea", "ReviewEventType",
     "ReviewEvidenceRun", "ReviewEvidenceFinding",
     "ReviewEvidenceSource", "ReviewEvidenceStatus",
+    "ReviewJob", "ReviewJobStatus",
 ]

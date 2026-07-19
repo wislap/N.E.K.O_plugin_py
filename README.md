@@ -354,6 +354,32 @@ uv run python scripts/run_deterministic_review.py \
 
 CLI 仅支持规范的公开 GitHub 插件仓库，并会重新 checkout、核对 snapshot 中保存的完整 commit。已启动 Ruff 后的退出码 `0/1/2` 分别表示通过、发现 Ruff 问题、runner 错误，这些完成状态会形成不可变 evidence；仓库元数据超限、checkout 失败或其他预检拒绝也返回 `2`，但不会伪造一份“已运行”报告。当前不会因 Ruff 结果自动改变投稿状态或人工审核结论。
 
+审核员可以通过受权限保护的管理 API 为不可变快照提交确定性检查任务：
+
+```text
+POST /api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jobs
+GET  /api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jobs
+```
+
+Market Web 只持久化任务，不运行 Git、Docker 或投稿代码。独立 worker 从同一数据库原子领取任务；每个快照最多存在一个 queued/running 任务，运行任务带有可过期 lease，旧 worker 不能提交已经被接管的结果。
+
+可信运行主机可持续运行 worker：
+
+```bash
+ENVIRONMENT=production uv run python scripts/run_review_worker.py \
+  --worker-id market-review-worker-1
+```
+
+部署或诊断时也可只尝试处理一项任务：
+
+```bash
+ENVIRONMENT=production uv run python scripts/run_review_worker.py \
+  --worker-id market-review-worker-manual \
+  --once
+```
+
+worker 主机必须使用系统 Git、Docker 和已迁移的 Market 数据库，但不得把 Docker socket 挂入 Market Web 容器。Ruff finding 会形成 completed job 及对应 evidence；仓库预检、checkout 或 runner 基础设施错误会将任务标记为 failed，且不会伪造 evidence。
+
 ## 代码签名系统
 
 ### 签名流程

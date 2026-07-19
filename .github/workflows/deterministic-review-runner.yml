@@ -5,32 +5,48 @@ on:
     paths:
       - ".github/workflows/deterministic-review-runner.yml"
       - "alembic/versions/20260719_0001_review_evidence_foundation.py"
+      - "alembic/versions/20260719_0002_review_job_orchestration.py"
       - "app/models/review_evidence.py"
+      - "app/models/review_job.py"
+      - "app/routers/admin/review.py"
+      - "app/schemas/review_job.py"
       - "app/services/deterministic_review_job.py"
       - "app/services/deterministic_review_runner.py"
       - "app/services/review_evidence_service.py"
+      - "app/services/review_job_service.py"
+      - "app/services/review_job_worker.py"
       - "config/review/ruff.toml"
       - "scripts/run_deterministic_review.py"
+      - "scripts/run_review_worker.py"
       - "tests/test_deterministic_review_job.py"
       - "tests/test_deterministic_review_runner.py"
       - "tests/test_review_evidence.py"
       - "tests/test_review_evidence_migration.py"
+      - "tests/test_review_jobs.py"
       - "uv.lock"
   push:
     branches: [main]
     paths:
       - ".github/workflows/deterministic-review-runner.yml"
       - "alembic/versions/20260719_0001_review_evidence_foundation.py"
+      - "alembic/versions/20260719_0002_review_job_orchestration.py"
       - "app/models/review_evidence.py"
+      - "app/models/review_job.py"
+      - "app/routers/admin/review.py"
+      - "app/schemas/review_job.py"
       - "app/services/deterministic_review_job.py"
       - "app/services/deterministic_review_runner.py"
       - "app/services/review_evidence_service.py"
+      - "app/services/review_job_service.py"
+      - "app/services/review_job_worker.py"
       - "config/review/ruff.toml"
       - "scripts/run_deterministic_review.py"
+      - "scripts/run_review_worker.py"
       - "tests/test_deterministic_review_job.py"
       - "tests/test_deterministic_review_runner.py"
       - "tests/test_review_evidence.py"
       - "tests/test_review_evidence_migration.py"
+      - "tests/test_review_jobs.py"
       - "uv.lock"
   workflow_dispatch:
 
@@ -64,6 +80,7 @@ jobs:
           tests/test_deterministic_review_job.py
           tests/test_review_evidence.py
           tests/test_review_evidence_migration.py
+          tests/test_review_jobs.py
 
       - name: Verify the pinned Ruff sandbox image
         env:

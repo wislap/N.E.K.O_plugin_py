@@ -1,0 +1,62 @@
+import enum
+
+from sqlalchemy import Column, DateTime, Enum, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy.orm import relationship
+
+from app.core.database import Base
+from app.core.time import utc_now
+
+
+class ReviewJobStatus(str, enum.Enum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class ReviewJob(Base):
+    __tablename__ = "plugin_review_jobs"
+    __table_args__ = (
+        Index(
+            "uq_plugin_review_jobs_active_snapshot",
+            "snapshot_id",
+            unique=True,
+            sqlite_where=text("status IN ('QUEUED', 'RUNNING')"),
+            postgresql_where=text("status IN ('QUEUED', 'RUNNING')"),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    snapshot_id = Column(
+        Integer,
+        ForeignKey("plugin_submission_snapshots.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    requested_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    evidence_run_id = Column(
+        Integer,
+        ForeignKey("plugin_review_evidence_runs.id", ondelete="SET NULL"),
+        nullable=True,
+        unique=True,
+    )
+    status = Column(
+        Enum(ReviewJobStatus),
+        nullable=False,
+        default=ReviewJobStatus.QUEUED,
+        index=True,
+    )
+    attempt_count = Column(Integer, nullable=False, default=0)
+    lease_token = Column(String(64), nullable=True, unique=True)
+    lease_owner = Column(String(120), nullable=True)
+    lease_expires_at = Column(DateTime, nullable=True, index=True)
+    failure_message = Column(Text, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+    updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+
+    snapshot = relationship("PluginSubmissionSnapshot")
+    requester = relationship("User")
+    evidence_run = relationship("ReviewEvidenceRun")
+
