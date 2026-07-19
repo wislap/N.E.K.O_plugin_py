@@ -50,23 +50,12 @@ class Settings(BaseSettings):
     # GitHub 配置
     GITHUB_TOKEN: Optional[str] = None
     
-    # AI 审核配置
-    AI_API_KEY: Optional[str] = None
-    AI_API_BASE: str = "https://api.openai.com/v1"
-    AI_MODEL: str = "gpt-4"
-    
     # JWT 密钥轮换配置
     JWT_KEY_ROTATION_DAYS: int = 30  # 密钥轮换周期（天）
     JWT_KEY_KEEP_COUNT: int = 3  # 保留的密钥数量
     
-    # AI 沙箱配置
-    AI_SANDBOX_TIMEOUT: int = 300  # 沙箱执行超时（秒）
-    AI_MAX_CONCURRENT: int = 3  # 最大并发任务数
-    AI_MAX_CALLS_PER_DAY: int = 1000  # 每日最大调用次数
-    
     # 日志保留配置
     REVIEW_LOG_RETENTION_DAYS: int = 90  # 审核日志保留天数
-    SANDBOX_LOG_RETENTION_DAYS: int = 30  # 沙箱日志保留天数
     PERMISSION_AUDIT_RETENTION_DAYS: int = 180  # 权限审计日志保留天数
     LOG_CLEANUP_INTERVAL_HOURS: int = 24  # 自动清理间隔（小时）
     

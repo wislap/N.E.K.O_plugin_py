@@ -1,6 +1,6 @@
 """
 日志清理服务
-自动清理过期的审核日志和沙箱日志
+自动清理过期的审核日志和权限审计日志
 """
 import asyncio
 import logging
@@ -12,7 +12,6 @@ from sqlalchemy import select, delete
 from app.core.config import settings
 from app.core.time import utc_now
 from app.models.plugin_submission import PluginReviewEvent
-from app.models.ai_sandbox_log import AISandboxLog
 from app.models.permission import PermissionAuditLog
 
 logger = logging.getLogger(__name__)
@@ -24,15 +23,13 @@ class LogCleanupService:
     
     功能：
     1. 自动清理过期的审核日志
-    2. 自动清理过期的沙箱日志
-    3. 自动清理过期的权限审计日志
-    4. 支持手动触发清理
+    2. 自动清理过期的权限审计日志
+    3. 支持手动触发清理
     """
     
     def __init__(self):
         # 从配置读取保留时间（天）
         self.review_log_retention_days = getattr(settings, 'REVIEW_LOG_RETENTION_DAYS', 90)
-        self.sandbox_log_retention_days = getattr(settings, 'SANDBOX_LOG_RETENTION_DAYS', 30)
         self.permission_audit_retention_days = getattr(settings, 'PERMISSION_AUDIT_RETENTION_DAYS', 180)
         
         # 自动清理间隔（小时）
@@ -95,7 +92,6 @@ class LogCleanupService:
         """
         stats = {
             "review_logs_deleted": 0,
-            "sandbox_logs_deleted": 0,
             "permission_audit_logs_deleted": 0,
             "total_deleted": 0,
             "cleanup_time": utc_now().isoformat()
@@ -106,15 +102,11 @@ class LogCleanupService:
             review_deleted = await self.cleanup_review_logs(db)
             stats["review_logs_deleted"] = review_deleted
             
-            # 清理沙箱日志
-            sandbox_deleted = await self.cleanup_sandbox_logs(db)
-            stats["sandbox_logs_deleted"] = sandbox_deleted
-            
             # 清理权限审计日志
             permission_deleted = await self.cleanup_permission_audit_logs(db)
             stats["permission_audit_logs_deleted"] = permission_deleted
             
-            stats["total_deleted"] = review_deleted + sandbox_deleted + permission_deleted
+            stats["total_deleted"] = review_deleted + permission_deleted
             
             logger.info(f"日志清理完成: {stats}")
             return stats
@@ -144,28 +136,6 @@ class LogCleanupService:
             logger.info(f"清理审核事件日志: 删除 {deleted_events} 条记录")
 
         return deleted_events
-    
-    async def cleanup_sandbox_logs(self, db: AsyncSession) -> int:
-        """
-        清理过期的沙箱执行日志
-        
-        Returns:
-            删除的记录数
-        """
-        cutoff_date = utc_now() - timedelta(days=self.sandbox_log_retention_days)
-        
-        result = await db.execute(
-            delete(AISandboxLog).where(
-                AISandboxLog.created_at < cutoff_date
-            )
-        )
-        deleted_count = result.rowcount
-        await db.commit()
-        
-        if deleted_count > 0:
-            logger.info(f"清理沙箱日志: 删除 {deleted_count} 条记录")
-        
-        return deleted_count
     
     async def cleanup_permission_audit_logs(self, db: AsyncSession) -> int:
         """
@@ -202,17 +172,12 @@ class LogCleanupService:
         result = await db.execute(select(func.count()).select_from(PluginReviewEvent))
         review_event_count = result.scalar()
         
-        # 沙箱日志统计
-        result = await db.execute(select(func.count()).select_from(AISandboxLog))
-        sandbox_count = result.scalar()
-        
         # 权限审计日志统计
         result = await db.execute(select(func.count()).select_from(PermissionAuditLog))
         permission_audit_count = result.scalar()
         
         # 计算即将被清理的日志数量
         cutoff_review = utc_now() - timedelta(days=self.review_log_retention_days)
-        cutoff_sandbox = utc_now() - timedelta(days=self.sandbox_log_retention_days)
         cutoff_permission = utc_now() - timedelta(days=self.permission_audit_retention_days)
         
         result = await db.execute(
@@ -220,12 +185,6 @@ class LogCleanupService:
             .where(PluginReviewEvent.created_at < cutoff_review)
         )
         review_expiring = result.scalar()
-        
-        result = await db.execute(
-            select(func.count()).select_from(AISandboxLog)
-            .where(AISandboxLog.created_at < cutoff_sandbox)
-        )
-        sandbox_expiring = result.scalar()
         
         result = await db.execute(
             select(func.count()).select_from(PermissionAuditLog)
@@ -236,20 +195,17 @@ class LogCleanupService:
         return {
             "current_counts": {
                 "plugin_review_events": review_event_count,
-                "sandbox_logs": sandbox_count,
                 "permission_audit_logs": permission_audit_count,
-                "total": review_event_count + sandbox_count + permission_audit_count
+                "total": review_event_count + permission_audit_count
             },
             "retention_settings": {
                 "review_logs_days": self.review_log_retention_days,
-                "sandbox_logs_days": self.sandbox_log_retention_days,
                 "permission_audit_days": self.permission_audit_retention_days
             },
             "expiring_soon": {
                 "review_logs": review_expiring,
-                "sandbox_logs": sandbox_expiring,
                 "permission_audit_logs": permission_expiring,
-                "total": review_expiring + sandbox_expiring + permission_expiring
+                "total": review_expiring + permission_expiring
             }
         }
     
@@ -264,7 +220,7 @@ class LogCleanupService:
         
         Args:
             db: 数据库会话
-            log_type: 日志类型 (review/sandbox/permission)
+            log_type: 日志类型 (review/permission)
             before_date: 删除此日期之前的日志
             
         Returns:
@@ -279,17 +235,6 @@ class LogCleanupService:
             deleted = result.rowcount
             await db.commit()
             logger.info(f"手动清理审核历史日志: 删除 {deleted} 条记录")
-            return deleted
-            
-        elif log_type == "sandbox":
-            result = await db.execute(
-                delete(AISandboxLog).where(
-                    AISandboxLog.created_at < before_date
-                )
-            )
-            deleted = result.rowcount
-            await db.commit()
-            logger.info(f"手动清理沙箱日志: 删除 {deleted} 条记录")
             return deleted
             
         elif log_type == "permission":

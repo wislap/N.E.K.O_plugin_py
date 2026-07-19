@@ -1,6 +1,6 @@
 # N.E.KO 插件市场后端
 
-基于 FastAPI + SQLAlchemy + SQLite 构建的插件市场后端 API，支持 AI 自动审核和 EC 代码签名。
+基于 FastAPI + SQLAlchemy + SQLite 构建的插件市场后端 API，支持可追踪的人工审核和 EC 代码签名。
 
 ## 技术栈
 
@@ -10,7 +10,6 @@
 - **Pydantic**: 数据验证和序列化
 - **Ory Hydra/Kratos**: OAuth2/OIDC 身份认证（本地 PoC）
 - **GitHub API**: 拉取仓库代码
-- **OpenAI API**: AI 自动审核
 - **ECDSA (P-256)**: 椭圆曲线数字签名
 
 ## 项目结构
@@ -41,8 +40,7 @@
 │   │   ├── review_service.py
 │   │   ├── version_service.py
 │   │   ├── github_service.py
-│   │   ├── ai_review_service.py
-│   │   ├── plugin_review_service.py
+│   │   ├── submission_review_service.py
 │   │   └── signature_service.py  # 签名服务
 │   └── routers/             # API 路由
 │       ├── auth.py
@@ -278,16 +276,20 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 | DELETE | `/api/v1/plugins/{id}` | 删除插件 | 是（所有者/管理员） |
 | POST | `/api/v1/plugins/{id}/download` | 记录下载 | 否 |
 
-### AI 审核流程
+### 插件投稿与审核
 
 | 方法 | 路径 | 描述 | 认证 |
 |------|------|------|------|
-| POST | `/api/v1/plugins/{id}/submit-review` | 提交插件审核 | 是 |
-| POST | `/api/v1/reviews/{id}/start-ai-review` | 开始 AI 审核 | 是 |
-| POST | `/api/v1/reviews/{id}/submit-revision` | 提交修改 | 是 |
-| POST | `/api/v1/reviews/{id}/manual-review` | 人工审核 | 是（管理员） |
-| GET | `/api/v1/plugins/{id}/review-history` | 审核历史 | 是 |
-| GET | `/api/v1/plugins/{id}/active-review` | 进行中的审核 | 是 |
+| POST | `/api/v1/review/submissions/drafts` | 创建投稿草稿 | 是 |
+| PUT | `/api/v1/review/submissions/{id}/draft` | 更新投稿草稿 | 是（所有者） |
+| POST | `/api/v1/review/submissions/{id}/submit` | 正式提交审核 | 是（所有者） |
+| POST | `/api/v1/review/submissions/{id}/revision` | 提交新的审核快照 | 是（所有者） |
+| GET | `/api/v1/review/submissions/mine` | 查看自己的投稿 | 是 |
+| GET | `/api/v1/review/submissions/{id}` | 查看投稿详情与审核历史 | 是（所有者/审核员） |
+| POST | `/api/v1/admin/review/submissions/{id}/start` | 开始人工审核 | 是（审核员） |
+| POST | `/api/v1/admin/review/cases/{id}/comments` | 添加结构化审核意见 | 是（审核员） |
+| POST | `/api/v1/admin/review/cases/{id}/approve` | 通过审核 | 是（审核员） |
+| POST | `/api/v1/admin/review/cases/{id}/reject` | 驳回审核 | 是（审核员） |
 
 ### 代码签名
 
@@ -320,52 +322,25 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 | POST | `/api/v1/signatures/verify` | 完整签名验证 | 否 |
 | POST | `/api/v1/signatures/verify-simple` | 简化哈希验证 | 否 |
 
-## AI 审核流程
+## 插件审核流程
 
 ### 审核阶段
 
 ```
-submitted → fetching → fetched → ai_reviewing → ai_reviewed
-                                              ↓
-                    ┌───────────────────────────────────────┐
-                    ↓                                       ↓
-            needs_revision ← revision_submitted      ai_approved → manual_reviewing → approved/rejected
-                    ↑_______________________________________|
+draft → submitted → in_review → closed
+           ↑             │
+           └── revision ─┘
 ```
 
 ### 审核步骤
 
-1. **提交审核** (`submit-review`)
-   - 提供 GitHub 仓库 URL 和分支
-   - 系统自动拉取代码
+1. 投稿者创建草稿并提交 GitHub 仓库和插件元数据。
+2. 审核员开启审核案件，按严重程度和目标区域添加结构化意见。
+3. 投稿者处理意见后可以提交新的快照；旧的开放审核案件会保留在历史中并标记为被取代。
+4. 未解决的 Critical 意见会阻止通过；Major 意见需要审核员明确确认后才能覆盖。
+5. 审核通过后创建或更新可发布的插件记录，驳回和重新打开操作均保留事件历史。
 
-2. **AI 自动审核** (`start-ai-review`)
-   - 拉取仓库代码和文件
-   - 分析 manifest.json
-   - 审核 README 文档
-   - 代码安全扫描
-   - 生成审核报告和评分
-
-3. **审核结果处理**
-   - **通过 (approve)**: AI 评分 ≥ 80 且无严重问题
-   - **需要修改 (needs_revision)**: 返回修改建议
-   - **拒绝 (reject)**: 存在严重安全问题
-   - **转人工 (manual_review)**: AI 不确定的情况
-
-4. **修改和重新审核** (`submit-revision`)
-   - 开发者根据反馈修改代码
-   - 重新提交进行 AI 审核
-
-5. **人工审核** (`manual-review`)
-   - 管理员进行最终审核
-   - 可以批准、拒绝或要求修改
-
-### AI 评分维度
-
-- **安全性 (40%)**: 代码安全、依赖安全、权限检查
-- **代码质量 (25%)**: 代码规范、可维护性、性能
-- **文档完整性 (20%)**: README、注释、示例
-- **功能性 (15%)**: 功能实现、兼容性
+当前版本只实现上述人工审核流程。自动化静态检查和 AI 辅助评审尚未接入投稿状态机，也没有对外提供 AI 审核接口。
 
 ## 代码签名系统
 
@@ -468,8 +443,6 @@ Market 管理后台只负责本站成员列表和 `is_active` 访问开关。权
 ### 可选配置
 
 - `GITHUB_TOKEN`: GitHub Personal Access Token（用于私有仓库）
-- `AI_API_KEY`: OpenAI API Key（用于 AI 审核）
-- `AI_MODEL`: AI 模型名称（默认 gpt-4）
 - `DATABASE_URL`: 数据库连接字符串（默认 SQLite）
 
 ## License

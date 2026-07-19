@@ -33,9 +33,7 @@ MARKET_TEST_PERMISSIONS = {
     "system:settings", "system:smtp", "system:logs", "system:role",
     "system:permission_definition", "system:user", "plugin:review",
     "plugin:manage", "plugin:category", "plugin:zone", "plugin:signature",
-    "plugin:submit_logs", "plugin:ai_review", "ai:settings", "ai:api_uri",
-    "ai:api_key", "ai:prompt", "ai:model", "ai:logs", "ai:stats",
-    "ai:review_model",
+    "plugin:submit_logs",
 }
 @pytest_asyncio.fixture()
 async def db_session() -> AsyncIterator[AsyncSession]:
