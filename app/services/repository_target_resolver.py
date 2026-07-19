@@ -65,7 +65,7 @@ class GitHubRepositoryTargetResolver:
                     if not ref:
                         raise ValueError("GitHub 仓库缺少默认分支")
 
-                selector = claimed or ref
+                selector = ref or claimed
                 commit_response = await client.get(
                     f"/repos/{owner}/{repository}/commits/{quote(selector, safe='')}"
                 )
