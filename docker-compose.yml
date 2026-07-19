@@ -15,8 +15,6 @@ services:
       ORY_REQUIRED_SCOPES: '["openid"]'
       ACCOUNT_SUMMARY_INTERNAL_TOKEN: local-dev-account-summary-token
       EMAIL_DELIVERY_MODE: log
-      AI_API_BASE: https://api.openai.com/v1
-      AI_MODEL: gpt-4
     volumes:
       - .:/app
       - backend_data:/data

@@ -200,7 +200,6 @@ export interface Notification {
 
 export interface LogStats {
   review_logs?: number;
-  sandbox_logs?: number;
   permission_audit_logs?: number;
   total_logs?: number;
   [key: string]: number | string | undefined;

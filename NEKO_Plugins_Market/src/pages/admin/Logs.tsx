@@ -10,7 +10,6 @@ import { getErrorMessage, notifySuccess, reportError } from "@/lib/error-reporti
 const logTypes = [
   { value: "all", label: "全部日志" },
   { value: "review", label: "审核日志" },
-  { value: "sandbox", label: "沙箱日志" },
   { value: "permission", label: "权限审计日志" }
 ];
 

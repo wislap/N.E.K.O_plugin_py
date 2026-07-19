@@ -93,7 +93,6 @@ async def get_retention_settings(
 
     return {
         "review_log_retention_days": settings.REVIEW_LOG_RETENTION_DAYS,
-        "sandbox_log_retention_days": settings.SANDBOX_LOG_RETENTION_DAYS,
         "permission_audit_retention_days": settings.PERMISSION_AUDIT_RETENTION_DAYS,
         "cleanup_interval_hours": settings.LOG_CLEANUP_INTERVAL_HOURS,
     }
