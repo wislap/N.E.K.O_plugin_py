@@ -37,6 +37,36 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  review-worker:
+    image: neko-plugin-market-review-worker:prod
+    build:
+      context: .
+      dockerfile: Dockerfile.review-worker.prod
+      args:
+        PYPI_INDEX_URL: ${PYPI_INDEX_URL:-}
+    env_file:
+      - .env.production
+    environment:
+      REVIEW_WORKSPACE_ROOT: /var/lib/neko-review-workspaces
+      REVIEW_DOCKER_WORKSPACE_ROOT: ${MARKET_REVIEW_WORKSPACE_ROOT:?MARKET_REVIEW_WORKSPACE_ROOT is required}
+    volumes:
+      - market_data:/data
+      - ${MARKET_REVIEW_WORKSPACE_ROOT:?MARKET_REVIEW_WORKSPACE_ROOT is required}:/var/lib/neko-review-workspaces
+      - ${MARKET_DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    stop_grace_period: 15m
+    restart: unless-stopped
+
   frontend:
     build:
       context: ./NEKO_Plugins_Market

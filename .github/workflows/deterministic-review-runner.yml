@@ -16,6 +16,8 @@ on:
       - "app/services/review_job_service.py"
       - "app/services/review_job_worker.py"
       - "config/review/ruff.toml"
+      - "Dockerfile.review-worker.prod"
+      - "docker-compose.prod.yml"
       - "scripts/run_deterministic_review.py"
       - "scripts/run_review_worker.py"
       - "tests/test_deterministic_review_job.py"
@@ -23,6 +25,8 @@ on:
       - "tests/test_review_evidence.py"
       - "tests/test_review_evidence_migration.py"
       - "tests/test_review_jobs.py"
+      - "tests/test_review_worker_cli.py"
+      - "tests/test_production_review_worker.py"
       - "uv.lock"
   push:
     branches: [main]
@@ -40,6 +44,8 @@ on:
       - "app/services/review_job_service.py"
       - "app/services/review_job_worker.py"
       - "config/review/ruff.toml"
+      - "Dockerfile.review-worker.prod"
+      - "docker-compose.prod.yml"
       - "scripts/run_deterministic_review.py"
       - "scripts/run_review_worker.py"
       - "tests/test_deterministic_review_job.py"
@@ -47,6 +53,8 @@ on:
       - "tests/test_review_evidence.py"
       - "tests/test_review_evidence_migration.py"
       - "tests/test_review_jobs.py"
+      - "tests/test_review_worker_cli.py"
+      - "tests/test_production_review_worker.py"
       - "uv.lock"
   workflow_dispatch:
 
@@ -81,6 +89,19 @@ jobs:
           tests/test_review_evidence.py
           tests/test_review_evidence_migration.py
           tests/test_review_jobs.py
+          tests/test_review_worker_cli.py
+          tests/test_production_review_worker.py
+
+      - name: Build the dedicated production review worker
+        run: |
+          docker build \
+            --file Dockerfile.review-worker.prod \
+            --tag neko-market-review-worker-ci .
+          docker run --rm \
+            --entrypoint sh \
+            --env ENVIRONMENT=development \
+            neko-market-review-worker-ci \
+            -c 'git --version && docker --version && python -c "from app.services.review_job_worker import ReviewJobWorker; print(ReviewJobWorker.__name__)"'
 
       - name: Verify the pinned Ruff sandbox image
         env:

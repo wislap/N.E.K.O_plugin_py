@@ -88,11 +88,13 @@ def target(repo_url: str = "https://github.com/Project-N-E-K-O/n.e.k.o_plugin_de
 def runner(
     executor: FakeExecutor,
     inspector: FakeRepositoryInspector | None = None,
+    *,
+    config: ReviewRunnerConfig | None = None,
 ) -> DeterministicReviewRunner:
     return DeterministicReviewRunner(
         executor=executor,
         repository_inspector=inspector or FakeRepositoryInspector(),
-        config=ReviewRunnerConfig(ruff_image=RUFF_IMAGE),
+        config=config or ReviewRunnerConfig(ruff_image=RUFF_IMAGE),
         clock=lambda: datetime(2026, 7, 19, 7, 30, tzinfo=UTC),
     )
 
@@ -171,6 +173,45 @@ def test_runner_records_a_pass_when_ruff_returns_no_findings():
 
     assert report.status is ReviewEvidenceStatus.PASSED
     assert report.findings == ()
+
+
+def test_runner_maps_an_isolated_worker_workspace_to_the_docker_host(tmp_path: Path):
+    executor = FakeExecutor(ruff_result=CommandResult(0, "[]", ""))
+    container_root = tmp_path / "worker-workspaces"
+    container_root.mkdir()
+    host_root = Path("/srv/neko-market-review-workspaces")
+
+    report = runner(
+        executor,
+        config=ReviewRunnerConfig(
+            ruff_image=RUFF_IMAGE,
+            workspace_root=container_root,
+            docker_workspace_root=host_root,
+        ),
+    ).run(target(), external_run_id="worker-20260719-001")
+
+    assert report.status is ReviewEvidenceStatus.PASSED
+    docker = next(call[0] for call in executor.calls if call[0][:2] == ["docker", "run"])
+    workspace_mount = next(argument for argument in docker if argument.startswith("--mount="))
+    assert workspace_mount.startswith(
+        f"--mount=type=bind,src={host_root}/neko-plugin-review-"
+    )
+    assert workspace_mount.endswith("/workspace,dst=/workspace,readonly")
+    assert str(container_root) not in workspace_mount
+
+
+def test_runner_rejects_relative_worker_workspace_roots():
+    executor = FakeExecutor(ruff_result=CommandResult(0, "[]", ""))
+
+    with pytest.raises(ValueError, match="workspace root must be absolute"):
+        runner(
+            executor,
+            config=ReviewRunnerConfig(
+                ruff_image=RUFF_IMAGE,
+                workspace_root=Path("relative/workspaces"),
+                docker_workspace_root=Path("/srv/neko-market-review-workspaces"),
+            ),
+        )
 
 
 def test_runner_refuses_a_checkout_that_does_not_match_the_snapshot_commit():

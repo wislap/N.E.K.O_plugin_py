@@ -212,7 +212,20 @@ scripts/prod_compose.sh up
 - FastAPI 后端生产启动；
 - Alembic 一次性迁移任务；
 - SQLite `/data/plugin_market.db` 持久 volume；
+- 独立确定性审核 worker（共享 Market 数据卷，但独占 Docker socket 与投稿工作目录）；
 - 在线备份 profile。
+
+启动前创建 worker 的宿主机隔离目录，并将同一绝对路径写入
+`MARKET_REVIEW_WORKSPACE_ROOT`：
+
+```bash
+sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" \
+  /srv/neko-plugin-market/review-workspaces
+```
+
+只有 `review-worker` 服务挂载 Docker socket。backend、frontend 与 Caddy
+都不挂载 socket 或投稿目录；worker checkout 完成后以只读方式交给无网络、
+零 capability 且资源受限的固定 Ruff 镜像。
 
 在线备份：
 
@@ -363,7 +376,15 @@ GET  /api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jo
 
 Market Web 只持久化任务，不运行 Git、Docker 或投稿代码。独立 worker 从同一数据库原子领取任务；每个快照最多存在一个 queued/running 任务，运行任务带有可过期 lease，旧 worker 不能提交已经被接管的结果。
 
-可信运行主机可持续运行 worker：
+生产 Compose 默认持续运行专用 worker：
+
+```bash
+scripts/prod_compose.sh up
+docker compose --env-file .env.production -f docker-compose.prod.yml \
+  logs -f review-worker
+```
+
+宿主机直接运行 CLI 仍可用于诊断：
 
 ```bash
 ENVIRONMENT=production uv run python scripts/run_review_worker.py \

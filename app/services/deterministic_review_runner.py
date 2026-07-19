@@ -102,6 +102,8 @@ class ReviewRunnerConfig:
     max_report_bytes: int = 5 * 1024 * 1024
     max_stderr_bytes: int = 64 * 1024
     max_findings: int = 500
+    workspace_root: Path | None = None
+    docker_workspace_root: Path | None = None
 
 
 class GitHubRepositoryInspector:
@@ -289,6 +291,21 @@ class DeterministicReviewRunner:
         )
         self.config = config or ReviewRunnerConfig()
         self.clock = clock or (lambda: datetime.now(UTC))
+        if self.config.workspace_root is not None:
+            if not self.config.workspace_root.is_absolute():
+                raise ValueError("review workspace root must be absolute")
+            if (
+                not self.config.workspace_root.is_dir()
+                or self.config.workspace_root.is_symlink()
+            ):
+                raise ValueError("review workspace root must be a real directory")
+        if self.config.docker_workspace_root is not None:
+            if self.config.workspace_root is None:
+                raise ValueError(
+                    "Docker workspace root requires a review workspace root"
+                )
+            if not self.config.docker_workspace_root.is_absolute():
+                raise ValueError("Docker workspace root must be absolute")
         if (
             not PINNED_RUFF_IMAGE.fullmatch(self.config.ruff_image)
             or self.config.ruff_image != DEFAULT_RUFF_IMAGE
@@ -331,7 +348,10 @@ class DeterministicReviewRunner:
             timeout_seconds=self.config.metadata_timeout_seconds,
         )
 
-        with TemporaryDirectory(prefix="neko-plugin-review-") as temporary:
+        with TemporaryDirectory(
+            prefix="neko-plugin-review-",
+            dir=self.config.workspace_root,
+        ) as temporary:
             workspace = Path(temporary) / "workspace"
             self._checkout(repository_url, commit_sha, workspace)
             self._validate_workspace_budget(workspace)
@@ -456,6 +476,12 @@ class DeterministicReviewRunner:
                 raise RunnerError("plugin repository exceeds the review size limit")
 
     def _ruff_command(self, workspace: Path, container_name: str) -> list[str]:
+        docker_workspace = workspace
+        if self.config.workspace_root is not None:
+            relative_workspace = workspace.relative_to(self.config.workspace_root)
+            docker_workspace = (
+                self.config.docker_workspace_root or self.config.workspace_root
+            ) / relative_workspace
         return [
             "docker",
             "run",
@@ -470,7 +496,7 @@ class DeterministicReviewRunner:
             "--cpus=1",
             "--user=65534:65534",
             "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m",
-            f"--mount=type=bind,src={workspace},dst=/workspace,readonly",
+            f"--mount=type=bind,src={docker_workspace},dst=/workspace,readonly",
             "--workdir=/workspace",
             self.config.ruff_image,
             "check",
