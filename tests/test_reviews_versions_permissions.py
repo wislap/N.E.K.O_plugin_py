@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Plugin, PluginLike, Review
 from app.services.notification_service import NotificationService
 from tests.conftest import create_test_user
+from tests.review_test_helpers import record_deterministic_review_evidence
 
 
 pytestmark = pytest.mark.asyncio
@@ -15,7 +16,13 @@ async def login(client: AsyncClient, username: str, password: str = "Str0ngPass!
     return f"test-ory-token:{username}"
 
 
-async def create_plugin(client: AsyncClient, owner_token: str, admin_token: str, slug: str = "owned-plugin") -> dict:
+async def create_plugin(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    owner_token: str,
+    admin_token: str,
+    slug: str = "owned-plugin",
+) -> dict:
     repo_slug = slug.replace("-", "_")
     draft_response = await client.post(
         "/api/v1/review/submissions/drafts",
@@ -36,6 +43,10 @@ async def create_plugin(client: AsyncClient, owner_token: str, admin_token: str,
         headers={"Authorization": f"Bearer {owner_token}"},
     )
     assert submit_response.status_code == 200
+    await record_deterministic_review_evidence(
+        db_session,
+        draft["current_snapshot_id"],
+    )
 
     start_response = await client.post(
         f"/api/v1/admin/review/submissions/{draft['id']}/start",
@@ -71,7 +82,7 @@ async def test_reviews_require_login_and_owner_for_mutations(
     reviewer_token = await login(client, "reviewer")
     other_token = await login(client, "other")
     admin_token = await login(client, "admin")
-    plugin = await create_plugin(client, owner_token, admin_token, "review-target")
+    plugin = await create_plugin(client, db_session, owner_token, admin_token, "review-target")
 
     anonymous_create = await client.post(
         f"/api/v1/plugins/{plugin['id']}/reviews",
@@ -128,7 +139,7 @@ async def test_review_create_rolls_back_when_notification_fails(
     owner_token = await login(client, "atomic_review_owner")
     reviewer_token = await login(client, "atomic_reviewer")
     admin_token = await login(client, "atomic_review_admin")
-    plugin = await create_plugin(client, owner_token, admin_token, "atomic-review-create")
+    plugin = await create_plugin(client, db_session, owner_token, admin_token, "atomic-review-create")
 
     def fail_add(*args, **kwargs):
         raise RuntimeError("notification boom")
@@ -163,7 +174,7 @@ async def test_review_update_keeps_comment_text_without_rating(
     owner_token = await login(client, "atomic_update_owner")
     reviewer_token = await login(client, "atomic_update_reviewer")
     admin_token = await login(client, "atomic_update_admin")
-    plugin = await create_plugin(client, owner_token, admin_token, "atomic-review-update")
+    plugin = await create_plugin(client, db_session, owner_token, admin_token, "atomic-review-update")
 
     create_response = await client.post(
         f"/api/v1/plugins/{plugin['id']}/reviews",
@@ -197,7 +208,7 @@ async def test_plugin_like_toggle_updates_user_state_and_count(
     owner_token = await login(client, "like_owner")
     liker_token = await login(client, "liker")
     admin_token = await login(client, "like_admin")
-    plugin = await create_plugin(client, owner_token, admin_token, "like-target")
+    plugin = await create_plugin(client, db_session, owner_token, admin_token, "like-target")
 
     anonymous_like = await client.put(f"/api/v1/plugins/{plugin['id']}/like?liked=true")
     assert anonymous_like.status_code in {401, 403}
@@ -254,7 +265,7 @@ async def test_unverified_email_blocks_user_write_actions(
     owner_token = await login(client, "verified_owner")
     unverified_token = await login(client, "unverified_member")
     admin_token = await login(client, "verified_admin")
-    plugin = await create_plugin(client, owner_token, admin_token, "unverified-write-target")
+    plugin = await create_plugin(client, db_session, owner_token, admin_token, "unverified-write-target")
 
     draft_response = await client.post(
         "/api/v1/review/submissions/drafts",
@@ -296,7 +307,7 @@ async def test_versions_require_plugin_owner_or_admin(
 
     owner_token = await login(client, "owner")
     admin_token = await login(client, "admin")
-    plugin = await create_plugin(client, owner_token, admin_token, "version-target")
+    plugin = await create_plugin(client, db_session, owner_token, admin_token, "version-target")
 
     legacy_create = await client.post(
         f"/api/v1/plugins/{plugin['id']}/versions",

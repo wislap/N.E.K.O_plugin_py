@@ -12,6 +12,7 @@ export const reviewKeys = {
   overview: ["admin", "review", "overview"] as const,
   submissions: (params: Record<string, unknown>) => ["admin", "review", "submissions", params] as const,
   submission: (submissionId: number | null) => ["admin", "review", "submission", submissionId] as const,
+  approvalGate: (submissionId: number | null) => ["admin", "review", "approval-gate", submissionId] as const,
   evidence: (submissionId: number | null, snapshotId: number | null) => [
     "admin", "review", "evidence", submissionId, snapshotId
   ] as const,
@@ -46,6 +47,18 @@ export function useReviewSubmission(submissionId: number | null) {
     queryFn: () => adminApi.getReviewSubmission(submissionId as number),
     enabled: submissionId !== null,
     staleTime: 60 * 1000
+  });
+}
+
+export function useReviewApprovalGate(submissionId: number | null) {
+  return useQuery({
+    queryKey: reviewKeys.approvalGate(submissionId),
+    queryFn: () => adminApi.getReviewApprovalGate(submissionId as number),
+    enabled: submissionId !== null,
+    refetchInterval: (query) => (
+      query.state.data?.status === "waiting" ? 2000 : false
+    ),
+    staleTime: 1000
   });
 }
 
@@ -136,6 +149,9 @@ export function useReviewMutations(selectedSubmissionId: number | null) {
       queryClient.invalidateQueries({ queryKey: ["admin", "review", "submissions"] }),
       selectedSubmissionId
         ? queryClient.invalidateQueries({ queryKey: reviewKeys.submission(selectedSubmissionId) })
+        : Promise.resolve(),
+      selectedSubmissionId
+        ? queryClient.invalidateQueries({ queryKey: reviewKeys.approvalGate(selectedSubmissionId) })
         : Promise.resolve()
     ]);
   };
@@ -158,6 +174,9 @@ export function useReviewMutations(selectedSubmissionId: number | null) {
           }),
           queryClient.invalidateQueries({
             queryKey: reviewKeys.evidence(variables.submissionId, variables.snapshotId)
+          }),
+          queryClient.invalidateQueries({
+            queryKey: reviewKeys.approvalGate(variables.submissionId)
           })
         ]);
       }

@@ -6,6 +6,7 @@ export type {
   User
 } from "@/services/types";
 import type { ReviewJobStatus } from "@/admin/reviewJobStatus";
+import type { ReviewApprovalStatus } from "@/admin/reviewApprovalStatus";
 
 export interface UserPermissions {
   user_id: number;
@@ -84,6 +85,27 @@ export interface ReviewCounts {
   minor: number;
   nitpick: number;
   unresolved: number;
+}
+
+export interface ReviewGateIssue {
+  code: string;
+  message: string;
+  count?: number | null;
+  overrideable: boolean;
+}
+
+export interface ReviewApprovalGate {
+  status: ReviewApprovalStatus;
+  can_approve: boolean;
+  override_allowed: boolean;
+  automated_check: {
+    state: "not_started" | "queued" | "running" | "passed" | "failed" | "error";
+    finding_count: number;
+    evidence_run_id?: number | null;
+  };
+  human_review: ReviewCounts;
+  blockers: ReviewGateIssue[];
+  warnings: ReviewGateIssue[];
 }
 
 export interface ReviewSubmission {

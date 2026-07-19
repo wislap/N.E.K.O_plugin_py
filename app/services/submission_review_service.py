@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -41,6 +40,8 @@ from app.services.repository_target_resolver import (
     repository_target_resolver,
 )
 from app.services.review_job_service import ReviewJobService
+from app.services.review_approval_policy import ReviewApprovalPolicy, review_approval_policy
+from app.services.review_comment_summary import summarize_review_comments
 from app.utils.plugin_validator import PluginValidator, validate_plugin_repo
 
 
@@ -68,11 +69,13 @@ class SubmissionReviewService:
         *,
         target_resolver: GitHubRepositoryTargetResolver = repository_target_resolver,
         review_job_service: ReviewJobService | None = None,
+        approval_policy: ReviewApprovalPolicy = review_approval_policy,
         auto_enqueue_on_submit: bool | None = None,
         auto_enqueue_on_revision: bool | None = None,
     ):
         self.repository_target_resolver = target_resolver
         self.review_job_service = review_job_service or ReviewJobService()
+        self.approval_policy = approval_policy
         self.auto_enqueue_on_submit = (
             settings.REVIEW_AUTO_ENQUEUE_ON_SUBMIT
             if auto_enqueue_on_submit is None
@@ -440,14 +443,19 @@ class SubmissionReviewService:
         force: bool = False,
     ) -> PluginSubmission:
         self._require_open_case(review_case)
-        counts = self.count_comments(review_case.comments)
-        if counts.critical > 0:
-            raise ValueError("仍有未解决的 critical 评论，不能通过")
-        if counts.major > 0 and not force:
-            raise ValueError("仍有未解决的 major 评论；如确认通过请使用 force=true")
         submission = await self.get_submission(db, review_case.submission_id)
         if submission is None or submission.current_snapshot is None:
             raise ValueError("申请不存在或缺少快照")
+        gate = await self.approval_policy.evaluate(
+            db,
+            submission=submission,
+            review_case=review_case,
+        )
+        if not gate.can_approve:
+            if not (force and gate.override_allowed):
+                raise ValueError("；".join(blocker.message for blocker in gate.blockers))
+            if not summary or not summary.strip():
+                raise ValueError("例外通过必须填写审核结论摘要")
 
         async with commit_or_rollback(db):
             plugin = await self._ensure_approved_plugin(db, submission)
@@ -467,7 +475,16 @@ class SubmissionReviewService:
                 case_id=review_case.id,
                 actor_id=actor_id,
                 event_type=ReviewEventType.APPROVED,
-                payload={"summary": summary, "plugin_id": plugin.id},
+                payload={
+                    "summary": summary,
+                    "plugin_id": plugin.id,
+                    "override": force and gate.override_allowed,
+                    "overridden_blockers": [
+                        blocker.code for blocker in gate.blockers
+                    ]
+                    if force and gate.override_allowed
+                    else [],
+                },
             )
         return await self._reload_submission(db, submission.id)
 
@@ -698,15 +715,7 @@ class SubmissionReviewService:
 
     @staticmethod
     def count_comments(comments: list[PluginReviewComment]) -> ReviewCounts:
-        unresolved = [comment for comment in comments if not bool(comment.is_resolved)]
-        counts = Counter(comment.severity for comment in unresolved)
-        return ReviewCounts(
-            critical=counts[ReviewCommentSeverity.CRITICAL],
-            major=counts[ReviewCommentSeverity.MAJOR],
-            minor=counts[ReviewCommentSeverity.MINOR],
-            nitpick=counts[ReviewCommentSeverity.NITPICK],
-            unresolved=len(unresolved),
-        )
+        return summarize_review_comments(comments)
 
     def enrich_submission(self, submission: PluginSubmission) -> PluginSubmission:
         if submission.current_review_case:

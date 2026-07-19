@@ -1,10 +1,17 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Plugin, PluginStatus
+from app.models.plugin_submission import ReviewCommentSeverity
+from app.models.review_evidence import ReviewEvidenceStatus
+from app.services.review_evidence_service import ReviewEvidenceFindingInput
+from app.services.review_job_service import ReviewJobService
 from tests.conftest import create_test_user, grant_permission
+from tests.review_test_helpers import record_deterministic_review_evidence
 
 
 pytestmark = pytest.mark.asyncio
@@ -59,6 +66,23 @@ async def create_submitted_review(
     return submitted
 
 
+async def record_deterministic_result(
+    db_session: AsyncSession,
+    submission: dict,
+    *,
+    status: ReviewEvidenceStatus = ReviewEvidenceStatus.PASSED,
+    external_run_id: str | None = None,
+    findings: tuple[ReviewEvidenceFindingInput, ...] = (),
+) -> None:
+    await record_deterministic_review_evidence(
+        db_session,
+        submission["current_snapshot_id"],
+        status=status,
+        external_run_id=external_run_id,
+        findings=findings,
+    )
+
+
 async def test_review_workspace_contract_blocks_critical_then_approves(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -70,6 +94,7 @@ async def test_review_workspace_contract_blocks_critical_then_approves(
     owner_token = await login(client, "workspace_owner")
     reviewer_token = await login(client, "workspace_reviewer")
     submitted = await create_submitted_review(client, owner_token)
+    await record_deterministic_result(db_session, submitted)
 
     overview_response = await client.get(
         "/api/v1/admin/review/overview",
@@ -116,7 +141,7 @@ async def test_review_workspace_contract_blocks_critical_then_approves(
         json={"summary": "try approve"},
     )
     assert blocked_response.status_code == 400
-    assert "critical" in blocked_response.json()["detail"]
+    assert "Critical" in blocked_response.json()["detail"]
 
     resolve_response = await client.post(
         f"/api/v1/admin/review/comments/{comment['id']}/resolve",
@@ -157,6 +182,190 @@ async def test_review_workspace_contract_blocks_critical_then_approves(
     ]
 
 
+async def test_failed_deterministic_check_blocks_approval_even_when_force_is_requested(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "gate_owner", "gate-owner@example.com")
+    reviewer = await create_test_user(db_session, "gate_reviewer", "gate-reviewer@example.com")
+    await grant_permission(db_session, reviewer, "plugin:review")
+
+    submitted = await create_submitted_review(
+        client,
+        await login(client, "gate_owner"),
+        slug="gate-failed-ruff",
+    )
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(await login(client, "gate_reviewer")),
+        json={},
+    )
+    assert started.status_code == 200
+    case_id = started.json()["current_review_case_id"]
+
+    await record_deterministic_result(
+        db_session,
+        submitted,
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="gate-failed-ruff-1",
+        findings=(
+            ReviewEvidenceFindingInput(
+                tool="ruff",
+                rule_id="F401",
+                severity=ReviewCommentSeverity.MINOR,
+                target_path="plugin.py",
+                start_line=1,
+                message="Imported name is unused",
+            ),
+        ),
+    )
+
+    gate_response = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(await login(client, "gate_reviewer")),
+    )
+    assert gate_response.status_code == 200
+    gate = gate_response.json()
+    assert gate == {
+        "status": "blocked",
+        "can_approve": False,
+        "override_allowed": False,
+        "automated_check": {
+            "state": "failed",
+            "finding_count": 1,
+            "evidence_run_id": gate["automated_check"]["evidence_run_id"],
+        },
+        "human_review": {
+            "critical": 0,
+            "major": 0,
+            "minor": 0,
+            "nitpick": 0,
+            "unresolved": 0,
+        },
+        "blockers": [
+            {
+                "code": "deterministic_check_failed",
+                "message": "确定性代码检查未通过（1 项）",
+                "count": 1,
+                "overrideable": False,
+            }
+        ],
+        "warnings": [],
+    }
+
+    approve_response = await client.post(
+        f"/api/v1/admin/review/cases/{case_id}/approve",
+        headers=auth(await login(client, "gate_reviewer")),
+        json={"summary": "force must not bypass Ruff", "force": True},
+    )
+    assert approve_response.status_code == 400
+    assert "确定性代码检查未通过" in approve_response.json()["detail"]
+
+
+async def test_approval_gate_waits_for_the_current_snapshot_and_becomes_ready_after_pass(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "ready_owner", "ready-owner@example.com")
+    reviewer = await create_test_user(db_session, "ready_reviewer", "ready-reviewer@example.com")
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, "ready_owner")
+    reviewer_token = await login(client, "ready_reviewer")
+    submitted = await create_submitted_review(
+        client,
+        owner_token,
+        slug="gate-ready-after-pass",
+    )
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(reviewer_token),
+        json={},
+    )
+    assert started.status_code == 200
+
+    waiting_response = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    assert waiting_response.status_code == 200
+    waiting = waiting_response.json()
+    assert waiting["status"] == "waiting"
+    assert waiting["can_approve"] is False
+    assert waiting["automated_check"]["state"] == "not_started"
+    assert [blocker["code"] for blocker in waiting["blockers"]] == [
+        "deterministic_check_missing"
+    ]
+
+    await record_deterministic_result(db_session, submitted)
+    ready_response = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    assert ready_response.status_code == 200
+    ready = ready_response.json()
+    assert ready["status"] == "ready"
+    assert ready["can_approve"] is True
+    assert ready["automated_check"]["state"] == "passed"
+    assert ready["blockers"] == []
+
+
+async def test_approval_gate_distinguishes_a_pending_check_from_runner_failure(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "error_owner", "error-owner@example.com")
+    reviewer = await create_test_user(db_session, "error_reviewer", "error-reviewer@example.com")
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, "error_owner")
+    reviewer_token = await login(client, "error_reviewer")
+    submitted = await create_submitted_review(
+        client,
+        owner_token,
+        slug="gate-runner-error",
+    )
+
+    enqueued = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/snapshots/{submitted['current_snapshot_id']}/jobs",
+        headers=auth(reviewer_token),
+    )
+    assert enqueued.status_code == 202
+
+    pending_response = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    assert pending_response.status_code == 200
+    assert pending_response.json()["status"] == "waiting"
+    assert pending_response.json()["automated_check"]["state"] == "queued"
+
+    now = datetime(2026, 7, 19, 12, 30, tzinfo=UTC)
+    job_service = ReviewJobService()
+    claimed = await job_service.claim_next(
+        db_session,
+        worker_id="gate-test-worker",
+        now=now,
+        lease_duration=timedelta(minutes=15),
+    )
+    assert claimed is not None
+    await job_service.fail(
+        db_session,
+        job_id=claimed.id,
+        lease_token=claimed.lease_token,
+        message="Docker daemon unavailable",
+        now=now + timedelta(seconds=1),
+    )
+
+    error_response = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    assert error_response.status_code == 200
+    gate = error_response.json()
+    assert gate["status"] == "attention"
+    assert gate["automated_check"]["state"] == "error"
+    assert gate["blockers"][0]["code"] == "deterministic_check_error"
+
+
 async def test_review_workspace_major_requires_force_and_reopen_keeps_history(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -167,6 +376,7 @@ async def test_review_workspace_major_requires_force_and_reopen_keeps_history(
     owner_token = await login(client, "workspace_owner2")
     reviewer_token = await login(client, "workspace_reviewer2")
     submitted = await create_submitted_review(client, owner_token, slug="workspace-major")
+    await record_deterministic_result(db_session, submitted)
 
     start_response = await client.post(
         f"/api/v1/admin/review/submissions/{submitted['id']}/start",
@@ -194,7 +404,15 @@ async def test_review_workspace_major_requires_force_and_reopen_keeps_history(
         json={"summary": "approve without force"},
     )
     assert blocked_response.status_code == 400
-    assert "major" in blocked_response.json()["detail"]
+    assert "Major" in blocked_response.json()["detail"]
+
+    missing_override_reason = await client.post(
+        f"/api/v1/admin/review/cases/{case_id}/approve",
+        headers=auth(reviewer_token),
+        json={"force": True},
+    )
+    assert missing_override_reason.status_code == 400
+    assert "必须填写审核结论摘要" in missing_override_reason.json()["detail"]
 
     approve_response = await client.post(
         f"/api/v1/admin/review/cases/{case_id}/approve",

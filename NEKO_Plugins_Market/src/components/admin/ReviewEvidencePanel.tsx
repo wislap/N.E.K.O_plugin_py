@@ -52,7 +52,7 @@ export function ReviewEvidencePanel({
         <div>
           <CardTitle className="flex items-center gap-2 text-base">
             <FileCheck2 className="h-4 w-4" />
-            自动审核证据
+            自动检查
           </CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
             {jobsLoading ? "正在读取任务状态…" : jobsError ? "任务状态读取失败" : action.statusLabel}
@@ -76,7 +76,7 @@ export function ReviewEvidencePanel({
         {isLoading && <Skeleton className="h-20 w-full" />}
         {isError && (
           <div className="rounded-md border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
-            自动审核证据读取失败；这不会改变人工审核状态。
+            自动检查结果读取失败。
           </div>
         )}
         {jobsError && (
@@ -86,7 +86,7 @@ export function ReviewEvidencePanel({
         )}
         {!isLoading && !isError && runs.length === 0 && (
           <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-            当前快照尚无已验证的自动检查报告。人工审核仍可继续。
+            当前快照尚无已验证的自动检查报告。
           </div>
         )}
         {latestJob?.status === "failed" && latestJob.failure_message && (
