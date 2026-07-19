@@ -229,6 +229,18 @@ export interface ReviewJob {
   completed_at?: string | null;
 }
 
+export interface ReviewMaintenanceStats {
+  job_count: number;
+  evidence_run_count: number;
+  finding_count: number;
+  waiver_count: number;
+  cleanup_eligible_job_count: number;
+  cleanup_eligible_evidence_run_count: number;
+  keep_runs_per_snapshot: number;
+  job_retention_days: number;
+  evidence_retention_days: number;
+}
+
 export interface ReviewCommentPayload {
   severity: ReviewComment["severity"];
   target_area: ReviewComment["target_area"];

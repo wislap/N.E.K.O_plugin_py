@@ -10,6 +10,7 @@ import {
 
 export const reviewKeys = {
   overview: ["admin", "review", "overview"] as const,
+  maintenance: ["admin", "review", "maintenance"] as const,
   submissions: (params: Record<string, unknown>) => ["admin", "review", "submissions", params] as const,
   submission: (submissionId: number | null) => ["admin", "review", "submission", submissionId] as const,
   approvalGate: (submissionId: number | null) => ["admin", "review", "approval-gate", submissionId] as const,
@@ -29,6 +30,14 @@ export function useReviewOverview() {
     queryKey: reviewKeys.overview,
     queryFn: adminApi.getReviewOverview,
     staleTime: 120 * 1000
+  });
+}
+
+export function useReviewMaintenanceStats() {
+  return useQuery({
+    queryKey: reviewKeys.maintenance,
+    queryFn: adminApi.getReviewMaintenanceStats,
+    staleTime: 60 * 1000
   });
 }
 

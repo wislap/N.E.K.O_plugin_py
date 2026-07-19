@@ -29,6 +29,7 @@ import {
   useReviewApprovalGate,
   useReviewEvidence,
   useReviewJobs,
+  useReviewMaintenanceStats,
   useReviewMutations,
   useReviewSubmission,
   useReviewSubmissions
@@ -140,6 +141,7 @@ export default function ReviewWorkspace() {
   }, [q, status]);
 
   const submissionsQuery = useReviewSubmissions(listParams);
+  const maintenanceQuery = useReviewMaintenanceStats();
   const submissions = useMemo(() => submissionsQuery.data?.items ?? [], [submissionsQuery.data?.items]);
   const prefetchSubmission = usePrefetchReviewSubmission();
   const activeSelectedId = selectedId && submissions.some((submission) => submission.id === selectedId)
@@ -186,6 +188,7 @@ export default function ReviewWorkspace() {
       activeSelectedId ? approvalGateQuery.refetch() : Promise.resolve(),
       activeSelectedId && snapshot?.id ? evidenceQuery.refetch() : Promise.resolve(),
       activeSelectedId && snapshot?.id ? jobsQuery.refetch() : Promise.resolve(),
+      maintenanceQuery.refetch(),
     ]);
   };
 
@@ -234,10 +237,20 @@ export default function ReviewWorkspace() {
           <h2 className="text-2xl font-bold">审核工作区</h2>
           <p className="text-muted-foreground">左侧选择申请，中间查看快照，右侧处理结构化审核意见。</p>
         </div>
-        <Button variant="outline" onClick={() => void synchronize()} disabled={isSynchronizing}>
-          <RefreshCw className={`mr-2 h-4 w-4 ${isSynchronizing ? "animate-spin" : ""}`} />
-          同步
-        </Button>
+        <div className="flex items-center gap-3">
+          {maintenanceQuery.data && (
+            <div className="hidden text-right text-xs text-muted-foreground lg:block">
+              <div>证据 {maintenanceQuery.data.evidence_run_count} · Findings {maintenanceQuery.data.finding_count}</div>
+              <div>
+                待清理 {maintenanceQuery.data.cleanup_eligible_evidence_run_count} 份证据 / {maintenanceQuery.data.cleanup_eligible_job_count} 个任务
+              </div>
+            </div>
+          )}
+          <Button variant="outline" onClick={() => void synchronize()} disabled={isSynchronizing}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${isSynchronizing ? "animate-spin" : ""}`} />
+            同步
+          </Button>
+        </div>
       </div>
 
       <div className="grid min-h-0 flex-1 grid-cols-[320px_minmax(0,1fr)_360px] gap-4">

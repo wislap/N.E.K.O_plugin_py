@@ -7,10 +7,15 @@ import type {
   ReviewEvidenceCollection,
   ReviewEvidenceWaiver,
   ReviewJob,
+  ReviewMaintenanceStats,
   ReviewOverview,
   ReviewSubmission,
   ReviewSubmissionDetail
 } from "@/services/admin/types";
+
+export function getReviewMaintenanceStats() {
+  return request<ReviewMaintenanceStats>("/admin/review/maintenance/stats");
+}
 
 export function getReviewOverview() {
   return request<ReviewOverview>("/admin/review/overview");
