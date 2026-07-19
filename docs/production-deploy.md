@@ -69,6 +69,9 @@ DEV_AUTO_CREATE_TABLES=false
 MARKET_REVIEW_WORKSPACE_ROOT=/srv/neko-plugin-market/review-workspaces
 REVIEW_AUTO_ENQUEUE_ON_SUBMIT=true
 REVIEW_AUTO_ENQUEUE_ON_REVISION=true
+REVIEW_KEEP_RUNS_PER_SNAPSHOT=3
+REVIEW_JOB_RETENTION_DAYS=30
+REVIEW_EVIDENCE_RETENTION_DAYS=90
 ```
 
 Create the checkout root before starting Compose:
@@ -99,6 +102,52 @@ worker start. The worker shares `market_data`, but it has no published port and
 does not run inside the Web process. Docker socket access remains confined to
 the worker; each Ruff child container is read-only, network-disabled,
 capability-free, and resource-limited.
+
+## Review maintenance
+
+Review history cleanup is deliberately separate from request handling. Preview
+the exact number of terminal jobs and unprotected evidence runs first, then
+apply it during a quiet maintenance window:
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml run --rm \
+  backend python scripts/cleanup_review_history.py
+docker compose --env-file .env.production -f docker-compose.prod.yml run --rm \
+  backend python scripts/cleanup_review_history.py --apply
+```
+
+The latest configured number of runs per snapshot, every waived run, and every
+run belonging to an approved current snapshot are retained. Active jobs are
+never removed. The review worker also removes only its own workspaces and child
+containers after they are at least 24 hours old.
+
+Run bounded Docker build-cache collection weekly from the host. It never
+removes images, volumes, or containers, keeps at least 4 GB of build cache, and
+never runs `docker system prune -a`:
+
+```bash
+python3 scripts/prune_market_docker.py
+python3 scripts/prune_market_docker.py --apply
+```
+
+The first command is a dry run. Install the checked-in user-level systemd unit
+to apply both bounded cleanup operations weekly (the unit assumes the release
+symlink is `%h/current`):
+
+```bash
+install -d -m 0700 ~/.config/systemd/user
+install -m 0600 deploy/systemd/neko-market-review-maintenance.* \
+  ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now neko-market-review-maintenance.timer
+systemctl --user list-timers neko-market-review-maintenance.timer
+```
+
+Administrators can view record counts and cleanup eligibility in the review
+workspace, but cleanup has no HTTP mutation endpoint. The Docker builder prune
+is daemon-global; use a dedicated Market builder if the host later runs other
+projects with valuable build caches. Image removal stays an explicit release
+operation after rollback tags have been verified.
 
 ## Backup
 

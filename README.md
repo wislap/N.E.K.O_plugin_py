@@ -362,6 +362,8 @@ draft → submitted → in_review → closed
 
 当前版本以人工审核员作出最终结论，并通过统一审核门禁组合确定性检查结果与人工审核意见。`REVIEW_AUTO_ENQUEUE_ON_SUBMIT` 控制首次正式提交，`REVIEW_AUTO_ENQUEUE_ON_REVISION` 控制带新仓库/ref/commit 的修订；两项可独立关闭，管理员仍可在审核工作区手动运行或重新运行当前快照。独立 worker 可以对公开 GitHub 插件仓库的精确 commit 执行 Ruff：源码只读挂载到无网络、零 capability、资源受限且镜像 digest 固定的容器，并强制使用 Market 维护且绑定 SHA-256 的隔离 policy，完成结果再经内部服务写入 evidence。投稿仓库自己的 Ruff 配置、ignore 文件、默认隐藏目录和 `noqa` 注释都不能覆盖审核规则。Market Web 进程只解析 commit 并持久化任务，不执行投稿代码，也没有对外提供可伪造审核结果的写入接口；AI Adapter 尚未接入。
 
+审核历史采用有界保留：每个快照至少保留最近 3 次证据，豁免证据与已批准快照证据永久保留；终态任务和其余证据分别按配置的天数清理。Worker 启动时只清理由自己命名且已超过 24 小时的孤儿工作目录/子容器。Docker 构建缓存通过独立的 dry-run 优先脚本做有界回收，不触碰镜像、卷或容器，也不使用 `system prune -a`。
+
 确定性检查由可信服务器操作者从仓库根目录执行，不应把 Docker socket 挂入 Market Web 容器：
 
 ```bash

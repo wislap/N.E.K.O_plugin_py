@@ -23,15 +23,31 @@ from app.schemas.review_evidence import (
 )
 from app.schemas.review_approval import ReviewApprovalGate
 from app.schemas.review_job import ReviewJob
+from app.schemas.review_maintenance import ReviewMaintenanceStats
 from app.services.review_approval_policy import review_approval_policy
 from app.services.review_evidence_service import review_evidence_service
 from app.services.review_evidence_waiver_service import review_evidence_waiver_service
 from app.services.review_job_service import review_job_service
+from app.services.review_maintenance_service import review_maintenance_service
 from app.services.submission_review_service import SubmissionFilters, SubmissionReviewService
 
 router = APIRouter(prefix="/review", tags=["admin-review"])
 require_plugin_review = PermissionChecker("plugin:review")
 service = SubmissionReviewService()
+
+
+@router.get("/maintenance/stats", response_model=ReviewMaintenanceStats)
+async def get_review_maintenance_stats(
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    stats = await review_maintenance_service.stats(db)
+    return ReviewMaintenanceStats(
+        **stats.__dict__,
+        keep_runs_per_snapshot=review_maintenance_service.keep_runs_per_snapshot,
+        job_retention_days=review_maintenance_service.job_retention_days,
+        evidence_retention_days=review_maintenance_service.evidence_retention_days,
+    )
 
 
 def _bad_request(error: ValueError) -> HTTPException:

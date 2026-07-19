@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     GITHUB_TOKEN: Optional[str] = None
     REVIEW_AUTO_ENQUEUE_ON_SUBMIT: bool = False
     REVIEW_AUTO_ENQUEUE_ON_REVISION: bool = False
+    REVIEW_KEEP_RUNS_PER_SNAPSHOT: int = 3
+    REVIEW_JOB_RETENTION_DAYS: int = 30
+    REVIEW_EVIDENCE_RETENTION_DAYS: int = 90
     
     # JWT 密钥轮换配置
     JWT_KEY_ROTATION_DAYS: int = 30  # 密钥轮换周期（天）
@@ -108,6 +111,12 @@ class Settings(BaseSettings):
                 "COMMUNITY_SERVICE_URL 与 PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN "
                 "必须同时配置或同时留空！"
             )
+        if self.REVIEW_KEEP_RUNS_PER_SNAPSHOT < 1:
+            raise ValueError("REVIEW_KEEP_RUNS_PER_SNAPSHOT 必须至少为 1！")
+        if self.REVIEW_JOB_RETENTION_DAYS < 1:
+            raise ValueError("REVIEW_JOB_RETENTION_DAYS 必须至少为 1！")
+        if self.REVIEW_EVIDENCE_RETENTION_DAYS < 1:
+            raise ValueError("REVIEW_EVIDENCE_RETENTION_DAYS 必须至少为 1！")
 
         if self.ENVIRONMENT != "development":
             auth_domain_market_token = self.AUTH_DOMAIN_MARKET_TOKEN.strip()

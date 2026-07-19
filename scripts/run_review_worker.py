@@ -20,6 +20,7 @@ from app.core.database import AsyncSessionLocal
 from app.services.deterministic_review_runner import DeterministicReviewRunner
 from app.services.deterministic_review_runner import ReviewRunnerConfig
 from app.services.review_job_worker import MIN_REVIEW_JOB_LEASE, ReviewJobWorker
+from app.services.review_runtime_cleanup import ReviewRuntimeCleaner
 
 
 def parser() -> argparse.ArgumentParser:
@@ -77,6 +78,23 @@ async def run(
     docker_workspace_root = (
         Path(args.docker_workspace_root) if args.docker_workspace_root else None
     )
+    if workspace_root is not None and worker is None:
+        cleanup = ReviewRuntimeCleaner().cleanup(
+            workspace_root,
+            docker_workspace_root=docker_workspace_root,
+        )
+        print(
+            json.dumps(
+                {
+                    "runtime_cleanup": {
+                        "removed_workspaces": cleanup.removed_workspace_count,
+                        "removed_containers": cleanup.removed_container_count,
+                    }
+                },
+                sort_keys=True,
+            ),
+            flush=True,
+        )
     worker = worker or ReviewJobWorker(
         runner=DeterministicReviewRunner(
             config=ReviewRunnerConfig(
