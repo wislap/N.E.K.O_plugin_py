@@ -32,10 +32,12 @@ class FakeExecutor:
         ruff_result: CommandResult,
         checked_out_commit: str = COMMIT,
         ruff_error: RunnerError | None = None,
+        cleanup_result: CommandResult | None = None,
     ):
         self.ruff_result = ruff_result
         self.checked_out_commit = checked_out_commit
         self.ruff_error = ruff_error
+        self.cleanup_result = cleanup_result or CommandResult(0, "", "")
         self.calls: list[tuple[list[str], Path | None, int]] = []
 
     def __call__(
@@ -58,6 +60,8 @@ class FakeExecutor:
             raise self.ruff_error
         if args[:2] == ["docker", "run"]:
             return self.ruff_result
+        if args[:3] == ["docker", "rm", "--force"]:
+            return self.cleanup_result
         return CommandResult(0, "", "")
 
 
@@ -297,3 +301,14 @@ def test_runner_records_a_safe_error_and_removes_the_container_after_output_over
     assert report.findings[0].message == "Ruff exceeded the trusted execution boundary"
     cleanup = next(call[0] for call in executor.calls if call[0][:3] == ["docker", "rm", "--force"])
     assert cleanup[-1].startswith("neko-plugin-review-")
+
+
+def test_runner_rejects_the_report_when_the_overflowed_container_cannot_be_removed():
+    executor = FakeExecutor(
+        ruff_result=CommandResult(0, "[]", ""),
+        ruff_error=RunnerError("untrusted output overflow"),
+        cleanup_result=CommandResult(1, "", "daemon refused cleanup"),
+    )
+
+    with pytest.raises(RunnerError, match="could not remove isolated review container"):
+        runner(executor).run(target(), external_run_id="manual-20260719-008")

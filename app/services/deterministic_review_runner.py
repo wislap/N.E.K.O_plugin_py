@@ -368,15 +368,19 @@ class DeterministicReviewRunner:
 
     def _remove_container(self, container_name: str) -> None:
         try:
-            self.executor(
+            result = self.executor(
                 ["docker", "rm", "--force", container_name],
                 cwd=None,
                 timeout_seconds=15,
                 max_stdout_bytes=self.config.max_stderr_bytes,
                 max_stderr_bytes=self.config.max_stderr_bytes,
             )
-        except RunnerError:
-            pass
+        except RunnerError as error:
+            raise RunnerError(
+                "could not remove isolated review container"
+            ) from error
+        if result.returncode != 0:
+            raise RunnerError("could not remove isolated review container")
 
     def _checkout(self, repository_url: str, commit_sha: str, workspace: Path) -> None:
         workspace.mkdir(parents=True)
