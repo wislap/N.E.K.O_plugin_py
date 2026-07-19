@@ -3,6 +3,7 @@ import type { PaginatedResponse } from "@/services/types";
 import type {
   ReviewComment,
   ReviewCommentPayload,
+  ReviewEvidenceCollection,
   ReviewOverview,
   ReviewSubmission,
   ReviewSubmissionDetail
@@ -33,6 +34,12 @@ export function getReviewSubmissions(params: {
 
 export function getReviewSubmission(submissionId: number) {
   return request<ReviewSubmissionDetail>(`/admin/review/submissions/${submissionId}`);
+}
+
+export function getReviewEvidence(submissionId: number, snapshotId: number) {
+  return request<ReviewEvidenceCollection>(
+    `/admin/review/submissions/${submissionId}/snapshots/${snapshotId}/evidence`
+  );
 }
 
 export function startReviewSubmission(submissionId: number, note?: string) {

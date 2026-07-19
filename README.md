@@ -287,6 +287,7 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 | GET | `/api/v1/review/submissions/mine` | 查看自己的投稿 | 是 |
 | GET | `/api/v1/review/submissions/{id}` | 查看投稿详情与审核历史 | 是（所有者/审核员） |
 | POST | `/api/v1/admin/review/submissions/{id}/start` | 开始人工审核 | 是（审核员） |
+| GET | `/api/v1/admin/review/submissions/{id}/snapshots/{snapshot_id}/evidence` | 查看绑定快照的自动审核证据 | 是（审核员） |
 | POST | `/api/v1/admin/review/cases/{id}/comments` | 添加结构化审核意见 | 是（审核员） |
 | POST | `/api/v1/admin/review/cases/{id}/approve` | 通过审核 | 是（审核员） |
 | POST | `/api/v1/admin/review/cases/{id}/reject` | 驳回审核 | 是（审核员） |
@@ -340,7 +341,7 @@ draft → submitted → in_review → closed
 4. 未解决的 Critical 意见会阻止通过；Major 意见需要审核员明确确认后才能覆盖。
 5. 审核通过后创建或更新可发布的插件记录，驳回和重新打开操作均保留事件历史。
 
-当前版本只实现上述人工审核流程。自动化静态检查和 AI 辅助评审尚未接入投稿状态机，也没有对外提供 AI 审核接口。
+当前版本以人工审核流程为权威，并提供绑定不可变投稿快照的只读自动审核证据结构。Ruff/Lint runner、AI Adapter 和自动批准门禁尚未接入；Market Web 进程不会执行投稿代码，也没有对外提供可伪造审核结果的写入接口。
 
 ## 代码签名系统
 

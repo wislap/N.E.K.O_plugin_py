@@ -16,6 +16,8 @@ from app.schemas.plugin_submission import (
     ReviewOverview,
     ReviewStartRequest,
 )
+from app.schemas.review_evidence import ReviewEvidenceCollection
+from app.services.review_evidence_service import review_evidence_service
 from app.services.submission_review_service import SubmissionFilters, SubmissionReviewService
 
 router = APIRouter(prefix="/review", tags=["admin-review"])
@@ -95,6 +97,31 @@ async def get_admin_submission_detail(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
     setattr(submission, "events", events)
     return service.enrich_submission(submission)
+
+
+@router.get(
+    "/submissions/{submission_id}/snapshots/{snapshot_id}/evidence",
+    response_model=ReviewEvidenceCollection,
+)
+async def get_snapshot_review_evidence(
+    submission_id: int,
+    snapshot_id: int,
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    snapshot = await review_evidence_service.get_submission_snapshot(
+        db,
+        submission_id=submission_id,
+        snapshot_id=snapshot_id,
+    )
+    if snapshot is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    runs = await review_evidence_service.list_for_snapshot(db, snapshot.id)
+    return ReviewEvidenceCollection(
+        snapshot_id=snapshot.id,
+        commit_sha=snapshot.resolved_commit,
+        runs=runs,
+    )
 
 
 @router.post("/submissions/{submission_id}/start", response_model=PluginSubmission)

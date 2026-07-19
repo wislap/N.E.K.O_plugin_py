@@ -1,0 +1,259 @@
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.plugin_submission import PluginSubmissionSnapshot, ReviewCommentSeverity
+from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
+from app.services.review_evidence_service import (
+    ReviewEvidenceFindingInput,
+    ReviewEvidenceReport,
+    ReviewEvidenceService,
+)
+from tests.conftest import create_test_user, grant_permission
+
+
+pytestmark = pytest.mark.asyncio
+
+
+def auth(username: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer test-ory-token:{username}"}
+
+
+async def create_submitted_snapshot(
+    client: AsyncClient,
+    *,
+    owner: str,
+    slug: str,
+    commit_sha: str,
+) -> tuple[int, int]:
+    draft = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers=auth(owner),
+        json={
+            "repo_url": f"https://github.com/Project-N-E-K-O/n.e.k.o_plugin_{slug}",
+            "plugin_name": "Evidence Plugin",
+            "plugin_slug": slug,
+            "description": "Evidence foundation test plugin.",
+            "resolved_commit": commit_sha,
+            "submitted_ref": "main",
+        },
+    )
+    assert draft.status_code == 201
+    submission = draft.json()
+
+    submitted = await client.post(
+        f"/api/v1/review/submissions/{submission['id']}/submit",
+        headers=auth(owner),
+        json={"note": "ready"},
+    )
+    assert submitted.status_code == 200
+    return submission["id"], submission["current_snapshot_id"]
+
+
+def deterministic_report(
+    commit_sha: str,
+    *,
+    completed_at: datetime | None = None,
+) -> ReviewEvidenceReport:
+    return ReviewEvidenceReport(
+        source=ReviewEvidenceSource.DETERMINISTIC,
+        provider="github-actions",
+        external_run_id="run-123",
+        commit_sha=commit_sha,
+        status=ReviewEvidenceStatus.FAILED,
+        config_version="ruff-v1",
+        details_url="https://github.com/Project-N-E-K-O/example/actions/runs/123",
+        completed_at=completed_at or datetime(2026, 7, 19, 5, 0, tzinfo=timezone.utc),
+        findings=(
+            ReviewEvidenceFindingInput(
+                tool="ruff",
+                rule_id="F401",
+                severity=ReviewCommentSeverity.MINOR,
+                target_path="plugin/main.py",
+                start_line=4,
+                end_line=4,
+                message="Imported name is unused",
+                fingerprint="ruff:F401:plugin/main.py:4",
+            ),
+        ),
+    )
+
+
+async def test_completed_evidence_is_commit_bound_immutable_and_idempotent(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "evidence_owner", "evidence-owner@example.com")
+    commit_sha = "a" * 40
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="evidence_owner",
+        slug="evidence_plugin",
+        commit_sha=commit_sha,
+    )
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None
+
+    service = ReviewEvidenceService()
+    report = deterministic_report(commit_sha)
+    created = await service.record_completed_report(db_session, snapshot=snapshot, report=report)
+    replayed = await service.record_completed_report(db_session, snapshot=snapshot, report=report)
+
+    spaced_replay = replace(
+        report,
+        provider=" github-actions ",
+        external_run_id=" run-123 ",
+        config_version=" ruff-v1 ",
+        details_url=f" {report.details_url} ",
+        findings=(
+            replace(
+                report.findings[0],
+                tool=" ruff ",
+                message=" Imported name is unused ",
+            ),
+        ),
+    )
+    normalized_replay = await service.record_completed_report(
+        db_session,
+        snapshot=snapshot,
+        report=spaced_replay,
+    )
+
+    assert replayed.id == created.id
+    assert normalized_replay.id == created.id
+    assert created.snapshot_id == snapshot_id
+    assert created.commit_sha == commit_sha
+    assert created.report_digest
+    assert len(created.findings) == 1
+    assert created.findings[0].rule_id == "F401"
+
+    changed = replace(
+        deterministic_report(commit_sha),
+        status=ReviewEvidenceStatus.PASSED,
+        findings=(),
+    )
+    with pytest.raises(ValueError, match="external run id"):
+        await service.record_completed_report(db_session, snapshot=snapshot, report=changed)
+
+
+async def test_evidence_rejects_a_report_for_a_different_commit(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "commit_owner", "commit-owner@example.com")
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="commit_owner",
+        slug="commit_plugin",
+        commit_sha="b" * 40,
+    )
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None
+
+    with pytest.raises(ValueError, match="commit"):
+        await ReviewEvidenceService().record_completed_report(
+            db_session,
+            snapshot=snapshot,
+            report=deterministic_report("c" * 40),
+        )
+
+
+async def test_reviewer_can_read_evidence_without_exposing_a_write_api(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "api_owner", "api-owner@example.com")
+    reviewer = await create_test_user(db_session, "api_reviewer", "api-reviewer@example.com")
+    await grant_permission(db_session, reviewer, "plugin:review")
+    commit_sha = "d" * 40
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="api_owner",
+        slug="api_plugin",
+        commit_sha=commit_sha,
+    )
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None
+    await ReviewEvidenceService().record_completed_report(
+        db_session,
+        snapshot=snapshot,
+        report=deterministic_report(
+            commit_sha,
+            completed_at=datetime(
+                2026,
+                7,
+                19,
+                13,
+                0,
+                tzinfo=timezone(timedelta(hours=8)),
+            ),
+        ),
+    )
+
+    forbidden = await client.get(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/evidence",
+        headers=auth("api_owner"),
+    )
+    assert forbidden.status_code == 403
+
+    response = await client.get(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/evidence",
+        headers=auth("api_reviewer"),
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["snapshot_id"] == snapshot_id
+    assert body["commit_sha"] == commit_sha
+    assert len(body["runs"]) == 1
+    assert body["runs"][0]["source"] == "deterministic"
+    assert body["runs"][0]["status"] == "failed"
+    assert body["runs"][0]["completed_at"] == "2026-07-19T05:00:00Z"
+    assert body["runs"][0]["findings"][0]["target_path"] == "plugin/main.py"
+
+    no_write_route = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/evidence",
+        headers=auth("api_reviewer"),
+        json={},
+    )
+    assert no_write_route.status_code == 405
+
+
+async def test_new_snapshot_does_not_inherit_previous_evidence(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "revision_owner", "revision-owner@example.com")
+    reviewer = await create_test_user(db_session, "revision_reviewer", "revision-reviewer@example.com")
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submission_id, first_snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="revision_owner",
+        slug="revision_plugin",
+        commit_sha="e" * 40,
+    )
+    first_snapshot = await db_session.get(PluginSubmissionSnapshot, first_snapshot_id)
+    assert first_snapshot is not None
+    await ReviewEvidenceService().record_completed_report(
+        db_session,
+        snapshot=first_snapshot,
+        report=deterministic_report("e" * 40),
+    )
+
+    revision = await client.post(
+        f"/api/v1/review/submissions/{submission_id}/revision",
+        headers=auth("revision_owner"),
+        json={"resolved_commit": "f" * 40, "note": "new snapshot"},
+    )
+    assert revision.status_code == 200
+    second_snapshot_id = revision.json()["current_snapshot_id"]
+    assert second_snapshot_id != first_snapshot_id
+
+    response = await client.get(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{second_snapshot_id}/evidence",
+        headers=auth("revision_reviewer"),
+    )
+    assert response.status_code == 200
+    assert response.json()["runs"] == []

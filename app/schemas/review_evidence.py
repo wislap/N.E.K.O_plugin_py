@@ -1,0 +1,51 @@
+from datetime import UTC, datetime
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.models.plugin_submission import ReviewCommentSeverity
+from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
+
+
+class ReviewEvidenceFinding(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tool: str
+    rule_id: str | None
+    severity: ReviewCommentSeverity
+    target_path: str | None
+    start_line: int | None
+    end_line: int | None
+    message: str
+    fingerprint: str | None
+
+
+class ReviewEvidenceRun(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    snapshot_id: int
+    source: ReviewEvidenceSource
+    provider: str
+    external_run_id: str
+    commit_sha: str
+    status: ReviewEvidenceStatus
+    config_version: str
+    report_digest: str
+    details_url: str | None
+    completed_at: datetime
+    created_at: datetime
+    findings: list[ReviewEvidenceFinding] = Field(default_factory=list)
+
+    @field_validator("completed_at", "created_at", mode="before")
+    @classmethod
+    def attach_utc_to_database_timestamps(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+
+class ReviewEvidenceCollection(BaseModel):
+    snapshot_id: int
+    commit_sha: str | None
+    runs: list[ReviewEvidenceRun] = Field(default_factory=list)
