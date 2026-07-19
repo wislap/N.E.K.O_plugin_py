@@ -38,6 +38,28 @@ class ReviewJobService:
         snapshot: PluginSubmissionSnapshot,
         requested_by: int,
     ) -> ReviewJob:
+        try:
+            async with commit_or_rollback(db):
+                job = await self.stage_enqueue(
+                    db,
+                    snapshot=snapshot,
+                    requested_by=requested_by,
+                )
+            return job
+        except IntegrityError:
+            replayed = await self.active_for_snapshot(db, snapshot.id)
+            if replayed is not None:
+                return replayed
+            raise
+
+    async def stage_enqueue(
+        self,
+        db: AsyncSession,
+        *,
+        snapshot: PluginSubmissionSnapshot,
+        requested_by: int,
+    ) -> ReviewJob:
+        """Stage an idempotent job inside the caller's transaction."""
         if not FULL_GIT_COMMIT.fullmatch((snapshot.resolved_commit or "").lower()):
             raise ValueError("snapshot must have a full immutable commit before review can run")
 
@@ -51,8 +73,9 @@ class ReviewJobService:
             status=ReviewJobStatus.QUEUED,
         )
         try:
-            async with commit_or_rollback(db):
+            async with db.begin_nested():
                 db.add(job)
+                await db.flush()
             return job
         except IntegrityError:
             replayed = await self.active_for_snapshot(db, snapshot.id)

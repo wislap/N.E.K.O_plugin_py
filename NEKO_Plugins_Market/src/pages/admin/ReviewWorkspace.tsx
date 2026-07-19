@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   CircleDot,
@@ -26,6 +26,7 @@ import {
   REVIEW_WORKSPACE_LIST_PARAMS,
   usePrefetchReviewSubmission,
   useReviewEvidence,
+  useReviewJobs,
   useReviewMutations,
   useReviewSubmission,
   useReviewSubmissions
@@ -152,15 +153,29 @@ export default function ReviewWorkspace() {
   const comments = currentCase?.comments ?? [];
   const snapshot = detail?.current_snapshot;
   const evidenceQuery = useReviewEvidence(activeSelectedId, snapshot?.id ?? null);
+  const { refetch: refetchEvidence } = evidenceQuery;
+  const jobsQuery = useReviewJobs(activeSelectedId, snapshot?.id ?? null);
   const evidenceRuns = evidenceQuery.data?.runs ?? [];
+  const reviewJobs = jobsQuery.data ?? [];
   const isBusy = Object.values(mutations).some((mutation) => mutation.isPending);
-  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching;
+  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching || jobsQuery.isFetching;
+  const completedEvidenceIds = reviewJobs
+    .map((job) => job.evidence_run_id)
+    .filter((id): id is number => typeof id === "number")
+    .join(",");
+
+  useEffect(() => {
+    if (completedEvidenceIds) {
+      void refetchEvidence();
+    }
+  }, [completedEvidenceIds, refetchEvidence]); // evidence is immutable; refresh only when a job links a new run
 
   const synchronize = async () => {
     await Promise.all([
       submissionsQuery.refetch(),
       activeSelectedId ? detailQuery.refetch() : Promise.resolve(),
       activeSelectedId && snapshot?.id ? evidenceQuery.refetch() : Promise.resolve(),
+      activeSelectedId && snapshot?.id ? jobsQuery.refetch() : Promise.resolve(),
     ]);
   };
 
@@ -309,6 +324,20 @@ export default function ReviewWorkspace() {
                 runs={evidenceRuns}
                 isLoading={evidenceQuery.isLoading}
                 isError={evidenceQuery.isError}
+                jobs={reviewJobs}
+                jobsLoading={jobsQuery.isLoading}
+                jobsError={jobsQuery.isError}
+                enqueuePending={mutations.enqueueReviewJob.isPending}
+                onEnqueue={() => {
+                  if (!activeSelectedId || !snapshot?.id) return;
+                  void runAction(
+                    () => mutations.enqueueReviewJob.mutateAsync({
+                      submissionId: activeSelectedId,
+                      snapshotId: snapshot.id
+                    }),
+                    "自动审核任务已入队"
+                  );
+                }}
               />
 
               <Card>

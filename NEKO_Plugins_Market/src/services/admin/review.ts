@@ -4,6 +4,7 @@ import type {
   ReviewComment,
   ReviewCommentPayload,
   ReviewEvidenceCollection,
+  ReviewJob,
   ReviewOverview,
   ReviewSubmission,
   ReviewSubmissionDetail
@@ -39,6 +40,18 @@ export function getReviewSubmission(submissionId: number) {
 export function getReviewEvidence(submissionId: number, snapshotId: number) {
   return request<ReviewEvidenceCollection>(
     `/admin/review/submissions/${submissionId}/snapshots/${snapshotId}/evidence`
+  );
+}
+
+export function getReviewJobs(submissionId: number, snapshotId: number) {
+  return request<ReviewJob[]>(
+    `/admin/review/submissions/${submissionId}/snapshots/${snapshotId}/jobs`
+  );
+}
+
+export function enqueueReviewJob(submissionId: number, snapshotId: number) {
+  return post<ReviewJob>(
+    `/admin/review/submissions/${submissionId}/snapshots/${snapshotId}/jobs`
   );
 }
 

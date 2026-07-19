@@ -5,6 +5,7 @@ export type {
   SystemSetting,
   User
 } from "@/services/types";
+import type { ReviewJobStatus } from "@/admin/reviewJobStatus";
 
 export interface UserPermissions {
   user_id: number;
@@ -178,6 +179,20 @@ export interface ReviewEvidenceCollection {
   snapshot_id: number;
   commit_sha?: string | null;
   runs: ReviewEvidenceRun[];
+}
+
+export interface ReviewJob {
+  id: number;
+  snapshot_id: number;
+  requested_by: number;
+  evidence_run_id?: number | null;
+  status: ReviewJobStatus;
+  attempt_count: number;
+  failure_message?: string | null;
+  created_at: string;
+  updated_at: string;
+  started_at?: string | null;
+  completed_at?: string | null;
 }
 
 export interface ReviewCommentPayload {

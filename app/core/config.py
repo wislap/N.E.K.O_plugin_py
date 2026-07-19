@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     
     # GitHub 配置
     GITHUB_TOKEN: Optional[str] = None
+    REVIEW_AUTO_ENQUEUE_ON_SUBMIT: bool = False
+    REVIEW_AUTO_ENQUEUE_ON_REVISION: bool = False
     
     # JWT 密钥轮换配置
     JWT_KEY_ROTATION_DAYS: int = 30  # 密钥轮换周期（天）

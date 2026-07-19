@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.database import Base, get_db
 from app.main import app
 from app.models import User
+from app.routers import submissions as submissions_router
 from app.core.security import (
     get_current_desktop_user,
     get_current_user,
@@ -25,6 +26,27 @@ from app.core.security import (
     security,
 )
 from app.core.time import utc_now
+from app.services.repository_target_resolver import VerifiedRepositoryTarget
+
+
+class TestRepositoryTargetResolver:
+    async def resolve(
+        self,
+        repo_url: str,
+        *,
+        submitted_ref: str | None,
+        claimed_commit: str | None,
+    ) -> VerifiedRepositoryTarget:
+        path = repo_url.removeprefix("https://github.com/").removesuffix(".git")
+        owner, repository = path.split("/", 1)
+        commit_sha = (claimed_commit or "0" * 40).lower()
+        return VerifiedRepositoryTarget(
+            owner=owner,
+            repository=repository,
+            submitted_ref=submitted_ref or "main",
+            commit_sha=commit_sha,
+            commit_url=f"https://github.com/{owner}/{repository}/commit/{commit_sha}",
+        )
 
 
 MARKET_TEST_PERMISSIONS = {
@@ -98,13 +120,18 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
             return None
         return await override_current_user(credentials)
 
+    original_target_resolver = submissions_router.service.repository_target_resolver
+    submissions_router.service.repository_target_resolver = TestRepositoryTargetResolver()
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_current_user
     app.dependency_overrides[get_current_desktop_user] = override_current_user
     app.dependency_overrides[get_current_user_optional] = override_current_user_optional
-    async with AsyncClient(app=app, base_url="http://test") as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+    try:
+        async with AsyncClient(app=app, base_url="http://test") as test_client:
+            yield test_client
+    finally:
+        submissions_router.service.repository_target_resolver = original_target_resolver
+        app.dependency_overrides.clear()
 
 
 async def create_test_user(
