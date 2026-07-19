@@ -16,11 +16,16 @@ from app.schemas.plugin_submission import (
     ReviewOverview,
     ReviewStartRequest,
 )
-from app.schemas.review_evidence import ReviewEvidenceCollection
+from app.schemas.review_evidence import (
+    ReviewEvidenceCollection,
+    ReviewEvidenceWaiver,
+    ReviewEvidenceWaiverCreate,
+)
 from app.schemas.review_approval import ReviewApprovalGate
 from app.schemas.review_job import ReviewJob
 from app.services.review_approval_policy import review_approval_policy
 from app.services.review_evidence_service import review_evidence_service
+from app.services.review_evidence_waiver_service import review_evidence_waiver_service
 from app.services.review_job_service import review_job_service
 from app.services.submission_review_service import SubmissionFilters, SubmissionReviewService
 
@@ -119,6 +124,47 @@ async def get_submission_approval_gate(
         submission=submission,
         review_case=review_case,
     )
+
+
+@router.post(
+    "/evidence/{evidence_run_id}/waiver",
+    response_model=ReviewEvidenceWaiver,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_evidence_waiver(
+    evidence_run_id: int,
+    data: ReviewEvidenceWaiverCreate,
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await review_evidence_waiver_service.create(
+            db,
+            evidence_run_id=evidence_run_id,
+            actor_id=current_user.id,
+            reason=data.reason,
+        )
+    except ValueError as error:
+        raise _bad_request(error)
+
+
+@router.delete(
+    "/evidence/{evidence_run_id}/waiver",
+    response_model=ReviewEvidenceWaiver,
+)
+async def revoke_evidence_waiver(
+    evidence_run_id: int,
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await review_evidence_waiver_service.revoke(
+            db,
+            evidence_run_id=evidence_run_id,
+            actor_id=current_user.id,
+        )
+    except ValueError as error:
+        raise _bad_request(error)
 
 
 @router.get(

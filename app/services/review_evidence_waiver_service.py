@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.time import utc_now
+from app.models.plugin_submission import PluginSubmission
+from app.models.review_evidence import ReviewEvidenceRun, ReviewEvidenceWaiver
+from app.schemas.review_approval import AutomatedCheckState
+from app.services.review_approval_policy import review_approval_policy
+from app.services.transactions import commit_or_rollback
+
+
+class ReviewEvidenceWaiverService:
+    """Create and revoke audited waivers for the current failed Ruff result."""
+
+    async def create(
+        self,
+        db: AsyncSession,
+        *,
+        evidence_run_id: int,
+        actor_id: int,
+        reason: str,
+    ) -> ReviewEvidenceWaiver:
+        normalized_reason = reason.strip()
+        if len(normalized_reason) < 10:
+            raise ValueError("Ruff 豁免理由至少需要 10 个字符")
+
+        evidence = await db.get(ReviewEvidenceRun, evidence_run_id)
+        if evidence is None:
+            raise ValueError("自动审核结果不存在")
+        submission = await db.scalar(
+            select(PluginSubmission).where(
+                PluginSubmission.current_snapshot_id == evidence.snapshot_id
+            )
+        )
+        if submission is None:
+            raise ValueError("只能豁免当前投稿快照的自动审核结果")
+        automated_check = await review_approval_policy.automated_check(
+            db,
+            snapshot_id=evidence.snapshot_id,
+        )
+        if (
+            automated_check.state != AutomatedCheckState.FAILED
+            or automated_check.evidence_run_id != evidence.id
+        ):
+            raise ValueError("只能豁免当前已失败的 Ruff 检查结果")
+        if automated_check.waiver is not None:
+            raise ValueError("当前 Ruff 检查结果已经存在有效豁免")
+        if not automated_check.waiver_eligible:
+            raise ValueError("仅能豁免 Ruff 检查结果，其他工具结果仍保持阻塞")
+
+        waiver = ReviewEvidenceWaiver(
+            evidence_run_id=evidence.id,
+            actor_id=actor_id,
+            reason=normalized_reason,
+        )
+        try:
+            async with commit_or_rollback(db):
+                db.add(waiver)
+                await db.flush()
+        except IntegrityError:
+            raise ValueError("当前 Ruff 检查结果已经存在有效豁免") from None
+        await db.refresh(waiver)
+        return waiver
+
+    async def revoke(
+        self,
+        db: AsyncSession,
+        *,
+        evidence_run_id: int,
+        actor_id: int,
+    ) -> ReviewEvidenceWaiver:
+        active_waiver = await db.scalar(
+            select(ReviewEvidenceWaiver).where(
+                ReviewEvidenceWaiver.evidence_run_id == evidence_run_id,
+                ReviewEvidenceWaiver.revoked_at.is_(None),
+            )
+        )
+        if active_waiver is None:
+            raise ValueError("当前 Ruff 检查结果没有有效豁免")
+        waiver_id = active_waiver.id
+        revoked_at = utc_now()
+        async with commit_or_rollback(db):
+            result = await db.execute(
+                update(ReviewEvidenceWaiver)
+                .where(
+                    ReviewEvidenceWaiver.id == waiver_id,
+                    ReviewEvidenceWaiver.revoked_at.is_(None),
+                )
+                .values(revoked_at=revoked_at, revoked_by=actor_id)
+            )
+            if result.rowcount != 1:
+                raise ValueError("当前 Ruff 检查结果没有有效豁免")
+        waiver = await db.get(ReviewEvidenceWaiver, waiver_id)
+        if waiver is None:
+            raise RuntimeError("Ruff waiver disappeared after revocation")
+        return waiver
+
+
+review_evidence_waiver_service = ReviewEvidenceWaiverService()

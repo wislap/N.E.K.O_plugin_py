@@ -10,6 +10,8 @@ from app.models.plugin_submission import ReviewCommentSeverity
 from app.models.review_evidence import ReviewEvidenceStatus
 from app.services.review_evidence_service import ReviewEvidenceFindingInput
 from app.services.review_job_service import ReviewJobService
+from app.services.review_approval_policy import review_approval_policy
+from app.services.submission_review_service import SubmissionReviewService
 from tests.conftest import create_test_user, grant_permission
 from tests.review_test_helpers import record_deterministic_review_evidence
 
@@ -234,6 +236,8 @@ async def test_failed_deterministic_check_blocks_approval_even_when_force_is_req
             "state": "failed",
             "finding_count": 1,
             "evidence_run_id": gate["automated_check"]["evidence_run_id"],
+            "waiver": None,
+            "waiver_eligible": True,
         },
         "human_review": {
             "critical": 0,
@@ -260,6 +264,394 @@ async def test_failed_deterministic_check_blocks_approval_even_when_force_is_req
     )
     assert approve_response.status_code == 400
     assert "确定性代码检查未通过" in approve_response.json()["detail"]
+
+
+async def test_reviewer_can_waive_the_current_failed_ruff_result_with_a_reason(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "waiver_owner", "waiver-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "waiver_reviewer",
+        "waiver-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, "waiver_owner")
+    reviewer_token = await login(client, "waiver_reviewer")
+    submitted = await create_submitted_review(
+        client,
+        owner_token,
+        slug="gate-waived-ruff",
+    )
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(reviewer_token),
+        json={},
+    )
+    assert started.status_code == 200
+
+    await record_deterministic_result(
+        db_session,
+        submitted,
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="gate-waived-ruff-1",
+        findings=(
+            ReviewEvidenceFindingInput(
+                tool="ruff",
+                rule_id="I001",
+                severity=ReviewCommentSeverity.MINOR,
+                target_path="plugin.py",
+                start_line=1,
+                message="Import block is un-sorted or un-formatted",
+            ),
+        ),
+    )
+    blocked = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    evidence_run_id = blocked.json()["automated_check"]["evidence_run_id"]
+    assert blocked.json()["automated_check"]["waiver_eligible"] is True
+
+    waived = await client.post(
+        f"/api/v1/admin/review/evidence/{evidence_run_id}/waiver",
+        headers=auth(reviewer_token),
+        json={"reason": "Only import ordering findings; accepted for this release."},
+    )
+    assert waived.status_code == 201
+    assert waived.json()["evidence_run_id"] == evidence_run_id
+    assert waived.json()["reason"] == (
+        "Only import ordering findings; accepted for this release."
+    )
+    assert waived.json()["actor_id"] == reviewer.id
+    assert waived.json()["revoked_at"] is None
+
+    duplicate = await client.post(
+        f"/api/v1/admin/review/evidence/{evidence_run_id}/waiver",
+        headers=auth(reviewer_token),
+        json={"reason": "A second active waiver must not overwrite the first."},
+    )
+    assert duplicate.status_code == 400
+    assert "已经存在有效豁免" in duplicate.json()["detail"]
+
+    ready = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    assert ready.status_code == 200
+    gate = ready.json()
+    assert gate["status"] == "ready"
+    assert gate["can_approve"] is True
+    assert gate["automated_check"]["state"] == "failed"
+    assert gate["automated_check"]["waiver"]["id"] == waived.json()["id"]
+    assert gate["blockers"] == []
+    assert [warning["code"] for warning in gate["warnings"]] == [
+        "deterministic_check_waived"
+    ]
+
+    revoked = await client.delete(
+        f"/api/v1/admin/review/evidence/{evidence_run_id}/waiver",
+        headers=auth(reviewer_token),
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["revoked_at"] is not None
+    assert revoked.json()["revoked_by"] == reviewer.id
+
+    duplicate_revoke = await client.delete(
+        f"/api/v1/admin/review/evidence/{evidence_run_id}/waiver",
+        headers=auth(reviewer_token),
+    )
+    assert duplicate_revoke.status_code == 400
+    assert "没有有效豁免" in duplicate_revoke.json()["detail"]
+
+    blocked_again = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    assert blocked_again.status_code == 200
+    assert blocked_again.json()["status"] == "blocked"
+    assert blocked_again.json()["can_approve"] is False
+    assert blocked_again.json()["automated_check"]["waiver"] is None
+
+
+async def test_a_new_ruff_run_does_not_inherit_an_older_evidence_waiver(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "rerun_owner", "rerun-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "rerun_reviewer",
+        "rerun-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, "rerun_owner")
+    reviewer_token = await login(client, "rerun_reviewer")
+    submitted = await create_submitted_review(
+        client,
+        owner_token,
+        slug="gate-rerun-ruff",
+    )
+    await record_deterministic_result(
+        db_session,
+        submitted,
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="gate-rerun-ruff-1",
+        findings=(
+            ReviewEvidenceFindingInput(
+                tool="ruff",
+                rule_id="F401",
+                severity=ReviewCommentSeverity.MINOR,
+                target_path="plugin.py",
+                start_line=1,
+                message="Imported name is unused",
+            ),
+        ),
+    )
+    first_gate = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    first_evidence_id = first_gate.json()["automated_check"]["evidence_run_id"]
+    waived = await client.post(
+        f"/api/v1/admin/review/evidence/{first_evidence_id}/waiver",
+        headers=auth(reviewer_token),
+        json={"reason": "Accept the current Ruff findings only for this run."},
+    )
+    assert waived.status_code == 201
+
+    await record_deterministic_result(
+        db_session,
+        submitted,
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="gate-rerun-ruff-2",
+        findings=(
+            ReviewEvidenceFindingInput(
+                tool="ruff",
+                rule_id="I001",
+                severity=ReviewCommentSeverity.MINOR,
+                target_path="plugin.py",
+                start_line=1,
+                message="Import block is un-sorted or un-formatted",
+            ),
+        ),
+    )
+    rerun_gate = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    assert rerun_gate.status_code == 200
+    gate = rerun_gate.json()
+    assert gate["status"] == "blocked"
+    assert gate["can_approve"] is False
+    assert gate["automated_check"]["evidence_run_id"] != first_evidence_id
+    assert gate["automated_check"]["waiver"] is None
+
+
+async def test_ruff_waiver_rejects_non_ruff_evidence_and_non_reviewers(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "non_ruff_owner",
+        "non-ruff-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "non_ruff_reviewer",
+        "non-ruff-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, owner.username)
+    reviewer_token = await login(client, reviewer.username)
+    submitted = await create_submitted_review(
+        client,
+        owner_token,
+        slug="gate-non-ruff",
+    )
+    await record_deterministic_result(
+        db_session,
+        submitted,
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="gate-non-ruff-1",
+        findings=(
+            ReviewEvidenceFindingInput(
+                tool="semgrep",
+                rule_id="python.lang.security.audit.exec-detected",
+                severity=ReviewCommentSeverity.CRITICAL,
+                target_path="plugin.py",
+                start_line=1,
+                message="Use of exec detected",
+            ),
+        ),
+    )
+    gate = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    evidence_run_id = gate.json()["automated_check"]["evidence_run_id"]
+    assert gate.json()["automated_check"]["waiver_eligible"] is False
+
+    forbidden = await client.post(
+        f"/api/v1/admin/review/evidence/{evidence_run_id}/waiver",
+        headers=auth(owner_token),
+        json={"reason": "The plugin author must not waive review evidence."},
+    )
+    assert forbidden.status_code == 403
+
+    rejected = await client.post(
+        f"/api/v1/admin/review/evidence/{evidence_run_id}/waiver",
+        headers=auth(reviewer_token),
+        json={"reason": "This is not Ruff and must remain blocking evidence."},
+    )
+    assert rejected.status_code == 400
+    assert "仅能豁免 Ruff" in rejected.json()["detail"]
+
+
+async def test_valid_ruff_waiver_allows_the_review_case_to_be_approved(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "approve_waiver_owner", "approve-waiver-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "approve_waiver_reviewer",
+        "approve-waiver-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, "approve_waiver_owner")
+    reviewer_token = await login(client, "approve_waiver_reviewer")
+    submitted = await create_submitted_review(
+        client,
+        owner_token,
+        slug="gate-approved-waiver",
+    )
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(reviewer_token),
+        json={},
+    )
+    case_id = started.json()["current_review_case_id"]
+    await record_deterministic_result(
+        db_session,
+        submitted,
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="gate-approved-waiver-1",
+        findings=(
+            ReviewEvidenceFindingInput(
+                tool="ruff",
+                rule_id="I001",
+                severity=ReviewCommentSeverity.MINOR,
+                target_path="plugin.py",
+                start_line=1,
+                message="Import block is un-sorted or un-formatted",
+            ),
+        ),
+    )
+    gate = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    evidence_run_id = gate.json()["automated_check"]["evidence_run_id"]
+    waived = await client.post(
+        f"/api/v1/admin/review/evidence/{evidence_run_id}/waiver",
+        headers=auth(reviewer_token),
+        json={"reason": "Only import ordering remains; explicitly accepted."},
+    )
+    assert waived.status_code == 201
+
+    approved = await client.post(
+        f"/api/v1/admin/review/cases/{case_id}/approve",
+        headers=auth(reviewer_token),
+        json={"summary": "Approved with the recorded Ruff waiver."},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["decision"] == "approved"
+
+
+async def test_revoked_ruff_waiver_cannot_authorize_a_stale_approval_gate(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "stale_waiver_owner",
+        "stale-waiver-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "stale_waiver_reviewer",
+        "stale-waiver-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, "stale_waiver_owner")
+    reviewer_token = await login(client, "stale_waiver_reviewer")
+    submitted = await create_submitted_review(
+        client,
+        owner_token,
+        slug="gate-stale-waiver",
+    )
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(reviewer_token),
+        json={},
+    )
+    await record_deterministic_result(
+        db_session,
+        submitted,
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="gate-stale-waiver-1",
+        findings=(
+            ReviewEvidenceFindingInput(
+                tool="ruff",
+                rule_id="I001",
+                severity=ReviewCommentSeverity.MINOR,
+                target_path="plugin.py",
+                start_line=1,
+                message="Import block is un-sorted or un-formatted",
+            ),
+        ),
+    )
+    gate_response = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(reviewer_token),
+    )
+    evidence_run_id = gate_response.json()["automated_check"]["evidence_run_id"]
+    waived = await client.post(
+        f"/api/v1/admin/review/evidence/{evidence_run_id}/waiver",
+        headers=auth(reviewer_token),
+        json={"reason": "Accepted only while this explicit waiver remains active."},
+    )
+    assert waived.status_code == 201
+
+    review_service = SubmissionReviewService()
+    submission = await review_service.get_submission(db_session, submitted["id"])
+    review_case = await review_service.get_case(
+        db_session,
+        started.json()["current_review_case_id"],
+    )
+    assert submission is not None
+    assert review_case is not None
+    stale_gate = await review_approval_policy.evaluate(
+        db_session,
+        submission=submission,
+        review_case=review_case,
+    )
+    assert stale_gate.can_approve is True
+
+    revoked = await client.delete(
+        f"/api/v1/admin/review/evidence/{evidence_run_id}/waiver",
+        headers=auth(reviewer_token),
+    )
+    assert revoked.status_code == 200
+
+    with pytest.raises(ValueError, match="豁免已被撤销"):
+        await review_approval_policy.lock_active_waiver_for_approval(
+            db_session,
+            stale_gate,
+        )
 
 
 async def test_approval_gate_waits_for_the_current_snapshot_and_becomes_ready_after_pass(

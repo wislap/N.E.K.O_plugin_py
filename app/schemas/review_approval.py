@@ -3,6 +3,7 @@ import enum
 from pydantic import BaseModel, Field
 
 from app.schemas.plugin_submission import ReviewCounts
+from app.schemas.review_evidence import ReviewEvidenceWaiver
 
 
 class ReviewApprovalStatus(str, enum.Enum):
@@ -25,6 +26,8 @@ class AutomatedCheckSummary(BaseModel):
     state: AutomatedCheckState
     finding_count: int = 0
     evidence_run_id: int | None = None
+    waiver: ReviewEvidenceWaiver | None = None
+    waiver_eligible: bool = False
 
 
 class ReviewGateIssue(BaseModel):

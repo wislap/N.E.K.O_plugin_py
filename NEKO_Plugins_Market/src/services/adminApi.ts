@@ -23,6 +23,7 @@ export type {
   ReviewEvidenceCollection,
   ReviewEvidenceFinding,
   ReviewEvidenceRun,
+  ReviewEvidenceWaiver,
   ReviewJob,
   ReviewEvent,
   ReviewOverview,

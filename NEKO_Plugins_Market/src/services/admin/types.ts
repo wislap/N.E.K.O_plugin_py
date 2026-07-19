@@ -94,6 +94,16 @@ export interface ReviewGateIssue {
   overrideable: boolean;
 }
 
+export interface ReviewEvidenceWaiver {
+  id: number;
+  evidence_run_id: number;
+  actor_id: number;
+  reason: string;
+  created_at: string;
+  revoked_at?: string | null;
+  revoked_by?: number | null;
+}
+
 export interface ReviewApprovalGate {
   status: ReviewApprovalStatus;
   can_approve: boolean;
@@ -102,6 +112,8 @@ export interface ReviewApprovalGate {
     state: "not_started" | "queued" | "running" | "passed" | "failed" | "error";
     finding_count: number;
     evidence_run_id?: number | null;
+    waiver?: ReviewEvidenceWaiver | null;
+    waiver_eligible: boolean;
   };
   human_review: ReviewCounts;
   blockers: ReviewGateIssue[];

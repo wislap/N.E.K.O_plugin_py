@@ -304,6 +304,8 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 | POST | `/api/v1/admin/review/submissions/{id}/snapshots/{snapshot_id}/jobs` | 手动运行或重新运行自动审核 | 是（审核员） |
 | GET | `/api/v1/admin/review/submissions/{id}/snapshots/{snapshot_id}/jobs` | 查看自动审核任务状态 | 是（审核员） |
 | GET | `/api/v1/admin/review/submissions/{id}/approval-gate` | 查看当前快照的统一审核门禁 | 是（审核员） |
+| POST | `/api/v1/admin/review/evidence/{run_id}/waiver` | 带理由豁免当前失败的纯 Ruff 结果 | 是（审核员） |
+| DELETE | `/api/v1/admin/review/evidence/{run_id}/waiver` | 撤销当前 Ruff 结果豁免 | 是（审核员） |
 | POST | `/api/v1/admin/review/cases/{id}/comments` | 添加结构化审核意见 | 是（审核员） |
 | POST | `/api/v1/admin/review/cases/{id}/approve` | 通过审核 | 是（审核员） |
 | POST | `/api/v1/admin/review/cases/{id}/reject` | 驳回审核 | 是（审核员） |
@@ -354,7 +356,7 @@ draft → submitted → in_review → closed
 1. 投稿者创建草稿并提交 GitHub 仓库和插件元数据；启用自动入队时，Market 在正式提交前通过 GitHub 解析并锁定完整 commit。
 2. 审核员开启审核案件，按严重程度和目标区域添加结构化意见。
 3. 投稿者处理意见后可以提交新的快照；旧的开放审核案件会保留在历史中并标记为被取代。
-4. 当前快照必须通过确定性代码检查；未运行、运行中、检查失败或运行异常都不能普通通过。
+4. 当前快照必须通过确定性代码检查；未运行、运行中或运行异常不能通过。纯 Ruff 失败结果可由审核员填写理由后按 evidence run 豁免，原 findings 保留，新 run 或新快照不会继承豁免。
 5. 未解决的 Critical 人工意见会阻止通过；Major 人工意见只能在填写理由后明确例外通过。
 5. 审核通过后创建或更新可发布的插件记录，驳回和重新打开操作均保留事件历史。
 
@@ -369,7 +371,7 @@ uv run python scripts/run_deterministic_review.py \
   --run-id operator-20260719-001
 ```
 
-CLI 仅支持规范的公开 GitHub 插件仓库，并会重新 checkout、核对 snapshot 中保存的完整 commit。已启动 Ruff 后的退出码 `0/1/2` 分别表示通过、发现 Ruff 问题、runner 错误，这些完成状态会形成不可变 evidence；仓库元数据超限、checkout 失败或其他预检拒绝也返回 `2`，但不会伪造一份“已运行”报告。Ruff 不会自动关闭投稿或替代人工结论，但当前快照未取得 `passed` 结果时，服务端审核门禁会拒绝批准。
+CLI 仅支持规范的公开 GitHub 插件仓库，并会重新 checkout、核对 snapshot 中保存的完整 commit。已启动 Ruff 后的退出码 `0/1/2` 分别表示通过、发现 Ruff 问题、runner 错误，这些完成状态会形成不可变 evidence；仓库元数据超限、checkout 失败或其他预检拒绝也返回 `2`，但不会伪造一份“已运行”报告。Ruff 不会自动关闭投稿或替代人工结论。失败的纯 Ruff evidence 默认阻塞批准；审核员可以为当前 evidence run 记录带理由豁免，原始 findings 不变，重新运行或提交新快照后豁免自动失效。ERROR、未运行和运行中状态不可豁免。
 
 审核员可以通过受权限保护的管理 API 为不可变快照提交确定性检查任务：
 

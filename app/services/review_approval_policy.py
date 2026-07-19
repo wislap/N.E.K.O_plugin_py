@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin_submission import (
@@ -12,6 +12,7 @@ from app.models.review_evidence import (
     ReviewEvidenceRun,
     ReviewEvidenceSource,
     ReviewEvidenceStatus,
+    ReviewEvidenceWaiver,
 )
 from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.schemas.review_approval import (
@@ -39,7 +40,7 @@ class ReviewApprovalPolicy:
 
         comments = review_case.comments if review_case is not None else []
         human_review = summarize_review_comments(comments or [])
-        automated_check = await self._automated_check(
+        automated_check = await self.automated_check(
             db,
             snapshot_id=submission.current_snapshot.id,
         )
@@ -49,6 +50,14 @@ class ReviewApprovalPolicy:
         automated_issue = self._automated_issue(automated_check)
         if automated_issue is not None:
             blockers.append(automated_issue)
+        if automated_check.waiver is not None:
+            warnings.append(
+                ReviewGateIssue(
+                    code="deterministic_check_waived",
+                    message="当前 Ruff 检查未通过，但审核员已记录本次结果豁免",
+                    count=automated_check.finding_count,
+                )
+            )
 
         if human_review.critical:
             blockers.append(
@@ -97,7 +106,7 @@ class ReviewApprovalPolicy:
             warnings=warnings,
         )
 
-    async def _automated_check(
+    async def automated_check(
         self,
         db: AsyncSession,
         *,
@@ -142,8 +151,29 @@ class ReviewApprovalPolicy:
             return AutomatedCheckSummary(state=AutomatedCheckState.NOT_STARTED)
         return await self._summarize_evidence(db, latest_evidence)
 
-    @staticmethod
+    async def lock_active_waiver_for_approval(
+        self,
+        db: AsyncSession,
+        gate: ReviewApprovalGate,
+    ) -> None:
+        """Serialize approval with revocation of the waiver used by the gate."""
+
+        waiver = gate.automated_check.waiver
+        if waiver is None:
+            return
+        result = await db.execute(
+            update(ReviewEvidenceWaiver)
+            .where(
+                ReviewEvidenceWaiver.id == waiver.id,
+                ReviewEvidenceWaiver.revoked_at.is_(None),
+            )
+            .values(reason=ReviewEvidenceWaiver.reason)
+        )
+        if result.rowcount != 1:
+            raise ValueError("Ruff 豁免已被撤销，请刷新审核状态后重试")
+
     async def _summarize_evidence(
+        self,
         db: AsyncSession,
         evidence: ReviewEvidenceRun,
     ) -> AutomatedCheckSummary:
@@ -157,10 +187,29 @@ class ReviewApprovalPolicy:
             ReviewEvidenceStatus.FAILED: AutomatedCheckState.FAILED,
             ReviewEvidenceStatus.ERROR: AutomatedCheckState.ERROR,
         }[evidence.status]
+        waiver = await db.scalar(
+            select(ReviewEvidenceWaiver).where(
+                ReviewEvidenceWaiver.evidence_run_id == evidence.id,
+                ReviewEvidenceWaiver.revoked_at.is_(None),
+            )
+        )
+        finding_tools = set(
+            await db.scalars(
+                select(ReviewEvidenceFinding.tool).where(
+                    ReviewEvidenceFinding.run_id == evidence.id
+                )
+            )
+        )
         return AutomatedCheckSummary(
             state=state,
             finding_count=finding_count or 0,
             evidence_run_id=evidence.id,
+            waiver=waiver,
+            waiver_eligible=(
+                state == AutomatedCheckState.FAILED
+                and waiver is None
+                and finding_tools == {"ruff"}
+            ),
         )
 
     @staticmethod
@@ -181,6 +230,8 @@ class ReviewApprovalPolicy:
                 message="确定性代码检查尚未完成",
             )
         if automated_check.state == AutomatedCheckState.FAILED:
+            if automated_check.waiver is not None:
+                return None
             return ReviewGateIssue(
                 code="deterministic_check_failed",
                 message=f"确定性代码检查未通过（{automated_check.finding_count} 项）",

@@ -181,6 +181,18 @@ export function useReviewMutations(selectedSubmissionId: number | null) {
         ]);
       }
     }),
+    waiveEvidence: useMutation({
+      mutationFn: ({ evidenceRunId, reason }: { evidenceRunId: number; reason: string }) => (
+        adminApi.createReviewEvidenceWaiver(evidenceRunId, reason)
+      ),
+      onSuccess: invalidateReview
+    }),
+    revokeEvidenceWaiver: useMutation({
+      mutationFn: ({ evidenceRunId }: { evidenceRunId: number }) => (
+        adminApi.revokeReviewEvidenceWaiver(evidenceRunId)
+      ),
+      onSuccess: invalidateReview
+    }),
     addComment: useMutation({
       mutationFn: ({ caseId, payload }: { caseId: number; payload: ReviewCommentPayload }) => (
         adminApi.addReviewComment(caseId, payload)
