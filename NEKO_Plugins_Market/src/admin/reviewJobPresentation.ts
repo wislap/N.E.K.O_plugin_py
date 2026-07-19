@@ -1,5 +1,7 @@
+import type { ReviewJobStatus } from "./reviewJobStatus.js";
+
 interface ReviewJobState {
-  status: "queued" | "running" | "completed" | "failed";
+  status: ReviewJobStatus;
   attempt_count: number;
 }
 

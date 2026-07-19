@@ -129,14 +129,22 @@ async def test_code_revision_enqueues_but_metadata_only_revision_does_not(
     owner = await create_test_user(db_session, "revision_auto_owner", "revision-auto@example.com")
     reviewer = await create_test_user(db_session, "revision_auto_reviewer", "revision-auto-reviewer@example.com")
     await grant_permission(db_session, reviewer, "plugin:review")
-    target = VerifiedRepositoryTarget(
-        owner="Project-N-E-K-O",
-        repository="n.e.k.o_plugin_auto_revision",
-        submitted_ref="feature/fix",
-        commit_sha="b" * 40,
-        commit_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_auto_revision/commit/" + "b" * 40,
+    resolver = FakeTargetResolver(
+        VerifiedRepositoryTarget(
+            owner="Project-N-E-K-O",
+            repository="n.e.k.o_plugin_auto_revision",
+            submitted_ref="main",
+            commit_sha="a" * 40,
+            commit_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_auto_revision/commit/" + "a" * 40,
+        ),
+        VerifiedRepositoryTarget(
+            owner="Project-N-E-K-O",
+            repository="n.e.k.o_plugin_auto_revision",
+            submitted_ref="feature/fix",
+            commit_sha="b" * 40,
+            commit_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_auto_revision/commit/" + "b" * 40,
+        ),
     )
-    resolver = FakeTargetResolver(target)
     monkeypatch.setattr(submissions_router.service, "repository_target_resolver", resolver)
     monkeypatch.setattr(submissions_router.service, "auto_enqueue_on_submit", False)
     monkeypatch.setattr(submissions_router.service, "auto_enqueue_on_revision", True)
@@ -179,8 +187,8 @@ async def test_code_revision_enqueues_but_metadata_only_revision_does_not(
         draft["id"],
         metadata_revision["current_snapshot_id"],
     ) == []
-    assert len(resolver.calls) == 1
-    assert resolver.calls[0][1:] == ("feature/fix", None)
+    assert len(resolver.calls) == 2
+    assert resolver.calls[1][1:] == ("feature/fix", None)
 
 
 async def test_automatic_enqueue_can_be_disabled_without_affecting_submission(
@@ -191,7 +199,14 @@ async def test_automatic_enqueue_can_be_disabled_without_affecting_submission(
     owner = await create_test_user(db_session, "disabled_auto_owner", "disabled-auto@example.com")
     reviewer = await create_test_user(db_session, "disabled_auto_reviewer", "disabled-auto-reviewer@example.com")
     await grant_permission(db_session, reviewer, "plugin:review")
-    resolver = FakeTargetResolver()
+    target = VerifiedRepositoryTarget(
+        owner="Project-N-E-K-O",
+        repository="n.e.k.o_plugin_auto_disabled",
+        submitted_ref="main",
+        commit_sha="c" * 40,
+        commit_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_auto_disabled/commit/" + "c" * 40,
+    )
+    resolver = FakeTargetResolver(target)
     monkeypatch.setattr(submissions_router.service, "repository_target_resolver", resolver)
     monkeypatch.setattr(submissions_router.service, "auto_enqueue_on_submit", False)
 
@@ -204,7 +219,8 @@ async def test_automatic_enqueue_can_be_disabled_without_affecting_submission(
 
     assert submitted_response.status_code == 200
     submitted = submitted_response.json()
-    assert resolver.calls == []
+    assert len(resolver.calls) == 1
+    assert submitted["current_snapshot"]["resolved_commit"] == "c" * 40
     assert await list_jobs(
         client,
         reviewer.username,
@@ -241,3 +257,57 @@ async def test_commit_resolution_failure_keeps_the_submission_as_a_draft(
     )
     assert detail.status_code == 200
     assert detail.json()["status"] == "draft"
+
+
+async def test_revision_flag_disables_only_enqueue_not_commit_resolution(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    owner = await create_test_user(db_session, "revision_disabled_owner", "revision-disabled@example.com")
+    reviewer = await create_test_user(db_session, "revision_disabled_reviewer", "revision-disabled-reviewer@example.com")
+    await grant_permission(db_session, reviewer, "plugin:review")
+    resolver = FakeTargetResolver(
+        VerifiedRepositoryTarget(
+            owner="Project-N-E-K-O",
+            repository="n.e.k.o_plugin_revision_disabled",
+            submitted_ref="main",
+            commit_sha="d" * 40,
+            commit_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_revision_disabled/commit/" + "d" * 40,
+        ),
+        VerifiedRepositoryTarget(
+            owner="Project-N-E-K-O",
+            repository="n.e.k.o_plugin_revision_disabled",
+            submitted_ref="feature/new-code",
+            commit_sha="e" * 40,
+            commit_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_revision_disabled/commit/" + "e" * 40,
+        ),
+    )
+    monkeypatch.setattr(submissions_router.service, "repository_target_resolver", resolver)
+    monkeypatch.setattr(submissions_router.service, "auto_enqueue_on_submit", False)
+    monkeypatch.setattr(submissions_router.service, "auto_enqueue_on_revision", False)
+
+    draft = await create_draft(client, owner.username, "revision_disabled")
+    submitted = await client.post(
+        f"/api/v1/review/submissions/{draft['id']}/submit",
+        headers=auth(owner.username),
+        json={},
+    )
+    assert submitted.status_code == 200
+    revision = await client.post(
+        f"/api/v1/review/submissions/{draft['id']}/revision",
+        headers=auth(owner.username),
+        json={"submitted_ref": "feature/new-code"},
+    )
+
+    assert revision.status_code == 200
+    revised = revision.json()
+    assert revised["current_snapshot"]["submitted_ref"] == "feature/new-code"
+    assert revised["current_snapshot"]["resolved_commit"] == "e" * 40
+    assert len(resolver.calls) == 2
+    assert await list_jobs(
+        client,
+        reviewer.username,
+        draft["id"],
+        revised["current_snapshot_id"],
+    ) == []

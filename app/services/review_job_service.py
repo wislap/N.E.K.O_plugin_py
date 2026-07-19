@@ -72,9 +72,16 @@ class ReviewJobService:
             requested_by=requested_by,
             status=ReviewJobStatus.QUEUED,
         )
-        db.add(job)
-        await db.flush()
-        return job
+        try:
+            async with db.begin_nested():
+                db.add(job)
+                await db.flush()
+            return job
+        except IntegrityError:
+            replayed = await self.active_for_snapshot(db, snapshot.id)
+            if replayed is not None:
+                return replayed
+            raise
 
     async def active_for_snapshot(
         self,

@@ -5,6 +5,7 @@ export type {
   SystemSetting,
   User
 } from "@/services/types";
+import type { ReviewJobStatus } from "@/admin/reviewJobStatus";
 
 export interface UserPermissions {
   user_id: number;
@@ -185,7 +186,7 @@ export interface ReviewJob {
   snapshot_id: number;
   requested_by: number;
   evidence_run_id?: number | null;
-  status: "queued" | "running" | "completed" | "failed";
+  status: ReviewJobStatus;
   attempt_count: number;
   failure_message?: string | null;
   created_at: string;

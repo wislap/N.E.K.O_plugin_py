@@ -196,7 +196,7 @@ class SubmissionReviewService:
             value is not None
             for value in (data.repo_url, data.submitted_ref, data.resolved_commit)
         )
-        if self.auto_enqueue_on_revision and code_target_changed:
+        if code_target_changed:
             target = await self.repository_target_resolver.resolve(
                 merged.repo_url,
                 submitted_ref=merged.submitted_ref,
@@ -269,17 +269,15 @@ class SubmissionReviewService:
         snap = submission.current_snapshot
         self._validate_repo(snap.repo_url)
         self._validate_slug_matches_repo(snap.repo_url, snap.plugin_slug)
-        target = None
-        if self.auto_enqueue_on_submit:
-            target = await self.repository_target_resolver.resolve(
-                snap.repo_url,
-                submitted_ref=snap.submitted_ref,
-                claimed_commit=snap.resolved_commit,
-            )
+        target = await self.repository_target_resolver.resolve(
+            snap.repo_url,
+            submitted_ref=snap.submitted_ref,
+            claimed_commit=snap.resolved_commit,
+        )
         async with commit_or_rollback(db):
             review_job = None
-            if target is not None:
-                self._apply_target_to_snapshot(snap, target)
+            self._apply_target_to_snapshot(snap, target)
+            if self.auto_enqueue_on_submit:
                 review_job = await self.review_job_service.stage_enqueue(
                     db,
                     snapshot=snap,

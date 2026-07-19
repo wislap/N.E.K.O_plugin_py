@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -11,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.git import FULL_GIT_COMMIT
 from app.models.plugin_submission import PluginSubmissionSnapshot, ReviewCommentSeverity
 from app.models.review_evidence import (
     ReviewEvidenceFinding,
@@ -18,7 +18,6 @@ from app.models.review_evidence import (
     ReviewEvidenceSource,
     ReviewEvidenceStatus,
 )
-FULL_GIT_COMMIT = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 MAX_FINDINGS_PER_REPORT = 500
 
 

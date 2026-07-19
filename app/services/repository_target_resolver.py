@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from urllib.parse import quote, urlparse
 
 import httpx
 
 from app.core.config import settings
-
-
-FULL_GIT_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+from app.core.git import GITHUB_SHA1_COMMIT
 
 
 @dataclass(frozen=True)
@@ -42,7 +39,7 @@ class GitHubRepositoryTargetResolver:
     ) -> VerifiedRepositoryTarget:
         owner, repository = self._parse_repository(repo_url)
         claimed = (claimed_commit or "").strip().lower()
-        if claimed and not FULL_GIT_COMMIT.fullmatch(claimed):
+        if claimed and not GITHUB_SHA1_COMMIT.fullmatch(claimed):
             raise ValueError("resolved_commit 必须是完整的 40 位 Git commit")
 
         headers = {
@@ -84,7 +81,7 @@ class GitHubRepositoryTargetResolver:
             raise ValueError("GitHub commit 解析暂时失败") from error
 
         commit_sha = str(payload.get("sha") or "").strip().lower()
-        if not FULL_GIT_COMMIT.fullmatch(commit_sha):
+        if not GITHUB_SHA1_COMMIT.fullmatch(commit_sha):
             raise ValueError("GitHub 返回了无效的 commit")
         if claimed and commit_sha != claimed:
             raise ValueError("GitHub 返回的 commit 与提交值不一致")
