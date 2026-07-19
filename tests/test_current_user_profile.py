@@ -167,6 +167,38 @@ async def test_auth_me_returns_503_instead_of_stale_profile_when_community_is_do
     assert "Stale Display Name" not in response.text
 
 
+async def test_auth_me_returns_auth_identity_with_empty_profile_when_community_is_disabled(
+    client: AsyncClient,
+    db_session,
+    monkeypatch,
+):
+    configure_personalization(monkeypatch)
+    monkeypatch.setattr(settings, "COMMUNITY_SERVICE_URL", "")
+    monkeypatch.setattr(settings, "PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN", "")
+    await linked_user(db_session)
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://auth-domain:3000/internal/identity/query").mock(
+            side_effect=successful_auth_query,
+        )
+        response = await client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": "Bearer test-ory-token:stale-username"},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["username"] == "canonical-user"
+    assert body["email"] == "canonical@example.com"
+    assert body["email_verified"] is True
+    assert body["display_name"] is None
+    assert body["avatar_url"] is None
+    assert body["bio"] is None
+    assert body["account_summary"]["market_user"]["display_name"] is None
+    assert body["account_summary"]["market_user"]["avatar_url"] is None
+    assert "Stale Display Name" not in response.text
+
+
 async def test_auth_me_rejects_null_profile_as_malformed_upstream_data(
     client: AsyncClient,
     db_session,

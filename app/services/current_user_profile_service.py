@@ -156,24 +156,26 @@ async def resolve_current_user_profile(auth_user_id: str) -> CurrentUserProfile:
         if not isinstance(email_verified, bool):
             raise PersonalizationSourceUnavailable("auth")
 
-        profile_payload = await _post_json(
-            client=client,
-            url=f"{settings.COMMUNITY_SERVICE_URL.rstrip('/')}/api/v1/profile-directory/query",
-            body={
-                "auth_user_ids": [auth_user_id],
-                "fields": ["display_name", "avatar_url", "bio"],
-            },
-            header="x-profile-directory-token",
-            token=settings.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN,
-            source="community",
-        )
-    profile = _single_projection(
-        profile_payload,
-        auth_user_id=auth_user_id,
-        fields=("display_name", "avatar_url", "bio"),
-        source="community",
-        collection="profiles",
-    )
+        profile = None
+        if settings.community_profile_enabled:
+            profile_payload = await _post_json(
+                client=client,
+                url=f"{settings.COMMUNITY_SERVICE_URL.rstrip('/')}/api/v1/profile-directory/query",
+                body={
+                    "auth_user_ids": [auth_user_id],
+                    "fields": ["display_name", "avatar_url", "bio"],
+                },
+                header="x-profile-directory-token",
+                token=settings.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN,
+                source="community",
+            )
+            profile = _single_projection(
+                profile_payload,
+                auth_user_id=auth_user_id,
+                fields=("display_name", "avatar_url", "bio"),
+                source="community",
+                collection="profiles",
+            )
     if profile is None:
         profile = {"display_name": None, "avatar_url": None, "bio": None}
 

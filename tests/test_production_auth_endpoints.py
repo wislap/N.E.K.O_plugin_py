@@ -41,16 +41,13 @@ def test_production_example_declares_personalization_sources_and_credentials() -
 
     assert env["AUTH_DOMAIN_SERVICE_URL"] == "https://auth.example.com:8443"
     assert env["AUTH_DOMAIN_MARKET_TOKEN"] == "replace-with-auth-domain-market-token"
-    assert env["COMMUNITY_SERVICE_URL"] == "https://servers.example.com"
-    assert env["PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN"] == (
-        "replace-with-profile-directory-market-token"
-    )
+    assert env["COMMUNITY_SERVICE_URL"] == ""
+    assert env["PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN"] == ""
     assert float(env["PERSONALIZATION_TIMEOUT_SECONDS"]) > 0
     assert len(
         {
             env["AUTHORIZATION_INTERNAL_TOKEN"],
             env["AUTH_DOMAIN_MARKET_TOKEN"],
-            env["PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN"],
             env["ACCOUNT_SUMMARY_INTERNAL_TOKEN"],
         }
-    ) == 4
+    ) == 3
