@@ -19,11 +19,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { ReviewEvidencePanel } from "@/components/admin/ReviewEvidencePanel";
 import type { ReviewComment, ReviewCommentPayload, ReviewSubmission } from "@/services/adminApi";
 import { notifySuccess, reportError } from "@/lib/error-reporting";
 import {
   REVIEW_WORKSPACE_LIST_PARAMS,
   usePrefetchReviewSubmission,
+  useReviewEvidence,
   useReviewMutations,
   useReviewSubmission,
   useReviewSubmissions
@@ -149,7 +151,18 @@ export default function ReviewWorkspace() {
     ?? null;
   const comments = currentCase?.comments ?? [];
   const snapshot = detail?.current_snapshot;
+  const evidenceQuery = useReviewEvidence(activeSelectedId, snapshot?.id ?? null);
+  const evidenceRuns = evidenceQuery.data?.runs ?? [];
   const isBusy = Object.values(mutations).some((mutation) => mutation.isPending);
+  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching;
+
+  const synchronize = async () => {
+    await Promise.all([
+      submissionsQuery.refetch(),
+      activeSelectedId ? detailQuery.refetch() : Promise.resolve(),
+      activeSelectedId && snapshot?.id ? evidenceQuery.refetch() : Promise.resolve(),
+    ]);
+  };
 
   const runAction = async (action: () => Promise<unknown>, success: string) => {
     try {
@@ -194,8 +207,8 @@ export default function ReviewWorkspace() {
           <h2 className="text-2xl font-bold">审核工作区</h2>
           <p className="text-muted-foreground">左侧选择申请，中间查看快照，右侧处理结构化审核意见。</p>
         </div>
-        <Button variant="outline" onClick={() => submissionsQuery.refetch()} disabled={submissionsQuery.isFetching}>
-          <RefreshCw className={`mr-2 h-4 w-4 ${submissionsQuery.isFetching ? "animate-spin" : ""}`} />
+        <Button variant="outline" onClick={() => void synchronize()} disabled={isSynchronizing}>
+          <RefreshCw className={`mr-2 h-4 w-4 ${isSynchronizing ? "animate-spin" : ""}`} />
           同步
         </Button>
       </div>
@@ -291,6 +304,12 @@ export default function ReviewWorkspace() {
                   )}
                 </CardContent>
               </Card>
+
+              <ReviewEvidencePanel
+                runs={evidenceRuns}
+                isLoading={evidenceQuery.isLoading}
+                isError={evidenceQuery.isError}
+              />
 
               <Card>
                 <CardHeader>

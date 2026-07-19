@@ -146,6 +146,40 @@ export interface ReviewSubmissionDetail extends ReviewSubmission {
   events: ReviewEvent[];
 }
 
+export interface ReviewEvidenceFinding {
+  id: number;
+  tool: string;
+  rule_id?: string | null;
+  severity: ReviewComment["severity"];
+  target_path?: string | null;
+  start_line?: number | null;
+  end_line?: number | null;
+  message: string;
+  fingerprint?: string | null;
+}
+
+export interface ReviewEvidenceRun {
+  id: number;
+  snapshot_id: number;
+  source: "deterministic" | "ai";
+  provider: string;
+  external_run_id: string;
+  commit_sha: string;
+  status: "passed" | "failed" | "error";
+  config_version: string;
+  report_digest: string;
+  details_url?: string | null;
+  completed_at: string;
+  created_at: string;
+  findings: ReviewEvidenceFinding[];
+}
+
+export interface ReviewEvidenceCollection {
+  snapshot_id: number;
+  commit_sha?: string | null;
+  runs: ReviewEvidenceRun[];
+}
+
 export interface ReviewCommentPayload {
   severity: ReviewComment["severity"];
   target_area: ReviewComment["target_area"];

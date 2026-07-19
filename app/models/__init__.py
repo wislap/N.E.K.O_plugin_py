@@ -28,6 +28,12 @@ from app.models.plugin_submission import (
     ReviewTargetArea,
     SubmissionStatus,
 )
+from app.models.review_evidence import (
+    ReviewEvidenceFinding,
+    ReviewEvidenceRun,
+    ReviewEvidenceSource,
+    ReviewEvidenceStatus,
+)
 
 __all__ = [
     "Plugin", "PluginStatus",
@@ -51,4 +57,6 @@ __all__ = [
     "PluginReviewCase", "PluginReviewComment", "PluginReviewEvent",
     "SubmissionStatus", "ReviewDecision", "ReviewCaseStatus",
     "ReviewCommentSeverity", "ReviewTargetArea", "ReviewEventType",
+    "ReviewEvidenceRun", "ReviewEvidenceFinding",
+    "ReviewEvidenceSource", "ReviewEvidenceStatus",
 ]

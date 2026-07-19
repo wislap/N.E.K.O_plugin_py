@@ -11,7 +11,10 @@ import {
 export const reviewKeys = {
   overview: ["admin", "review", "overview"] as const,
   submissions: (params: Record<string, unknown>) => ["admin", "review", "submissions", params] as const,
-  submission: (submissionId: number | null) => ["admin", "review", "submission", submissionId] as const
+  submission: (submissionId: number | null) => ["admin", "review", "submission", submissionId] as const,
+  evidence: (submissionId: number | null, snapshotId: number | null) => [
+    "admin", "review", "evidence", submissionId, snapshotId
+  ] as const
 };
 
 export const REVIEW_WORKSPACE_LIST_PARAMS = { page_size: 50 } as const;
@@ -39,6 +42,15 @@ export function useReviewSubmission(submissionId: number | null) {
     queryKey: reviewKeys.submission(submissionId),
     queryFn: () => adminApi.getReviewSubmission(submissionId as number),
     enabled: submissionId !== null,
+    staleTime: 60 * 1000
+  });
+}
+
+export function useReviewEvidence(submissionId: number | null, snapshotId: number | null) {
+  return useQuery({
+    queryKey: reviewKeys.evidence(submissionId, snapshotId),
+    queryFn: () => adminApi.getReviewEvidence(submissionId as number, snapshotId as number),
+    enabled: submissionId !== null && snapshotId !== null,
     staleTime: 60 * 1000
   });
 }
