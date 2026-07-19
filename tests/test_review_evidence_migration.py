@@ -38,6 +38,7 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
     assert {
         "plugin_review_evidence_runs",
         "plugin_review_evidence_findings",
+        "plugin_review_jobs",
     } <= tables
 
     subprocess.run(
@@ -57,6 +58,7 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
         }
     assert "plugin_review_evidence_runs" not in tables
     assert "plugin_review_evidence_findings" not in tables
+    assert "plugin_review_jobs" not in tables
 
 
 def test_review_evidence_postgresql_downgrade_removes_owned_enum_types():
@@ -87,3 +89,31 @@ def test_review_evidence_postgresql_downgrade_removes_owned_enum_types():
     statements = output.getvalue()
     assert "DROP TYPE reviewevidencestatus" in statements
     assert "DROP TYPE reviewevidencesource" in statements
+
+
+def test_review_job_postgresql_downgrade_removes_owned_enum_type():
+    repository = Path(__file__).resolve().parents[1]
+    migration_path = (
+        repository
+        / "alembic"
+        / "versions"
+        / "20260719_0002_review_job_orchestration.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "review_job_orchestration_migration",
+        migration_path,
+    )
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    output = StringIO()
+    context = MigrationContext.configure(
+        dialect_name="postgresql",
+        opts={"as_sql": True, "output_buffer": output},
+    )
+    migration.op = Operations(context)
+
+    migration.downgrade()
+
+    assert "DROP TYPE reviewjobstatus" in output.getvalue()

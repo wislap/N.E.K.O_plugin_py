@@ -17,7 +17,9 @@ from app.schemas.plugin_submission import (
     ReviewStartRequest,
 )
 from app.schemas.review_evidence import ReviewEvidenceCollection
+from app.schemas.review_job import ReviewJob
 from app.services.review_evidence_service import review_evidence_service
+from app.services.review_job_service import review_job_service
 from app.services.submission_review_service import SubmissionFilters, SubmissionReviewService
 
 router = APIRouter(prefix="/review", tags=["admin-review"])
@@ -122,6 +124,54 @@ async def get_snapshot_review_evidence(
         commit_sha=snapshot.resolved_commit,
         runs=runs,
     )
+
+
+@router.post(
+    "/submissions/{submission_id}/snapshots/{snapshot_id}/jobs",
+    response_model=ReviewJob,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def enqueue_snapshot_review_job(
+    submission_id: int,
+    snapshot_id: int,
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    snapshot = await review_evidence_service.get_submission_snapshot(
+        db,
+        submission_id=submission_id,
+        snapshot_id=snapshot_id,
+    )
+    if snapshot is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    try:
+        return await review_job_service.enqueue(
+            db,
+            snapshot=snapshot,
+            requested_by=current_user.id,
+        )
+    except ValueError as error:
+        raise _bad_request(error)
+
+
+@router.get(
+    "/submissions/{submission_id}/snapshots/{snapshot_id}/jobs",
+    response_model=list[ReviewJob],
+)
+async def list_snapshot_review_jobs(
+    submission_id: int,
+    snapshot_id: int,
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    snapshot = await review_evidence_service.get_submission_snapshot(
+        db,
+        submission_id=submission_id,
+        snapshot_id=snapshot_id,
+    )
+    if snapshot is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    return await review_job_service.list_for_snapshot(db, snapshot.id)
 
 
 @router.post("/submissions/{submission_id}/start", response_model=PluginSubmission)

@@ -18,9 +18,6 @@ from app.models.review_evidence import (
     ReviewEvidenceSource,
     ReviewEvidenceStatus,
 )
-from app.services.transactions import commit_or_rollback
-
-
 FULL_GIT_COMMIT = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 MAX_FINDINGS_PER_REPORT = 500
 
@@ -62,6 +59,35 @@ class ReviewEvidenceService:
         snapshot: PluginSubmissionSnapshot,
         report: ReviewEvidenceReport,
     ) -> ReviewEvidenceRun:
+        try:
+            run = await self.stage_completed_report(
+                db,
+                snapshot=snapshot,
+                report=report,
+            )
+            await db.commit()
+            return run
+        except IntegrityError:
+            await db.rollback()
+            canonical = self._canonicalize_report(report)
+            report_digest = self._report_digest(canonical)
+            replayed = await self._find_external_run(db, canonical)
+            if (
+                replayed is not None
+                and replayed.snapshot_id == snapshot.id
+                and replayed.report_digest == report_digest
+            ):
+                return replayed
+            raise ValueError("external run id was already used for different evidence") from None
+
+    async def stage_completed_report(
+        self,
+        db: AsyncSession,
+        *,
+        snapshot: PluginSubmissionSnapshot,
+        report: ReviewEvidenceReport,
+    ) -> ReviewEvidenceRun:
+        """Validate and flush evidence without committing the caller's transaction."""
         canonical = self._canonicalize_report(report)
         self._validate_report(snapshot, canonical)
         report_digest = self._report_digest(canonical)
@@ -96,20 +122,9 @@ class ReviewEvidenceService:
                 for finding in canonical.findings
             ],
         )
-        snapshot_id = snapshot.id
-        try:
-            async with commit_or_rollback(db):
-                db.add(run)
-            return run
-        except IntegrityError:
-            replayed = await self._find_external_run(db, canonical)
-            if (
-                replayed is not None
-                and replayed.snapshot_id == snapshot_id
-                and replayed.report_digest == report_digest
-            ):
-                return replayed
-            raise ValueError("external run id was already used for different evidence") from None
+        db.add(run)
+        await db.flush()
+        return run
 
     async def list_for_snapshot(
         self,
