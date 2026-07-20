@@ -1,10 +1,11 @@
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin_submission import PluginSubmissionSnapshot
+from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob
 from app.services.deterministic_review_job import CompletedReportRunner
 from app.services.deterministic_review_runner import ReviewTarget, RunnerError
@@ -24,14 +25,21 @@ class ReviewJobWorker:
     def __init__(
         self,
         *,
-        runner: CompletedReportRunner,
+        runner: CompletedReportRunner | None = None,
+        runners: Mapping[str, CompletedReportRunner] | None = None,
         job_service: ReviewJobService = review_job_service,
         clock: Callable[[], datetime] | None = None,
         lease_duration: timedelta = MIN_REVIEW_JOB_LEASE,
     ):
         if lease_duration < MIN_REVIEW_JOB_LEASE:
             raise ValueError("review worker lease duration must be at least 15 minutes")
-        self.runner = runner
+        if (runner is None) == (runners is None):
+            raise ValueError("configure either the Ruff runner or an explicit runner map")
+        if runners is not None:
+            self.runners = dict(runners)
+        else:
+            assert runner is not None
+            self.runners = {RUFF_CHECK_ID: runner}
         self.job_service = job_service
         self.clock = clock or (lambda: datetime.now(UTC))
         self.lease_duration = lease_duration
@@ -56,6 +64,18 @@ class ReviewJobWorker:
         lease_token = job.lease_token
         if lease_token is None:
             raise RuntimeError("claimed review job did not receive a lease token")
+        runner = self.runners.get(job.check_id)
+        if runner is None:
+            try:
+                return await self.job_service.fail(
+                    db,
+                    job_id=job_id,
+                    lease_token=lease_token,
+                    message=f"unsupported review check runner: {job.check_id}",
+                    now=self.clock(),
+                )
+            except ReviewJobLeaseLost:
+                return None
         snapshot = await db.get(PluginSubmissionSnapshot, job.snapshot_id)
         if snapshot is None:
             try:
@@ -82,7 +102,7 @@ class ReviewJobWorker:
                 commit_sha=snapshot.resolved_commit,
             )
             report = await asyncio.to_thread(
-                self.runner.run,
+                runner.run,
                 target,
                 external_run_id=external_run_id,
             )

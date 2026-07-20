@@ -18,6 +18,9 @@ from app.models.review_evidence import (
     ReviewEvidenceSource,
     ReviewEvidenceStatus,
 )
+from app.models.review_check import RUFF_CHECK_ID
+from app.services.review_check_catalog import ReviewCheckCatalog, review_check_catalog
+
 MAX_FINDINGS_PER_REPORT = 500
 
 
@@ -44,12 +47,20 @@ class ReviewEvidenceReport:
     completed_at: datetime
     findings: tuple[ReviewEvidenceFindingInput, ...] = ()
     details_url: str | None = None
+    check_id: str = RUFF_CHECK_ID
 
 
 class ReviewEvidenceService:
     """Persist immutable, commit-bound evidence behind one narrow interface."""
 
     load_options = (selectinload(ReviewEvidenceRun.findings),)
+
+    def __init__(
+        self,
+        *,
+        catalog: ReviewCheckCatalog = review_check_catalog,
+    ) -> None:
+        self.catalog = catalog
 
     async def record_completed_report(
         self,
@@ -74,10 +85,12 @@ class ReviewEvidenceService:
             if (
                 replayed is not None
                 and replayed.snapshot_id == snapshot.id
-                and replayed.report_digest == report_digest
+                and self._matches_report(replayed, canonical, report_digest)
             ):
                 return replayed
-            raise ValueError("external run id was already used for different evidence") from None
+            raise ValueError(
+                "external run id was already used for different evidence"
+            ) from None
 
     async def stage_completed_report(
         self,
@@ -92,12 +105,19 @@ class ReviewEvidenceService:
         report_digest = self._report_digest(canonical)
         existing = await self._find_external_run(db, canonical)
         if existing is not None:
-            if existing.snapshot_id != snapshot.id or existing.report_digest != report_digest:
-                raise ValueError("external run id was already used for different evidence")
+            if existing.snapshot_id != snapshot.id or not self._matches_report(
+                existing,
+                canonical,
+                report_digest,
+            ):
+                raise ValueError(
+                    "external run id was already used for different evidence"
+                )
             return existing
 
         run = ReviewEvidenceRun(
             snapshot_id=snapshot.id,
+            check_id=canonical.check_id,
             source=canonical.source,
             provider=canonical.provider,
             external_run_id=canonical.external_run_id,
@@ -134,7 +154,9 @@ class ReviewEvidenceService:
             select(ReviewEvidenceRun)
             .where(ReviewEvidenceRun.snapshot_id == snapshot_id)
             .options(*self.load_options)
-            .order_by(ReviewEvidenceRun.completed_at.desc(), ReviewEvidenceRun.id.desc())
+            .order_by(
+                ReviewEvidenceRun.completed_at.desc(), ReviewEvidenceRun.id.desc()
+            )
         )
         return list(result.scalars().all())
 
@@ -177,10 +199,15 @@ class ReviewEvidenceService:
         snapshot_commit = (snapshot.resolved_commit or "").lower()
         report_commit = report.commit_sha
         if not FULL_GIT_COMMIT.fullmatch(snapshot_commit):
-            raise ValueError("snapshot must have a full immutable commit before evidence can be recorded")
+            raise ValueError(
+                "snapshot must have a full immutable commit before evidence can be recorded"
+            )
         if report_commit != snapshot_commit:
-            raise ValueError("evidence commit does not match the submission snapshot commit")
+            raise ValueError(
+                "evidence commit does not match the submission snapshot commit"
+            )
         for label, value, limit in (
+            ("check_id", report.check_id, 120),
             ("provider", report.provider, 100),
             ("external_run_id", report.external_run_id, 255),
             ("config_version", report.config_version, 120),
@@ -205,11 +232,30 @@ class ReviewEvidenceService:
                     raise ValueError(f"evidence finding {label} is too long")
             if finding.start_line is not None and finding.start_line < 1:
                 raise ValueError("evidence finding start_line must be positive")
-            if finding.end_line is not None and finding.end_line < (finding.start_line or 1):
+            if finding.end_line is not None and finding.end_line < (
+                finding.start_line or 1
+            ):
                 raise ValueError("evidence finding end_line precedes start_line")
 
     @staticmethod
     def _report_digest(report: ReviewEvidenceReport) -> str:
+        return ReviewEvidenceService._digest_payload(
+            ReviewEvidenceService._report_payload(report, include_check_id=True)
+        )
+
+    @staticmethod
+    def _legacy_report_digest(report: ReviewEvidenceReport) -> str:
+        """Digest shape used before evidence was assigned a stable check id."""
+        return ReviewEvidenceService._digest_payload(
+            ReviewEvidenceService._report_payload(report, include_check_id=False)
+        )
+
+    @staticmethod
+    def _report_payload(
+        report: ReviewEvidenceReport,
+        *,
+        include_check_id: bool,
+    ) -> dict[str, object]:
         payload = {
             "source": report.source.value,
             "provider": report.provider,
@@ -233,16 +279,39 @@ class ReviewEvidenceService:
                 for finding in report.findings
             ],
         }
-        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if include_check_id:
+            payload["check_id"] = report.check_id
+        return payload
+
+    @staticmethod
+    def _digest_payload(payload: dict[str, object]) -> str:
+        encoded = json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     @staticmethod
-    def _canonicalize_report(report: ReviewEvidenceReport) -> ReviewEvidenceReport:
+    def _matches_report(
+        existing: ReviewEvidenceRun,
+        report: ReviewEvidenceReport,
+        report_digest: str,
+    ) -> bool:
+        if existing.check_id != report.check_id:
+            return False
+        return existing.report_digest in {
+            report_digest,
+            ReviewEvidenceService._legacy_report_digest(report),
+        }
+
+    def _canonicalize_report(self, report: ReviewEvidenceReport) -> ReviewEvidenceReport:
         if not isinstance(report.source, ReviewEvidenceSource):
             raise ValueError("evidence source is invalid")
         if not isinstance(report.status, ReviewEvidenceStatus):
             raise ValueError("evidence status is invalid")
-        if not isinstance(report.completed_at, datetime) or report.completed_at.tzinfo is None:
+        if (
+            not isinstance(report.completed_at, datetime)
+            or report.completed_at.tzinfo is None
+        ):
             raise ValueError("evidence completed_at must include a timezone")
 
         def optional_text(value: str | None) -> str | None:
@@ -269,6 +338,7 @@ class ReviewEvidenceService:
             )
 
         return ReviewEvidenceReport(
+            check_id=self.catalog.require(report.check_id).check_id,
             source=report.source,
             provider=report.provider.strip(),
             external_run_id=report.external_run_id.strip(),

@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas.plugin_submission import ReviewCounts
 from app.schemas.review_evidence import ReviewEvidenceWaiver
+from app.schemas.review_check import ReviewCheckRow
 
 
 class ReviewApprovalStatus(str, enum.Enum):
@@ -42,6 +43,7 @@ class ReviewApprovalGate(BaseModel):
     can_approve: bool
     override_allowed: bool
     automated_check: AutomatedCheckSummary
+    checks: list[ReviewCheckRow] = Field(default_factory=list)
     human_review: ReviewCounts = Field(default_factory=ReviewCounts)
     blockers: list[ReviewGateIssue] = Field(default_factory=list)
     warnings: list[ReviewGateIssue] = Field(default_factory=list)

@@ -4,6 +4,7 @@ import type {
   ReviewComment,
   ReviewCommentPayload,
   ReviewApprovalGate,
+  ReviewCheckMatrix,
   ReviewEvidenceCollection,
   ReviewEvidenceWaiver,
   ReviewJob,
@@ -56,6 +57,12 @@ export function getReviewEvidence(submissionId: number, snapshotId: number) {
   );
 }
 
+export function getReviewCheckMatrix(submissionId: number, snapshotId: number) {
+  return request<ReviewCheckMatrix>(
+    `/admin/review/submissions/${submissionId}/snapshots/${snapshotId}/check-matrix`
+  );
+}
+
 export function getReviewJobs(submissionId: number, snapshotId: number) {
   return request<ReviewJob[]>(
     `/admin/review/submissions/${submissionId}/snapshots/${snapshotId}/jobs`
@@ -65,6 +72,16 @@ export function getReviewJobs(submissionId: number, snapshotId: number) {
 export function enqueueReviewJob(submissionId: number, snapshotId: number) {
   return post<ReviewJob>(
     `/admin/review/submissions/${submissionId}/snapshots/${snapshotId}/jobs`
+  );
+}
+
+export function enqueueReviewCheckJob(
+  submissionId: number,
+  snapshotId: number,
+  checkId: string
+) {
+  return post<ReviewJob>(
+    `/admin/review/submissions/${submissionId}/snapshots/${snapshotId}/checks/${encodeURIComponent(checkId)}/jobs`
   );
 }
 

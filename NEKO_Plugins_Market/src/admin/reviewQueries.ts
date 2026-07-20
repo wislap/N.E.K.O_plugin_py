@@ -19,6 +19,9 @@ export const reviewKeys = {
   ] as const,
   jobs: (submissionId: number | null, snapshotId: number | null) => [
     "admin", "review", "jobs", submissionId, snapshotId
+  ] as const,
+  checkMatrix: (submissionId: number | null, snapshotId: number | null) => [
+    "admin", "review", "check-matrix", submissionId, snapshotId
   ] as const
 };
 
@@ -94,6 +97,22 @@ export function useReviewJobs(submissionId: number | null, snapshotId: number | 
   });
 }
 
+export function useReviewCheckMatrix(submissionId: number | null, snapshotId: number | null) {
+  return useQuery({
+    queryKey: reviewKeys.checkMatrix(submissionId, snapshotId),
+    queryFn: () => adminApi.getReviewCheckMatrix(submissionId as number, snapshotId as number),
+    enabled: submissionId !== null && snapshotId !== null,
+    refetchInterval: (query) => (
+      query.state.data?.checks.some(
+        (check) => check.execution_state === "queued" || check.execution_state === "running"
+      )
+        ? 2000
+        : false
+    ),
+    staleTime: 1000
+  });
+}
+
 export function usePrefetchReviewSubmission() {
   const queryClient = useQueryClient();
 
@@ -156,6 +175,8 @@ export function useReviewMutations(selectedSubmissionId: number | null) {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["admin", "review", "overview"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "review", "submissions"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "review", "check-matrix"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "review", "evidence"] }),
       selectedSubmissionId
         ? queryClient.invalidateQueries({ queryKey: reviewKeys.submission(selectedSubmissionId) })
         : Promise.resolve(),
@@ -178,6 +199,31 @@ export function useReviewMutations(selectedSubmissionId: number | null) {
       ),
       onSuccess: async (_job, variables) => {
         await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: reviewKeys.jobs(variables.submissionId, variables.snapshotId)
+          }),
+          queryClient.invalidateQueries({
+            queryKey: reviewKeys.evidence(variables.submissionId, variables.snapshotId)
+          }),
+          queryClient.invalidateQueries({
+            queryKey: reviewKeys.approvalGate(variables.submissionId)
+          })
+        ]);
+      }
+    }),
+    enqueueReviewCheckJob: useMutation({
+      mutationFn: ({
+        submissionId,
+        snapshotId,
+        checkId
+      }: { submissionId: number; snapshotId: number; checkId: string }) => (
+        adminApi.enqueueReviewCheckJob(submissionId, snapshotId, checkId)
+      ),
+      onSuccess: async (_job, variables) => {
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: reviewKeys.checkMatrix(variables.submissionId, variables.snapshotId)
+          }),
           queryClient.invalidateQueries({
             queryKey: reviewKeys.jobs(variables.submissionId, variables.snapshotId)
           }),

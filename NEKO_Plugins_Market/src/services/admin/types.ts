@@ -7,6 +7,15 @@ export type {
 } from "@/services/types";
 import type { ReviewJobStatus } from "@/admin/reviewJobStatus";
 import type { ReviewApprovalStatus } from "@/admin/reviewApprovalStatus";
+import type {
+  ReviewCheckConclusion,
+  ReviewCheckExecutionState
+} from "@/admin/reviewCheckState";
+
+export type {
+  ReviewCheckConclusion,
+  ReviewCheckExecutionState
+} from "@/admin/reviewCheckState";
 
 export interface UserPermissions {
   user_id: number;
@@ -115,6 +124,7 @@ export interface ReviewApprovalGate {
     waiver?: ReviewEvidenceWaiver | null;
     waiver_eligible: boolean;
   };
+  checks: ReviewCheckRow[];
   human_review: ReviewCounts;
   blockers: ReviewGateIssue[];
   warnings: ReviewGateIssue[];
@@ -196,6 +206,7 @@ export interface ReviewEvidenceFinding {
 export interface ReviewEvidenceRun {
   id: number;
   snapshot_id: number;
+  check_id: string;
   source: "deterministic" | "ai";
   provider: string;
   external_run_id: string;
@@ -218,6 +229,7 @@ export interface ReviewEvidenceCollection {
 export interface ReviewJob {
   id: number;
   snapshot_id: number;
+  check_id: string;
   requested_by: number;
   evidence_run_id?: number | null;
   status: ReviewJobStatus;
@@ -227,6 +239,31 @@ export interface ReviewJob {
   updated_at: string;
   started_at?: string | null;
   completed_at?: string | null;
+}
+
+export interface ReviewCheckRow {
+  check_id: string;
+  label: string;
+  category: string;
+  required: boolean;
+  blocking: boolean;
+  waivable: boolean;
+  waiver_eligible: boolean;
+  execution_state: ReviewCheckExecutionState;
+  conclusion: ReviewCheckConclusion | null;
+  finding_count: number;
+  job_id?: number | null;
+  evidence_run_id?: number | null;
+  config_version?: string | null;
+  completed_at?: string | null;
+  waiver?: ReviewEvidenceWaiver | null;
+  failure_message?: string | null;
+}
+
+export interface ReviewCheckMatrix {
+  snapshot_id: number;
+  commit_sha: string;
+  checks: ReviewCheckRow[];
 }
 
 export interface ReviewMaintenanceStats {

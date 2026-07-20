@@ -228,6 +228,15 @@ async def test_failed_deterministic_check_blocks_approval_even_when_force_is_req
     )
     assert gate_response.status_code == 200
     gate = gate_response.json()
+    checks = gate.pop("checks")
+    assert len(checks) == 1
+    assert checks[0]["check_id"] == "python.ruff"
+    assert checks[0]["execution_state"] == "idle"
+    assert checks[0]["conclusion"] == "failed"
+    assert checks[0]["finding_count"] == 1
+    assert checks[0]["required"] is True
+    assert checks[0]["blocking"] is True
+    assert checks[0]["waiver_eligible"] is True
     assert gate == {
         "status": "blocked",
         "can_approve": False,

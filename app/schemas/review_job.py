@@ -10,6 +10,7 @@ class ReviewJob(BaseModel):
 
     id: int
     snapshot_id: int
+    check_id: str
     requested_by: int
     evidence_run_id: int | None
     status: ReviewJobStatus
@@ -40,4 +41,3 @@ class ReviewJob(BaseModel):
         if value.tzinfo is None:
             return value.replace(tzinfo=UTC)
         return value.astimezone(UTC)
-

@@ -1,20 +1,15 @@
 from __future__ import annotations
 
-from sqlalchemy import func, select, update
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin_submission import (
     PluginReviewCase,
     PluginSubmission,
 )
-from app.models.review_evidence import (
-    ReviewEvidenceFinding,
-    ReviewEvidenceRun,
-    ReviewEvidenceSource,
-    ReviewEvidenceStatus,
-    ReviewEvidenceWaiver,
-)
-from app.models.review_job import ReviewJob, ReviewJobStatus
+from app.models.plugin_submission import PluginSubmissionSnapshot
+from app.models.review_check import RUFF_CHECK_ID
+from app.models.review_evidence import ReviewEvidenceWaiver
 from app.schemas.review_approval import (
     AutomatedCheckState,
     AutomatedCheckSummary,
@@ -22,11 +17,27 @@ from app.schemas.review_approval import (
     ReviewApprovalStatus,
     ReviewGateIssue,
 )
+from app.schemas.review_check import (
+    ReviewCheckConclusion,
+    ReviewCheckExecutionState,
+    ReviewCheckRow,
+)
+from app.services.review_check_matrix import (
+    ReviewCheckMatrixService,
+    review_check_matrix_service,
+)
 from app.services.review_comment_summary import summarize_review_comments
 
 
 class ReviewApprovalPolicy:
     """Compute the single approval gate for a submission's current snapshot."""
+
+    def __init__(
+        self,
+        *,
+        matrix_service: ReviewCheckMatrixService = review_check_matrix_service,
+    ):
+        self.matrix_service = matrix_service
 
     async def evaluate(
         self,
@@ -40,24 +51,33 @@ class ReviewApprovalPolicy:
 
         comments = review_case.comments if review_case is not None else []
         human_review = summarize_review_comments(comments or [])
-        automated_check = await self.automated_check(
+        matrix = await self.matrix_service.evaluate(
             db,
-            snapshot_id=submission.current_snapshot.id,
+            snapshot=submission.current_snapshot,
         )
+        automated_check = self._legacy_automated_check(matrix.checks)
         blockers: list[ReviewGateIssue] = []
         warnings: list[ReviewGateIssue] = []
 
-        automated_issue = self._automated_issue(automated_check)
-        if automated_issue is not None:
-            blockers.append(automated_issue)
-        if automated_check.waiver is not None:
-            warnings.append(
-                ReviewGateIssue(
-                    code="deterministic_check_waived",
-                    message="当前 Ruff 检查未通过，但审核员已记录本次结果豁免",
-                    count=automated_check.finding_count,
+        for check in matrix.checks:
+            check_issue = self._check_issue(check)
+            if check_issue is not None:
+                if check.required and check.blocking:
+                    blockers.append(check_issue)
+                else:
+                    warnings.append(check_issue)
+            if check.conclusion == ReviewCheckConclusion.WAIVED:
+                warnings.append(
+                    ReviewGateIssue(
+                        code=(
+                            "deterministic_check_waived"
+                            if check.check_id == RUFF_CHECK_ID
+                            else f"review_check_waived:{check.check_id}"
+                        ),
+                        message=f"{check.label} 未通过，但审核员已记录本次结果豁免",
+                        count=check.finding_count,
+                    )
                 )
-            )
 
         if human_review.critical:
             blockers.append(
@@ -97,10 +117,11 @@ class ReviewApprovalPolicy:
             blocker.overrideable for blocker in blockers
         )
         return ReviewApprovalGate(
-            status=self._gate_status(automated_check, blockers),
+            status=self._gate_status(matrix.checks, blockers),
             can_approve=not blockers,
             override_allowed=override_allowed,
             automated_check=automated_check,
+            checks=matrix.checks,
             human_review=human_review,
             blockers=blockers,
             warnings=warnings,
@@ -112,44 +133,11 @@ class ReviewApprovalPolicy:
         *,
         snapshot_id: int,
     ) -> AutomatedCheckSummary:
-        latest_job = (
-            await db.scalars(
-                select(ReviewJob)
-                .where(ReviewJob.snapshot_id == snapshot_id)
-                .order_by(ReviewJob.created_at.desc(), ReviewJob.id.desc())
-                .limit(1)
-            )
-        ).first()
-        if latest_job is not None:
-            if latest_job.status == ReviewJobStatus.QUEUED:
-                return AutomatedCheckSummary(state=AutomatedCheckState.QUEUED)
-            if latest_job.status == ReviewJobStatus.RUNNING:
-                return AutomatedCheckSummary(state=AutomatedCheckState.RUNNING)
-            if latest_job.status == ReviewJobStatus.FAILED:
-                return AutomatedCheckSummary(state=AutomatedCheckState.ERROR)
-            if latest_job.evidence_run_id is not None:
-                evidence = await db.get(ReviewEvidenceRun, latest_job.evidence_run_id)
-                if evidence is not None:
-                    return await self._summarize_evidence(db, evidence)
-            return AutomatedCheckSummary(state=AutomatedCheckState.ERROR)
-
-        latest_evidence = (
-            await db.scalars(
-                select(ReviewEvidenceRun)
-                .where(
-                    ReviewEvidenceRun.snapshot_id == snapshot_id,
-                    ReviewEvidenceRun.source == ReviewEvidenceSource.DETERMINISTIC,
-                )
-                .order_by(
-                    ReviewEvidenceRun.completed_at.desc(),
-                    ReviewEvidenceRun.id.desc(),
-                )
-                .limit(1)
-            )
-        ).first()
-        if latest_evidence is None:
-            return AutomatedCheckSummary(state=AutomatedCheckState.NOT_STARTED)
-        return await self._summarize_evidence(db, latest_evidence)
+        snapshot = await db.get(PluginSubmissionSnapshot, snapshot_id)
+        if snapshot is None:
+            raise ValueError("投稿快照不存在")
+        matrix = await self.matrix_service.evaluate(db, snapshot=snapshot)
+        return self._legacy_automated_check(matrix.checks)
 
     async def lock_active_waiver_for_approval(
         self,
@@ -158,115 +146,131 @@ class ReviewApprovalPolicy:
     ) -> None:
         """Serialize approval with revocation of the waiver used by the gate."""
 
-        waiver = gate.automated_check.waiver
-        if waiver is None:
-            return
-        result = await db.execute(
-            update(ReviewEvidenceWaiver)
-            .where(
-                ReviewEvidenceWaiver.id == waiver.id,
-                ReviewEvidenceWaiver.revoked_at.is_(None),
-            )
-            .values(reason=ReviewEvidenceWaiver.reason)
-        )
-        if result.rowcount != 1:
-            raise ValueError("Ruff 豁免已被撤销，请刷新审核状态后重试")
-
-    async def _summarize_evidence(
-        self,
-        db: AsyncSession,
-        evidence: ReviewEvidenceRun,
-    ) -> AutomatedCheckSummary:
-        finding_count = await db.scalar(
-            select(func.count(ReviewEvidenceFinding.id)).where(
-                ReviewEvidenceFinding.run_id == evidence.id
-            )
-        )
-        state = {
-            ReviewEvidenceStatus.PASSED: AutomatedCheckState.PASSED,
-            ReviewEvidenceStatus.FAILED: AutomatedCheckState.FAILED,
-            ReviewEvidenceStatus.ERROR: AutomatedCheckState.ERROR,
-        }[evidence.status]
-        waiver = await db.scalar(
-            select(ReviewEvidenceWaiver).where(
-                ReviewEvidenceWaiver.evidence_run_id == evidence.id,
-                ReviewEvidenceWaiver.revoked_at.is_(None),
-            )
-        )
-        finding_tools = set(
-            await db.scalars(
-                select(ReviewEvidenceFinding.tool).where(
-                    ReviewEvidenceFinding.run_id == evidence.id
+        for check in gate.checks:
+            waiver = check.waiver
+            if waiver is None:
+                continue
+            result = await db.execute(
+                update(ReviewEvidenceWaiver)
+                .where(
+                    ReviewEvidenceWaiver.id == waiver.id,
+                    ReviewEvidenceWaiver.revoked_at.is_(None),
                 )
+                .values(reason=ReviewEvidenceWaiver.reason)
             )
-        )
+            if result.rowcount != 1:
+                raise ValueError("检查豁免已被撤销，请刷新审核状态后重试")
+
+    @staticmethod
+    def _legacy_automated_check(checks: list[ReviewCheckRow]) -> AutomatedCheckSummary:
+        ruff = next(check for check in checks if check.check_id == RUFF_CHECK_ID)
+        if ruff.execution_state == ReviewCheckExecutionState.QUEUED:
+            state = AutomatedCheckState.QUEUED
+        elif ruff.execution_state == ReviewCheckExecutionState.RUNNING:
+            state = AutomatedCheckState.RUNNING
+        else:
+            state = {
+                None: AutomatedCheckState.NOT_STARTED,
+                ReviewCheckConclusion.PASSED: AutomatedCheckState.PASSED,
+                ReviewCheckConclusion.FAILED: AutomatedCheckState.FAILED,
+                ReviewCheckConclusion.WAIVED: AutomatedCheckState.FAILED,
+                ReviewCheckConclusion.ERROR: AutomatedCheckState.ERROR,
+                ReviewCheckConclusion.STALE: AutomatedCheckState.ERROR,
+            }[ruff.conclusion]
         return AutomatedCheckSummary(
             state=state,
-            finding_count=finding_count or 0,
-            evidence_run_id=evidence.id,
-            waiver=waiver,
-            waiver_eligible=(
-                state == AutomatedCheckState.FAILED
-                and waiver is None
-                and finding_tools == {"ruff"}
-            ),
+            finding_count=ruff.finding_count,
+            evidence_run_id=ruff.evidence_run_id,
+            waiver=ruff.waiver,
+            waiver_eligible=ruff.waiver_eligible,
         )
 
     @staticmethod
-    def _automated_issue(
-        automated_check: AutomatedCheckSummary,
-    ) -> ReviewGateIssue | None:
-        if automated_check.state == AutomatedCheckState.NOT_STARTED:
-            return ReviewGateIssue(
-                code="deterministic_check_missing",
-                message="当前快照尚未运行确定性代码检查",
-            )
-        if automated_check.state in {
-            AutomatedCheckState.QUEUED,
-            AutomatedCheckState.RUNNING,
+    def _check_issue(check: ReviewCheckRow) -> ReviewGateIssue | None:
+        legacy = check.check_id == RUFF_CHECK_ID
+        if check.execution_state in {
+            ReviewCheckExecutionState.QUEUED,
+            ReviewCheckExecutionState.RUNNING,
         }:
             return ReviewGateIssue(
-                code="deterministic_check_pending",
-                message="确定性代码检查尚未完成",
+                code="deterministic_check_pending"
+                if legacy
+                else f"required_check_pending:{check.check_id}",
+                message="确定性代码检查尚未完成"
+                if legacy
+                else f"{check.label} 尚未完成",
             )
-        if automated_check.state == AutomatedCheckState.FAILED:
-            if automated_check.waiver is not None:
-                return None
+        if check.conclusion is None:
             return ReviewGateIssue(
-                code="deterministic_check_failed",
-                message=f"确定性代码检查未通过（{automated_check.finding_count} 项）",
-                count=automated_check.finding_count,
+                code="deterministic_check_missing"
+                if legacy
+                else f"required_check_missing:{check.check_id}",
+                message=(
+                    "当前快照尚未运行确定性代码检查"
+                    if legacy
+                    else f"当前快照尚未运行 {check.label}"
+                ),
             )
-        if automated_check.state == AutomatedCheckState.ERROR:
+        if check.conclusion == ReviewCheckConclusion.FAILED:
             return ReviewGateIssue(
-                code="deterministic_check_error",
-                message="确定性代码检查运行异常，请重试",
+                code="deterministic_check_failed"
+                if legacy
+                else f"required_check_failed:{check.check_id}",
+                message=(
+                    f"确定性代码检查未通过（{check.finding_count} 项）"
+                    if legacy
+                    else f"{check.label} 未通过（{check.finding_count} 项）"
+                ),
+                count=check.finding_count,
+            )
+        if check.conclusion == ReviewCheckConclusion.ERROR:
+            return ReviewGateIssue(
+                code=(
+                    "deterministic_check_error"
+                    if legacy
+                    else f"required_check_error:{check.check_id}"
+                ),
+                message=(
+                    "确定性代码检查运行异常，请重试"
+                    if legacy
+                    else f"{check.label} 运行异常，请重试"
+                ),
+            )
+        if check.conclusion == ReviewCheckConclusion.STALE:
+            return ReviewGateIssue(
+                code=f"required_check_stale:{check.check_id}",
+                message=f"{check.label} 属于旧提交，必须重新运行",
             )
         return None
 
     @staticmethod
     def _gate_status(
-        automated_check: AutomatedCheckSummary,
+        checks: list[ReviewCheckRow],
         blockers: list[ReviewGateIssue],
     ) -> ReviewApprovalStatus:
         if not blockers:
             return ReviewApprovalStatus.READY
-        if automated_check.state == AutomatedCheckState.ERROR:
+        if any(
+            check.required
+            and check.blocking
+            and check.execution_state == ReviewCheckExecutionState.IDLE
+            and check.conclusion
+            in {ReviewCheckConclusion.ERROR, ReviewCheckConclusion.STALE}
+            for check in checks
+        ):
             return ReviewApprovalStatus.ATTENTION
-        if (
-            automated_check.state
+        if all(
+            blocker.code
             in {
-                AutomatedCheckState.NOT_STARTED,
-                AutomatedCheckState.QUEUED,
-                AutomatedCheckState.RUNNING,
+                "deterministic_check_missing",
+                "deterministic_check_pending",
             }
-            and all(
-                blocker.code
-                in {"deterministic_check_missing", "deterministic_check_pending"}
-                for blocker in blockers
-            )
+            or blocker.code.startswith("required_check_missing:")
+            or blocker.code.startswith("required_check_pending:")
+            for blocker in blockers
         ):
             return ReviewApprovalStatus.WAITING
         return ReviewApprovalStatus.BLOCKED
+
 
 review_approval_policy = ReviewApprovalPolicy()

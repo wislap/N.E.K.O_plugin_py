@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin_submission import PluginSubmissionSnapshot
+from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.services.review_evidence_service import (
     FULL_GIT_COMMIT,
@@ -14,6 +15,7 @@ from app.services.review_evidence_service import (
     review_evidence_service,
 )
 from app.services.transactions import commit_or_rollback
+from app.services.review_check_catalog import review_check_catalog
 
 
 ACTIVE_JOB_STATUSES = (ReviewJobStatus.QUEUED, ReviewJobStatus.RUNNING)
@@ -37,6 +39,7 @@ class ReviewJobService:
         *,
         snapshot: PluginSubmissionSnapshot,
         requested_by: int,
+        check_id: str = RUFF_CHECK_ID,
     ) -> ReviewJob:
         try:
             async with commit_or_rollback(db):
@@ -44,10 +47,11 @@ class ReviewJobService:
                     db,
                     snapshot=snapshot,
                     requested_by=requested_by,
+                    check_id=check_id,
                 )
             return job
         except IntegrityError:
-            replayed = await self.active_for_snapshot(db, snapshot.id)
+            replayed = await self.active_for_snapshot(db, snapshot.id, check_id=check_id)
             if replayed is not None:
                 return replayed
             raise
@@ -58,18 +62,25 @@ class ReviewJobService:
         *,
         snapshot: PluginSubmissionSnapshot,
         requested_by: int,
+        check_id: str = RUFF_CHECK_ID,
     ) -> ReviewJob:
         """Stage an idempotent job inside the caller's transaction."""
         if not FULL_GIT_COMMIT.fullmatch((snapshot.resolved_commit or "").lower()):
             raise ValueError("snapshot must have a full immutable commit before review can run")
 
-        existing = await self.active_for_snapshot(db, snapshot.id)
+        normalized_check_id = review_check_catalog.require(check_id).check_id
+        existing = await self.active_for_snapshot(
+            db,
+            snapshot.id,
+            check_id=normalized_check_id,
+        )
         if existing is not None:
             return existing
 
         job = ReviewJob(
             snapshot_id=snapshot.id,
             requested_by=requested_by,
+            check_id=normalized_check_id,
             status=ReviewJobStatus.QUEUED,
         )
         try:
@@ -78,7 +89,11 @@ class ReviewJobService:
                 await db.flush()
             return job
         except IntegrityError:
-            replayed = await self.active_for_snapshot(db, snapshot.id)
+            replayed = await self.active_for_snapshot(
+                db,
+                snapshot.id,
+                check_id=normalized_check_id,
+            )
             if replayed is not None:
                 return replayed
             raise
@@ -87,11 +102,14 @@ class ReviewJobService:
         self,
         db: AsyncSession,
         snapshot_id: int,
+        *,
+        check_id: str = RUFF_CHECK_ID,
     ) -> ReviewJob | None:
         result = await db.execute(
             select(ReviewJob)
             .where(
                 ReviewJob.snapshot_id == snapshot_id,
+                ReviewJob.check_id == check_id,
                 ReviewJob.status.in_(ACTIVE_JOB_STATUSES),
             )
             .order_by(ReviewJob.id.desc())
@@ -214,6 +232,8 @@ class ReviewJobService:
         now: datetime,
     ) -> ReviewJob:
         job = await self._get(db, job_id)
+        if report.check_id != job.check_id:
+            raise ValueError("review evidence check does not match the claimed job")
         snapshot = await db.get(PluginSubmissionSnapshot, job.snapshot_id)
         if snapshot is None:
             raise ValueError("review job snapshot no longer exists")

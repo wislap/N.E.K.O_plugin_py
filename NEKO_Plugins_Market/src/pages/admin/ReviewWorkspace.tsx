@@ -20,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ReviewEvidencePanel } from "@/components/admin/ReviewEvidencePanel";
+import { ReviewCheckMatrixPanel } from "@/components/admin/ReviewCheckMatrixPanel";
 import { ReviewApprovalGatePanel } from "@/components/admin/ReviewApprovalGatePanel";
 import type { ReviewComment, ReviewCommentPayload, ReviewSubmission } from "@/services/adminApi";
 import { notifySuccess, reportError } from "@/lib/error-reporting";
@@ -27,8 +28,8 @@ import {
   REVIEW_WORKSPACE_LIST_PARAMS,
   usePrefetchReviewSubmission,
   useReviewApprovalGate,
+  useReviewCheckMatrix,
   useReviewEvidence,
-  useReviewJobs,
   useReviewMaintenanceStats,
   useReviewMutations,
   useReviewSubmission,
@@ -162,24 +163,21 @@ export default function ReviewWorkspace() {
   const snapshot = detail?.current_snapshot;
   const evidenceQuery = useReviewEvidence(activeSelectedId, snapshot?.id ?? null);
   const { refetch: refetchEvidence } = evidenceQuery;
-  const jobsQuery = useReviewJobs(activeSelectedId, snapshot?.id ?? null);
+  const checkMatrixQuery = useReviewCheckMatrix(activeSelectedId, snapshot?.id ?? null);
   const evidenceRuns = evidenceQuery.data?.runs ?? [];
-  const reviewJobs = jobsQuery.data ?? [];
   const isBusy = Object.values(mutations).some((mutation) => mutation.isPending);
-  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching || jobsQuery.isFetching || approvalGateQuery.isFetching;
-  const completedEvidenceIds = reviewJobs
-    .map((job) => job.evidence_run_id)
-    .filter((id): id is number => typeof id === "number")
-    .join(",");
-  const latestJobSignal = reviewJobs[0]
-    ? `${reviewJobs[0].id}:${reviewJobs[0].status}:${reviewJobs[0].evidence_run_id ?? ""}:${reviewJobs[0].updated_at}`
-    : "";
+  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching || checkMatrixQuery.isFetching || approvalGateQuery.isFetching;
+  const matrixSignal = checkMatrixQuery.data?.checks
+    .map((check) => `${check.check_id}:${check.execution_state}:${check.conclusion ?? ""}:${check.job_id ?? ""}:${check.evidence_run_id ?? ""}`)
+    .join(",") ?? "";
 
   useEffect(() => {
-    if (!latestJobSignal) return;
+    if (!matrixSignal) return;
     void refetchApprovalGate();
-    if (completedEvidenceIds) void refetchEvidence();
-  }, [completedEvidenceIds, latestJobSignal, refetchApprovalGate, refetchEvidence]);
+    if (checkMatrixQuery.data?.checks.some((check) => check.evidence_run_id)) {
+      void refetchEvidence();
+    }
+  }, [checkMatrixQuery.data?.checks, matrixSignal, refetchApprovalGate, refetchEvidence]);
 
   const synchronize = async () => {
     await Promise.all([
@@ -187,7 +185,7 @@ export default function ReviewWorkspace() {
       activeSelectedId ? detailQuery.refetch() : Promise.resolve(),
       activeSelectedId ? approvalGateQuery.refetch() : Promise.resolve(),
       activeSelectedId && snapshot?.id ? evidenceQuery.refetch() : Promise.resolve(),
-      activeSelectedId && snapshot?.id ? jobsQuery.refetch() : Promise.resolve(),
+      activeSelectedId && snapshot?.id ? checkMatrixQuery.refetch() : Promise.resolve(),
       maintenanceQuery.refetch(),
     ]);
   };
@@ -361,24 +359,32 @@ export default function ReviewWorkspace() {
                 )}
               />
 
+              <ReviewCheckMatrixPanel
+                matrix={checkMatrixQuery.data}
+                isLoading={checkMatrixQuery.isLoading}
+                isError={checkMatrixQuery.isError}
+                pendingCheckId={
+                  mutations.enqueueReviewCheckJob.isPending
+                    ? mutations.enqueueReviewCheckJob.variables?.checkId ?? null
+                    : null
+                }
+                onRun={(checkId) => {
+                  if (!activeSelectedId || !snapshot?.id) return;
+                  void runAction(
+                    () => mutations.enqueueReviewCheckJob.mutateAsync({
+                      submissionId: activeSelectedId,
+                      snapshotId: snapshot.id,
+                      checkId
+                    }),
+                    "检查任务已入队"
+                  );
+                }}
+              />
+
               <ReviewEvidencePanel
                 runs={evidenceRuns}
                 isLoading={evidenceQuery.isLoading}
                 isError={evidenceQuery.isError}
-                jobs={reviewJobs}
-                jobsLoading={jobsQuery.isLoading}
-                jobsError={jobsQuery.isError}
-                enqueuePending={mutations.enqueueReviewJob.isPending}
-                onEnqueue={() => {
-                  if (!activeSelectedId || !snapshot?.id) return;
-                  void runAction(
-                    () => mutations.enqueueReviewJob.mutateAsync({
-                      submissionId: activeSelectedId,
-                      snapshotId: snapshot.id
-                    }),
-                    "自动审核任务已入队"
-                  );
-                }}
               />
 
               <Card>

@@ -21,6 +21,44 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
     }
 
     subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "20260719_0003"],
+        cwd=repository,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            insert into plugin_review_evidence_runs (
+                id, snapshot_id, source, provider, external_run_id, commit_sha,
+                status, config_version, report_digest, details_url,
+                completed_at, created_at
+            ) values (
+                101, 999, 'DETERMINISTIC', 'market-ruff-runner', 'legacy-run',
+                ?, 'PASSED', 'legacy-policy', ?, null,
+                '2026-07-19 00:00:00', '2026-07-19 00:00:00'
+            )
+            """,
+            ("a" * 40, "b" * 64),
+        )
+        connection.execute(
+            """
+            insert into plugin_review_jobs (
+                id, snapshot_id, requested_by, evidence_run_id, status,
+                attempt_count, lease_token, lease_owner, lease_expires_at,
+                failure_message, created_at, updated_at, started_at, completed_at
+            ) values (
+                102, 999, 998, 101, 'COMPLETED', 1, null, null, null, null,
+                '2026-07-19 00:00:00', '2026-07-19 00:00:00',
+                '2026-07-19 00:00:00', '2026-07-19 00:00:00'
+            )
+            """
+        )
+        connection.commit()
+
+    subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=repository,
         env=environment,
@@ -35,12 +73,32 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
                 "select name from sqlite_master where type='table'"
             )
         }
+        job_columns = {
+            row[1]
+            for row in connection.execute("pragma table_info(plugin_review_jobs)")
+        }
+        evidence_columns = {
+            row[1]
+            for row in connection.execute(
+                "pragma table_info(plugin_review_evidence_runs)"
+            )
+        }
+        migrated_job_check = connection.execute(
+            "select check_id from plugin_review_jobs where id = 102"
+        ).fetchone()
+        migrated_evidence_check = connection.execute(
+            "select check_id from plugin_review_evidence_runs where id = 101"
+        ).fetchone()
     assert {
         "plugin_review_evidence_runs",
         "plugin_review_evidence_findings",
         "plugin_review_jobs",
         "plugin_review_evidence_waivers",
     } <= tables
+    assert "check_id" in job_columns
+    assert "check_id" in evidence_columns
+    assert migrated_job_check == ("python.ruff",)
+    assert migrated_evidence_check == ("python.ruff",)
 
     subprocess.run(
         [sys.executable, "-m", "alembic", "downgrade", "20260705_0001"],
@@ -61,6 +119,61 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
     assert "plugin_review_evidence_findings" not in tables
     assert "plugin_review_jobs" not in tables
     assert "plugin_review_evidence_waivers" not in tables
+
+
+def test_review_check_matrix_downgrade_rejects_multiple_active_checks(
+    tmp_path: Path,
+):
+    repository = Path(__file__).resolve().parents[1]
+    database = tmp_path / "review-check-matrix-downgrade.db"
+    environment = {
+        **os.environ,
+        "ENVIRONMENT": "development",
+        "SECRET_KEY": "test-only-review-check-matrix-downgrade-secret",
+        "DATABASE_URL": f"sqlite+aiosqlite:///{database}",
+    }
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=repository,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    with sqlite3.connect(database) as connection:
+        connection.execute("pragma foreign_keys = off")
+        for job_id, check_id in ((201, "python.ruff"), (202, "package.contract")):
+            connection.execute(
+                """
+                insert into plugin_review_jobs (
+                    id, snapshot_id, requested_by, check_id, status,
+                    attempt_count, created_at, updated_at
+                ) values (
+                    ?, 999, 998, ?, 'QUEUED', 0,
+                    '2026-07-19 00:00:00', '2026-07-19 00:00:00'
+                )
+                """,
+                (job_id, check_id),
+            )
+        connection.commit()
+
+    downgrade = subprocess.run(
+        [sys.executable, "-m", "alembic", "downgrade", "20260719_0003"],
+        cwd=repository,
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert downgrade.returncode != 0
+    assert "multiple active check jobs" in (downgrade.stdout + downgrade.stderr)
+    with sqlite3.connect(database) as connection:
+        columns = {
+            row[1]
+            for row in connection.execute("pragma table_info(plugin_review_jobs)")
+        }
+    assert "check_id" in columns
 
 
 def test_review_evidence_postgresql_downgrade_removes_owned_enum_types():

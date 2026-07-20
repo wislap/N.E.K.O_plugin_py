@@ -1,10 +1,9 @@
-import { ExternalLink, FileCheck2, Play, RefreshCw } from "lucide-react";
+import { ExternalLink, FileCheck2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ReviewComment, ReviewEvidenceRun, ReviewJob } from "@/services/adminApi";
-import { reviewJobAction } from "@/admin/reviewJobPresentation";
+import type { ReviewComment, ReviewEvidenceRun } from "@/services/adminApi";
 
 function severityClass(severity: ReviewComment["severity"]) {
   if (severity === "critical") return "border-red-500/30 bg-red-500/10 text-red-300";
@@ -28,49 +27,24 @@ function statusClass(status: ReviewEvidenceRun["status"]) {
 export function ReviewEvidencePanel({
   runs,
   isLoading,
-  isError,
-  jobs,
-  jobsLoading,
-  jobsError,
-  enqueuePending,
-  onEnqueue,
+  isError
 }: {
   runs: ReviewEvidenceRun[];
   isLoading: boolean;
   isError: boolean;
-  jobs: ReviewJob[];
-  jobsLoading: boolean;
-  jobsError: boolean;
-  enqueuePending: boolean;
-  onEnqueue: () => void;
 }) {
-  const action = reviewJobAction(jobs);
-  const latestJob = jobs[0];
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-3">
+      <CardHeader>
         <div>
           <CardTitle className="flex items-center gap-2 text-base">
             <FileCheck2 className="h-4 w-4" />
-            自动检查
+            检查证据历史
           </CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
-            {jobsLoading ? "正在读取任务状态…" : jobsError ? "任务状态读取失败" : action.statusLabel}
+            保留各检查的不可变报告与具体 findings；运行状态请查看上方矩阵。
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={jobsLoading || jobsError || enqueuePending || action.disabled}
-          onClick={onEnqueue}
-        >
-          {enqueuePending || latestJob?.status === "running" ? (
-            <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <Play className="mr-2 h-4 w-4" />
-          )}
-          {enqueuePending ? "正在入队" : action.label}
-        </Button>
       </CardHeader>
       <CardContent className="space-y-3">
         {isLoading && <Skeleton className="h-20 w-full" />}
@@ -79,19 +53,9 @@ export function ReviewEvidencePanel({
             自动检查结果读取失败。
           </div>
         )}
-        {jobsError && (
-          <div className="rounded-md border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
-            自动审核任务状态读取失败，请先同步页面后再重试。
-          </div>
-        )}
         {!isLoading && !isError && runs.length === 0 && (
           <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
             当前快照尚无已验证的自动检查报告。
-          </div>
-        )}
-        {latestJob?.status === "failed" && latestJob.failure_message && (
-          <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-            {latestJob.failure_message}
           </div>
         )}
         {runs.map((run) => (
@@ -99,7 +63,7 @@ export function ReviewEvidencePanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="font-medium">
-                  {run.source === "deterministic" ? "确定性检查" : "AI 辅助评审"}
+                  {run.check_id} · {run.source === "deterministic" ? "确定性检查" : "AI 辅助评审"}
                 </div>
                 <div className="text-xs text-muted-foreground">
                   {run.provider} · {run.config_version} · {new Date(run.completed_at).toLocaleString()}

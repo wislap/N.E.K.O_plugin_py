@@ -5,6 +5,7 @@ from sqlalchemy.orm import relationship
 
 from app.core.database import Base
 from app.core.time import utc_now
+from app.models.review_check import RUFF_CHECK_ID
 
 
 class ReviewJobStatus(str, enum.Enum):
@@ -18,8 +19,9 @@ class ReviewJob(Base):
     __tablename__ = "plugin_review_jobs"
     __table_args__ = (
         Index(
-            "uq_plugin_review_jobs_active_snapshot",
+            "uq_plugin_review_jobs_active_snapshot_check",
             "snapshot_id",
+            "check_id",
             unique=True,
             sqlite_where=text("status IN ('QUEUED', 'RUNNING')"),
             postgresql_where=text("status IN ('QUEUED', 'RUNNING')"),
@@ -34,6 +36,13 @@ class ReviewJob(Base):
         index=True,
     )
     requested_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    check_id = Column(
+        String(120),
+        nullable=False,
+        default=RUFF_CHECK_ID,
+        server_default=RUFF_CHECK_ID,
+        index=True,
+    )
     evidence_run_id = Column(
         Integer,
         ForeignKey("plugin_review_evidence_runs.id", ondelete="SET NULL"),
@@ -59,4 +68,3 @@ class ReviewJob(Base):
     snapshot = relationship("PluginSubmissionSnapshot")
     requester = relationship("User")
     evidence_run = relationship("ReviewEvidenceRun")
-
