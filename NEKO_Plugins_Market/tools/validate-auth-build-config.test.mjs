@@ -54,4 +54,14 @@ describe("production Auth build configuration", () => {
       /VITE_OAUTH_REDIRECT_URI must use path \/oauth\/callback/,
     );
   });
+
+  it("rejects the local development OAuth client in production builds", () => {
+    assert.throws(
+      () => validateAuthBuildConfig({
+        ...validEnvironment,
+        VITE_OAUTH_CLIENT_ID: "neko-plugin-market-web-dev",
+      }),
+      /VITE_OAUTH_CLIENT_ID must not use the local development client/,
+    );
+  });
 });
