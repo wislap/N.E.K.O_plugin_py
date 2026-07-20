@@ -5,8 +5,10 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
+from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.services.deterministic_review_runner import ReviewTarget, RunnerError
+from app.services.review_check_catalog import ReviewCheckCatalog, ReviewCheckDefinition
 from app.services.review_evidence_service import ReviewEvidenceReport
 from app.services.review_evidence_service import ReviewEvidenceService
 from app.services.review_job_service import ReviewJobService
@@ -22,9 +24,11 @@ class FakeRunner:
         self,
         error: Exception | None = None,
         status: ReviewEvidenceStatus = ReviewEvidenceStatus.PASSED,
+        check_id: str = RUFF_CHECK_ID,
     ):
         self.error = error
         self.status = status
+        self.check_id = check_id
         self.targets: list[tuple[ReviewTarget, str]] = []
 
     def run(
@@ -38,6 +42,7 @@ class FakeRunner:
             raise self.error
         return ReviewEvidenceReport(
             source=ReviewEvidenceSource.DETERMINISTIC,
+            check_id=self.check_id,
             provider="market-ruff-runner",
             external_run_id=external_run_id,
             commit_sha=target.commit_sha,
@@ -465,6 +470,113 @@ async def test_worker_completes_with_error_evidence_after_runner_started(
     )
     assert evidence.status_code == 200
     assert [run["status"] for run in evidence.json()["runs"]] == ["error"]
+
+
+async def test_worker_fails_an_unsupported_check_without_running_ruff(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "unsupported_owner",
+        "unsupported-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "unsupported_reviewer",
+        "unsupported-reviewer@example.com",
+    )
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="unsupported_owner",
+        slug="unsupported_check",
+        commit_sha="7" * 40,
+    )
+    job = ReviewJob(
+        snapshot_id=snapshot_id,
+        requested_by=reviewer.id,
+        check_id="plugin.contract",
+        status=ReviewJobStatus.QUEUED,
+    )
+    db_session.add(job)
+    await db_session.commit()
+
+    runner = FakeRunner()
+    worker = ReviewJobWorker(
+        runner=runner,
+        clock=lambda: datetime(2026, 7, 19, 12, 30, tzinfo=UTC),
+    )
+    failed = await worker.run_once(db_session, worker_id="ruff-only-worker")
+
+    assert failed is not None
+    assert failed.status is ReviewJobStatus.FAILED
+    assert failed.failure_message == "unsupported review check runner: plugin.contract"
+    assert runner.targets == []
+
+
+async def test_worker_dispatches_a_supported_check_to_its_registered_runner(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "dispatch_owner",
+        "dispatch-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "dispatch_reviewer",
+        "dispatch-reviewer@example.com",
+    )
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="dispatch_owner",
+        slug="dispatch_check",
+        commit_sha="8" * 40,
+    )
+    job = ReviewJob(
+        snapshot_id=snapshot_id,
+        requested_by=reviewer.id,
+        check_id="plugin.contract",
+        status=ReviewJobStatus.QUEUED,
+    )
+    db_session.add(job)
+    await db_session.commit()
+    runner = FakeRunner(check_id="plugin.contract")
+    catalog = ReviewCheckCatalog(
+        (
+            ReviewCheckDefinition(
+                check_id=RUFF_CHECK_ID,
+                label="Python / Ruff",
+                category="quality",
+                required=True,
+                blocking=True,
+                waivable=True,
+            ),
+            ReviewCheckDefinition(
+                check_id="plugin.contract",
+                label="N.E.K.O 插件契约",
+                category="contract",
+                required=True,
+                blocking=True,
+                waivable=False,
+            ),
+        )
+    )
+    job_service = ReviewJobService(
+        evidence_service=ReviewEvidenceService(catalog=catalog)
+    )
+
+    completed = await ReviewJobWorker(
+        runners={"plugin.contract": runner},
+        job_service=job_service,
+        clock=lambda: datetime(2026, 7, 19, 12, 45, tzinfo=UTC),
+    ).run_once(db_session, worker_id="dispatcher-worker")
+
+    assert completed is not None
+    assert completed.status is ReviewJobStatus.COMPLETED
+    assert completed.evidence_run_id is not None
+    assert len(runner.targets) == 1
 
 
 async def test_worker_rejects_a_lease_shorter_than_the_runner_time_budget():

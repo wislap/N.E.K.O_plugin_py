@@ -19,7 +19,7 @@ from app.models.review_evidence import (
     ReviewEvidenceStatus,
 )
 from app.models.review_check import RUFF_CHECK_ID
-from app.services.review_check_catalog import review_check_catalog
+from app.services.review_check_catalog import ReviewCheckCatalog, review_check_catalog
 
 MAX_FINDINGS_PER_REPORT = 500
 
@@ -54,6 +54,13 @@ class ReviewEvidenceService:
     """Persist immutable, commit-bound evidence behind one narrow interface."""
 
     load_options = (selectinload(ReviewEvidenceRun.findings),)
+
+    def __init__(
+        self,
+        *,
+        catalog: ReviewCheckCatalog = review_check_catalog,
+    ) -> None:
+        self.catalog = catalog
 
     async def record_completed_report(
         self,
@@ -296,8 +303,7 @@ class ReviewEvidenceService:
             ReviewEvidenceService._legacy_report_digest(report),
         }
 
-    @staticmethod
-    def _canonicalize_report(report: ReviewEvidenceReport) -> ReviewEvidenceReport:
+    def _canonicalize_report(self, report: ReviewEvidenceReport) -> ReviewEvidenceReport:
         if not isinstance(report.source, ReviewEvidenceSource):
             raise ValueError("evidence source is invalid")
         if not isinstance(report.status, ReviewEvidenceStatus):
@@ -332,7 +338,7 @@ class ReviewEvidenceService:
             )
 
         return ReviewEvidenceReport(
-            check_id=review_check_catalog.require(report.check_id).check_id,
+            check_id=self.catalog.require(report.check_id).check_id,
             source=report.source,
             provider=report.provider.strip(),
             external_run_id=report.external_run_id.strip(),
