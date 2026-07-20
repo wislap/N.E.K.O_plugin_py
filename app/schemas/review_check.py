@@ -8,10 +8,13 @@ from pydantic import BaseModel, Field, field_validator
 from app.schemas.review_evidence import ReviewEvidenceWaiver
 
 
-class ReviewCheckState(str, enum.Enum):
-    NOT_STARTED = "not_started"
+class ReviewCheckExecutionState(str, enum.Enum):
+    IDLE = "idle"
     QUEUED = "queued"
     RUNNING = "running"
+
+
+class ReviewCheckConclusion(str, enum.Enum):
     PASSED = "passed"
     FAILED = "failed"
     ERROR = "error"
@@ -27,7 +30,8 @@ class ReviewCheckRow(BaseModel):
     blocking: bool
     waivable: bool
     waiver_eligible: bool = False
-    state: ReviewCheckState
+    execution_state: ReviewCheckExecutionState
+    conclusion: ReviewCheckConclusion | None = None
     finding_count: int = 0
     job_id: int | None = None
     evidence_run_id: int | None = None

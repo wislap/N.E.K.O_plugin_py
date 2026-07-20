@@ -14,7 +14,12 @@ from app.models.review_evidence import (
     ReviewEvidenceWaiver,
 )
 from app.models.review_job import ReviewJob, ReviewJobStatus
-from app.schemas.review_check import ReviewCheckMatrix, ReviewCheckRow, ReviewCheckState
+from app.schemas.review_check import (
+    ReviewCheckConclusion,
+    ReviewCheckExecutionState,
+    ReviewCheckMatrix,
+    ReviewCheckRow,
+)
 from app.services.review_check_catalog import (
     ReviewCheckCatalog,
     ReviewCheckDefinition,
@@ -26,7 +31,7 @@ from app.services.review_check_catalog import (
 class _CheckCandidate:
     job: ReviewJob | None = None
     evidence: ReviewEvidenceRun | None = None
-    state: ReviewCheckState | None = None
+    conclusion: ReviewCheckConclusion | None = None
     failure_message: str | None = None
 
 
@@ -177,9 +182,9 @@ class ReviewCheckMatrixService:
         if latest_job is None:
             return _CheckCandidate(evidence=latest_evidence)
         if latest_job.status == ReviewJobStatus.QUEUED:
-            return _CheckCandidate(job=latest_job, state=ReviewCheckState.QUEUED)
+            return _CheckCandidate(job=latest_job, evidence=latest_evidence)
         if latest_job.status == ReviewJobStatus.RUNNING:
-            return _CheckCandidate(job=latest_job, state=ReviewCheckState.RUNNING)
+            return _CheckCandidate(job=latest_job, evidence=latest_evidence)
 
         job_time = latest_job.completed_at or latest_job.updated_at
         if (
@@ -191,7 +196,7 @@ class ReviewCheckMatrixService:
         if latest_job.status == ReviewJobStatus.FAILED:
             return _CheckCandidate(
                 job=latest_job,
-                state=ReviewCheckState.ERROR,
+                conclusion=ReviewCheckConclusion.ERROR,
                 failure_message=latest_job.failure_message,
             )
         evidence = (
@@ -200,7 +205,10 @@ class ReviewCheckMatrixService:
             else None
         )
         if evidence is None:
-            return _CheckCandidate(job=latest_job, state=ReviewCheckState.ERROR)
+            return _CheckCandidate(
+                job=latest_job,
+                conclusion=ReviewCheckConclusion.ERROR,
+            )
         return _CheckCandidate(job=latest_job, evidence=evidence)
 
     @staticmethod
@@ -218,21 +226,24 @@ class ReviewCheckMatrixService:
         finding_count = (
             finding_counts.get(evidence.id, 0) if evidence is not None else 0
         )
-        state = candidate.state
-        if state is None and evidence is None:
-            state = ReviewCheckState.NOT_STARTED
-        elif state is None and evidence is not None:
+        execution_state = ReviewCheckExecutionState.IDLE
+        if candidate.job is not None:
+            if candidate.job.status == ReviewJobStatus.QUEUED:
+                execution_state = ReviewCheckExecutionState.QUEUED
+            elif candidate.job.status == ReviewJobStatus.RUNNING:
+                execution_state = ReviewCheckExecutionState.RUNNING
+        conclusion = candidate.conclusion
+        if conclusion is None and evidence is not None:
             if evidence.commit_sha.lower() != (snapshot.resolved_commit or "").lower():
-                state = ReviewCheckState.STALE
+                conclusion = ReviewCheckConclusion.STALE
             elif evidence.status == ReviewEvidenceStatus.PASSED:
-                state = ReviewCheckState.PASSED
+                conclusion = ReviewCheckConclusion.PASSED
             elif evidence.status == ReviewEvidenceStatus.ERROR:
-                state = ReviewCheckState.ERROR
+                conclusion = ReviewCheckConclusion.ERROR
             elif waiver is not None:
-                state = ReviewCheckState.WAIVED
+                conclusion = ReviewCheckConclusion.WAIVED
             else:
-                state = ReviewCheckState.FAILED
-        assert state is not None
+                conclusion = ReviewCheckConclusion.FAILED
         return ReviewCheckRow(
             check_id=definition.check_id,
             label=definition.label,
@@ -241,12 +252,13 @@ class ReviewCheckMatrixService:
             blocking=definition.blocking,
             waivable=definition.waivable,
             waiver_eligible=(
-                state == ReviewCheckState.FAILED
+                conclusion == ReviewCheckConclusion.FAILED
                 and definition.waivable
                 and evidence is not None
                 and finding_tools.get(evidence.id, set()) == {"ruff"}
             ),
-            state=state,
+            execution_state=execution_state,
+            conclusion=conclusion,
             finding_count=finding_count,
             job_id=candidate.job.id if candidate.job else None,
             evidence_run_id=evidence.id if evidence else None,

@@ -1,8 +1,8 @@
 import { LoaderCircle, Play, RotateCcw, TableProperties } from "lucide-react";
 import {
   reviewCheckAction,
-  reviewCheckStateClass,
-  reviewCheckStateLabel
+  reviewCheckConclusionPresentation,
+  reviewCheckExecutionPresentation
 } from "@/admin/reviewCheckPresentation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,7 +42,9 @@ export function ReviewCheckMatrixPanel({
           </div>
         )}
         {matrix?.checks.map((check) => {
-          const action = reviewCheckAction(check.state);
+          const action = reviewCheckAction(check.execution_state, check.conclusion);
+          const execution = reviewCheckExecutionPresentation(check.execution_state);
+          const conclusion = reviewCheckConclusionPresentation(check.conclusion);
           const pending = pendingCheckId === check.check_id;
           return (
             <div key={check.check_id} className="grid gap-3 rounded-md border p-3 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center">
@@ -63,18 +65,23 @@ export function ReviewCheckMatrixPanel({
                   <div className="mt-2 text-sm text-red-300">{check.failure_message}</div>
                 )}
               </div>
-              <Badge variant="outline" className={reviewCheckStateClass(check.state)}>
-                {reviewCheckStateLabel(check.state)}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className={execution.className}>
+                  执行：{execution.label}
+                </Badge>
+                <Badge variant="outline" className={conclusion.className}>
+                  结论：{conclusion.label}
+                </Badge>
+              </div>
               <Button
                 variant="outline"
                 size="sm"
                 disabled={pending || action.disabled}
                 onClick={() => onRun(check.check_id)}
               >
-                {pending || check.state === "running" ? (
+                {pending || check.execution_state === "running" ? (
                   <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-                ) : check.state === "not_started" ? (
+                ) : check.conclusion == null ? (
                   <Play className="mr-2 h-4 w-4" />
                 ) : (
                   <RotateCcw className="mr-2 h-4 w-4" />

@@ -16,7 +16,11 @@ class ReviewCheckDefinition:
 
 
 class ReviewCheckCatalog:
-    """Own the stable identifiers and policy metadata for executable checks."""
+    """Own stable identifiers for checks supported by the deployed worker.
+
+    Registering another check requires adding its runner dispatch first; the
+    production catalog currently exposes only the Ruff runner.
+    """
 
     def __init__(self, definitions: tuple[ReviewCheckDefinition, ...]):
         self._definitions = definitions

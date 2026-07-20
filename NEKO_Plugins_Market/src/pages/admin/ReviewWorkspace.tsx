@@ -168,7 +168,7 @@ export default function ReviewWorkspace() {
   const isBusy = Object.values(mutations).some((mutation) => mutation.isPending);
   const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching || checkMatrixQuery.isFetching || approvalGateQuery.isFetching;
   const matrixSignal = checkMatrixQuery.data?.checks
-    .map((check) => `${check.check_id}:${check.state}:${check.job_id ?? ""}:${check.evidence_run_id ?? ""}`)
+    .map((check) => `${check.check_id}:${check.execution_state}:${check.conclusion ?? ""}:${check.job_id ?? ""}:${check.evidence_run_id ?? ""}`)
     .join(",") ?? "";
 
   useEffect(() => {

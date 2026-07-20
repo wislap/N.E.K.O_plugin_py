@@ -17,7 +17,11 @@ from app.schemas.review_approval import (
     ReviewApprovalStatus,
     ReviewGateIssue,
 )
-from app.schemas.review_check import ReviewCheckRow, ReviewCheckState
+from app.schemas.review_check import (
+    ReviewCheckConclusion,
+    ReviewCheckExecutionState,
+    ReviewCheckRow,
+)
 from app.services.review_check_matrix import (
     ReviewCheckMatrixService,
     review_check_matrix_service,
@@ -62,7 +66,7 @@ class ReviewApprovalPolicy:
                     blockers.append(check_issue)
                 else:
                     warnings.append(check_issue)
-            if check.state == ReviewCheckState.WAIVED:
+            if check.conclusion == ReviewCheckConclusion.WAIVED:
                 warnings.append(
                     ReviewGateIssue(
                         code=(
@@ -160,16 +164,19 @@ class ReviewApprovalPolicy:
     @staticmethod
     def _legacy_automated_check(checks: list[ReviewCheckRow]) -> AutomatedCheckSummary:
         ruff = next(check for check in checks if check.check_id == RUFF_CHECK_ID)
-        state = {
-            ReviewCheckState.NOT_STARTED: AutomatedCheckState.NOT_STARTED,
-            ReviewCheckState.QUEUED: AutomatedCheckState.QUEUED,
-            ReviewCheckState.RUNNING: AutomatedCheckState.RUNNING,
-            ReviewCheckState.PASSED: AutomatedCheckState.PASSED,
-            ReviewCheckState.FAILED: AutomatedCheckState.FAILED,
-            ReviewCheckState.WAIVED: AutomatedCheckState.FAILED,
-            ReviewCheckState.ERROR: AutomatedCheckState.ERROR,
-            ReviewCheckState.STALE: AutomatedCheckState.ERROR,
-        }[ruff.state]
+        if ruff.execution_state == ReviewCheckExecutionState.QUEUED:
+            state = AutomatedCheckState.QUEUED
+        elif ruff.execution_state == ReviewCheckExecutionState.RUNNING:
+            state = AutomatedCheckState.RUNNING
+        else:
+            state = {
+                None: AutomatedCheckState.NOT_STARTED,
+                ReviewCheckConclusion.PASSED: AutomatedCheckState.PASSED,
+                ReviewCheckConclusion.FAILED: AutomatedCheckState.FAILED,
+                ReviewCheckConclusion.WAIVED: AutomatedCheckState.FAILED,
+                ReviewCheckConclusion.ERROR: AutomatedCheckState.ERROR,
+                ReviewCheckConclusion.STALE: AutomatedCheckState.ERROR,
+            }[ruff.conclusion]
         return AutomatedCheckSummary(
             state=state,
             finding_count=ruff.finding_count,
@@ -181,7 +188,19 @@ class ReviewApprovalPolicy:
     @staticmethod
     def _check_issue(check: ReviewCheckRow) -> ReviewGateIssue | None:
         legacy = check.check_id == RUFF_CHECK_ID
-        if check.state == ReviewCheckState.NOT_STARTED:
+        if check.execution_state in {
+            ReviewCheckExecutionState.QUEUED,
+            ReviewCheckExecutionState.RUNNING,
+        }:
+            return ReviewGateIssue(
+                code="deterministic_check_pending"
+                if legacy
+                else f"required_check_pending:{check.check_id}",
+                message="确定性代码检查尚未完成"
+                if legacy
+                else f"{check.label} 尚未完成",
+            )
+        if check.conclusion is None:
             return ReviewGateIssue(
                 code="deterministic_check_missing"
                 if legacy
@@ -192,19 +211,7 @@ class ReviewApprovalPolicy:
                     else f"当前快照尚未运行 {check.label}"
                 ),
             )
-        if check.state in {
-            ReviewCheckState.QUEUED,
-            ReviewCheckState.RUNNING,
-        }:
-            return ReviewGateIssue(
-                code="deterministic_check_pending"
-                if legacy
-                else f"required_check_pending:{check.check_id}",
-                message="确定性代码检查尚未完成"
-                if legacy
-                else f"{check.label} 尚未完成",
-            )
-        if check.state == ReviewCheckState.FAILED:
+        if check.conclusion == ReviewCheckConclusion.FAILED:
             return ReviewGateIssue(
                 code="deterministic_check_failed"
                 if legacy
@@ -216,7 +223,7 @@ class ReviewApprovalPolicy:
                 ),
                 count=check.finding_count,
             )
-        if check.state == ReviewCheckState.ERROR:
+        if check.conclusion == ReviewCheckConclusion.ERROR:
             return ReviewGateIssue(
                 code=(
                     "deterministic_check_error"
@@ -229,7 +236,7 @@ class ReviewApprovalPolicy:
                     else f"{check.label} 运行异常，请重试"
                 ),
             )
-        if check.state == ReviewCheckState.STALE:
+        if check.conclusion == ReviewCheckConclusion.STALE:
             return ReviewGateIssue(
                 code=f"required_check_stale:{check.check_id}",
                 message=f"{check.label} 属于旧提交，必须重新运行",
@@ -246,7 +253,9 @@ class ReviewApprovalPolicy:
         if any(
             check.required
             and check.blocking
-            and check.state in {ReviewCheckState.ERROR, ReviewCheckState.STALE}
+            and check.execution_state == ReviewCheckExecutionState.IDLE
+            and check.conclusion
+            in {ReviewCheckConclusion.ERROR, ReviewCheckConclusion.STALE}
             for check in checks
         ):
             return ReviewApprovalStatus.ATTENTION

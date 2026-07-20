@@ -7,9 +7,15 @@ export type {
 } from "@/services/types";
 import type { ReviewJobStatus } from "@/admin/reviewJobStatus";
 import type { ReviewApprovalStatus } from "@/admin/reviewApprovalStatus";
-import type { ReviewCheckState } from "@/admin/reviewCheckState";
+import type {
+  ReviewCheckConclusion,
+  ReviewCheckExecutionState
+} from "@/admin/reviewCheckState";
 
-export type { ReviewCheckState } from "@/admin/reviewCheckState";
+export type {
+  ReviewCheckConclusion,
+  ReviewCheckExecutionState
+} from "@/admin/reviewCheckState";
 
 export interface UserPermissions {
   user_id: number;
@@ -243,7 +249,8 @@ export interface ReviewCheckRow {
   blocking: boolean;
   waivable: boolean;
   waiver_eligible: boolean;
-  state: ReviewCheckState;
+  execution_state: ReviewCheckExecutionState;
+  conclusion: ReviewCheckConclusion | null;
   finding_count: number;
   job_id?: number | null;
   evidence_run_id?: number | null;

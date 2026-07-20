@@ -93,7 +93,8 @@ async def test_check_matrix_exposes_required_ruff_before_and_after_enqueue(
                 "blocking": True,
                 "waivable": True,
                 "waiver_eligible": False,
-                "state": "not_started",
+                "execution_state": "idle",
+                "conclusion": None,
                 "finding_count": 0,
                 "job_id": None,
                 "evidence_run_id": None,
@@ -115,7 +116,8 @@ async def test_check_matrix_exposes_required_ruff_before_and_after_enqueue(
 
     queued = await client.get(matrix_url, headers=auth("matrix_reviewer"))
     assert queued.status_code == 200
-    assert queued.json()["checks"][0]["state"] == "queued"
+    assert queued.json()["checks"][0]["execution_state"] == "queued"
+    assert queued.json()["checks"][0]["conclusion"] is None
     assert queued.json()["checks"][0]["job_id"] == enqueued.json()["id"]
 
 
@@ -144,6 +146,60 @@ async def test_unknown_check_cannot_be_enqueued(
 
     assert response.status_code == 400
     assert response.json()["detail"] == "未知的审核检查：security.unknown"
+
+
+async def test_rerun_keeps_the_previous_conclusion_while_the_new_job_is_queued(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "rerun_owner", "rerun-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "rerun_reviewer",
+        "rerun-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="rerun_owner",
+        slug="rerun_state",
+    )
+    await record_deterministic_review_evidence(
+        db_session,
+        snapshot_id,
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="rerun-previous-failure",
+    )
+    matrix_url = (
+        f"/api/v1/admin/review/submissions/{submission_id}"
+        f"/snapshots/{snapshot_id}/check-matrix"
+    )
+    previous = await client.get(matrix_url, headers=auth("rerun_reviewer"))
+    previous_row = previous.json()["checks"][0]
+
+    enqueued = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}"
+        f"/snapshots/{snapshot_id}/checks/python.ruff/jobs",
+        headers=auth("rerun_reviewer"),
+    )
+    assert enqueued.status_code == 202
+    queued = await client.get(matrix_url, headers=auth("rerun_reviewer"))
+    queued_row = queued.json()["checks"][0]
+
+    assert queued_row["execution_state"] == "queued"
+    assert queued_row["conclusion"] == "failed"
+    assert queued_row["evidence_run_id"] == previous_row["evidence_run_id"]
+
+    gate = await client.get(
+        f"/api/v1/admin/review/submissions/{submission_id}/approval-gate",
+        headers=auth("rerun_reviewer"),
+    )
+    assert gate.status_code == 200
+    assert gate.json()["status"] == "waiting"
+    assert gate.json()["automated_check"]["state"] == "queued"
+    assert [issue["code"] for issue in gate.json()["blockers"]] == [
+        "deterministic_check_pending"
+    ]
 
 
 async def test_approval_waits_for_every_required_check_not_only_ruff(
@@ -194,9 +250,12 @@ async def test_approval_waits_for_every_required_check_not_only_ruff(
 
     assert gate.status == "waiting"
     assert gate.can_approve is False
-    assert [(check.check_id, check.state) for check in gate.checks] == [
-        ("python.ruff", "passed"),
-        ("plugin.contract", "not_started"),
+    assert [
+        (check.check_id, check.execution_state, check.conclusion)
+        for check in gate.checks
+    ] == [
+        ("python.ruff", "idle", "passed"),
+        ("plugin.contract", "idle", None),
     ]
     assert [blocker.code for blocker in gate.blockers] == [
         "required_check_missing:plugin.contract"
@@ -271,7 +330,8 @@ async def test_newer_direct_evidence_supersedes_an_older_terminal_job(
 
     assert matrix.status_code == 200
     row = matrix.json()["checks"][0]
-    assert row["state"] == "failed"
+    assert row["execution_state"] == "idle"
+    assert row["conclusion"] == "failed"
     assert row["evidence_run_id"] == direct.id
     assert row["config_version"] == "ruff-cli-policy"
 
@@ -344,6 +404,7 @@ async def test_newer_terminal_job_keeps_its_linked_older_evidence(
 
     assert matrix.status_code == 200
     row = matrix.json()["checks"][0]
-    assert row["state"] == "passed"
+    assert row["execution_state"] == "idle"
+    assert row["conclusion"] == "passed"
     assert row["evidence_run_id"] == linked.evidence_run_id
     assert row["config_version"] == "ruff-job-policy"

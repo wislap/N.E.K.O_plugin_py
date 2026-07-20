@@ -103,7 +103,9 @@ export function useReviewCheckMatrix(submissionId: number | null, snapshotId: nu
     queryFn: () => adminApi.getReviewCheckMatrix(submissionId as number, snapshotId as number),
     enabled: submissionId !== null && snapshotId !== null,
     refetchInterval: (query) => (
-      query.state.data?.checks.some((check) => check.state === "queued" || check.state === "running")
+      query.state.data?.checks.some(
+        (check) => check.execution_state === "queued" || check.execution_state === "running"
+      )
         ? 2000
         : false
     ),

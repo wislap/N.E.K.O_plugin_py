@@ -1,7 +1,9 @@
-export type ReviewCheckState =
-  | "not_started"
+export type ReviewCheckExecutionState =
+  | "idle"
   | "queued"
-  | "running"
+  | "running";
+
+export type ReviewCheckConclusion =
   | "passed"
   | "failed"
   | "error"
