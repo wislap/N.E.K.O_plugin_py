@@ -221,3 +221,14 @@ async def test_admin_can_read_maintenance_stats_but_endpoint_has_no_cleanup_writ
         headers={"Authorization": f"Bearer test-ory-token:{admin.username}"},
     )
     assert cleanup.status_code == 404
+
+
+async def test_stats_uses_count_only_queries_not_cleanup_candidate_lists(db_session):
+    class CountOnlyMaintenance(ReviewMaintenanceService):
+        async def _eligible_ids(self, *args, **kwargs):
+            raise AssertionError("stats must not materialize cleanup candidate ids")
+
+    stats = await CountOnlyMaintenance().stats(db_session, now=NOW)
+
+    assert stats.cleanup_eligible_job_count == 0
+    assert stats.cleanup_eligible_evidence_run_count == 0

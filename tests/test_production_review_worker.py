@@ -81,7 +81,9 @@ def test_production_worker_shares_market_data_and_uses_an_isolated_host_workspac
     assert "ALL" in worker["cap_drop"]
     assert "no-new-privileges:true" in worker["security_opt"]
     assert worker["stop_grace_period"] == "15m0s"
-    assert worker["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    assert (
+        worker["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    )
 
     volumes = worker["volumes"]
     assert any(
@@ -93,8 +95,12 @@ def test_production_worker_shares_market_data_and_uses_an_isolated_host_workspac
         and volume.get("target") == "/var/lib/neko-review-workspaces"
         for volume in volumes
     )
-    assert worker["environment"]["REVIEW_WORKSPACE_ROOT"] == "/var/lib/neko-review-workspaces"
+    assert (
+        worker["environment"]["REVIEW_WORKSPACE_ROOT"]
+        == "/var/lib/neko-review-workspaces"
+    )
     assert worker["environment"]["REVIEW_DOCKER_WORKSPACE_ROOT"] == str(workspace_root)
+    assert worker["environment"]["REVIEW_WORKER_ID"] == "review-worker-1"
 
 
 def test_web_image_and_services_do_not_gain_review_runner_tools_or_mounts(

@@ -47,6 +47,7 @@ services:
     env_file:
       - .env.production
     environment:
+      REVIEW_WORKER_ID: ${REVIEW_WORKER_ID:-review-worker-1}
       REVIEW_WORKSPACE_ROOT: /var/lib/neko-review-workspaces
       REVIEW_DOCKER_WORKSPACE_ROOT: ${MARKET_REVIEW_WORKSPACE_ROOT:?MARKET_REVIEW_WORKSPACE_ROOT is required}
     volumes:

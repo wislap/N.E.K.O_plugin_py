@@ -9,6 +9,7 @@ import type {
   ReviewEvidenceWaiver,
   ReviewJob,
   ReviewMaintenanceStats,
+  ReviewOperations,
   ReviewOverview,
   ReviewSubmission,
   ReviewSubmissionDetail
@@ -16,6 +17,10 @@ import type {
 
 export function getReviewMaintenanceStats() {
   return request<ReviewMaintenanceStats>("/admin/review/maintenance/stats");
+}
+
+export function getReviewOperations() {
+  return request<ReviewOperations>("/admin/review/operations");
 }
 
 export function getReviewOverview() {

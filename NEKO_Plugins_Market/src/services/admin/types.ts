@@ -11,11 +11,13 @@ import type {
   ReviewCheckConclusion,
   ReviewCheckExecutionState
 } from "@/admin/reviewCheckState";
+import type { ReviewWorkerActivity, ReviewWorkerHealth } from "@/admin/reviewWorkerState";
 
 export type {
   ReviewCheckConclusion,
   ReviewCheckExecutionState
 } from "@/admin/reviewCheckState";
+export type { ReviewWorkerActivity, ReviewWorkerHealth } from "@/admin/reviewWorkerState";
 
 export interface UserPermissions {
   user_id: number;
@@ -276,6 +278,40 @@ export interface ReviewMaintenanceStats {
   keep_runs_per_snapshot: number;
   job_retention_days: number;
   evidence_retention_days: number;
+}
+
+export interface ReviewWorkerOperations {
+  worker_id: string;
+  health: ReviewWorkerHealth;
+  activity: ReviewWorkerActivity;
+  current_job_id?: number | null;
+  started_at: string;
+  last_seen_at: string;
+  stopped_at?: string | null;
+}
+
+export interface ReviewActiveJobOperations {
+  job_id: number;
+  snapshot_id: number;
+  check_id: string;
+  worker_id?: string | null;
+  started_at?: string | null;
+  lease_expires_at?: string | null;
+}
+
+export interface ReviewOperations {
+  generated_at: string;
+  queue: {
+    queued: number;
+    running: number;
+    completed_last_24h: number;
+    failed_last_24h: number;
+    failure_rate_last_24h: number;
+    oldest_queued_at?: string | null;
+  };
+  active_jobs: ReviewActiveJobOperations[];
+  workers: ReviewWorkerOperations[];
+  maintenance: ReviewMaintenanceStats;
 }
 
 export interface ReviewCommentPayload {

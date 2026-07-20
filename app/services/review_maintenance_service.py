@@ -69,7 +69,7 @@ class ReviewMaintenanceService:
         *,
         now: datetime | None = None,
     ) -> ReviewMaintenanceStats:
-        eligible_jobs, eligible_runs = await self._eligible_ids(
+        eligible_job_count, eligible_run_count = await self._eligible_counts(
             database, now=now or datetime.now(UTC)
         )
         counts = []
@@ -80,16 +80,57 @@ class ReviewMaintenanceService:
             ReviewEvidenceWaiver,
         ):
             counts.append(
-                int((await database.scalar(select(func.count()).select_from(model))) or 0)
+                int(
+                    (await database.scalar(select(func.count()).select_from(model)))
+                    or 0
+                )
             )
         return ReviewMaintenanceStats(
             job_count=counts[0],
             evidence_run_count=counts[1],
             finding_count=counts[2],
             waiver_count=counts[3],
-            cleanup_eligible_job_count=len(eligible_jobs),
-            cleanup_eligible_evidence_run_count=len(eligible_runs),
+            cleanup_eligible_job_count=eligible_job_count,
+            cleanup_eligible_evidence_run_count=eligible_run_count,
         )
+
+    async def _eligible_counts(
+        self,
+        database: AsyncSession,
+        *,
+        now: datetime,
+    ) -> tuple[int, int]:
+        naive_now = now.astimezone(UTC).replace(tzinfo=None) if now.tzinfo else now
+        job_cutoff = naive_now - timedelta(days=self.job_retention_days)
+        evidence_cutoff = naive_now - timedelta(days=self.evidence_retention_days)
+        eligible_job_count = int(
+            (
+                await database.scalar(
+                    select(func.count())
+                    .select_from(ReviewJob)
+                    .where(
+                        ReviewJob.status.in_(
+                            [ReviewJobStatus.COMPLETED, ReviewJobStatus.FAILED]
+                        ),
+                        ReviewJob.completed_at.is_not(None),
+                        ReviewJob.completed_at < job_cutoff,
+                    )
+                )
+            )
+            or 0
+        )
+        ranked = self._ranked_evidence()
+        eligible_run_count = int(
+            (
+                await database.scalar(
+                    select(func.count())
+                    .select_from(ranked)
+                    .where(*self._eligible_evidence_predicates(ranked, evidence_cutoff))
+                )
+            )
+            or 0
+        )
+        return eligible_job_count, eligible_run_count
 
     async def cleanup(
         self,
@@ -189,7 +230,21 @@ class ReviewMaintenanceService:
             ).all()
         )
 
-        ranked = select(
+        ranked = self._ranked_evidence()
+        eligible_runs = list(
+            (
+                await database.scalars(
+                    select(ranked.c.id).where(
+                        *self._eligible_evidence_predicates(ranked, evidence_cutoff)
+                    )
+                )
+            ).all()
+        )
+        return job_ids, eligible_runs
+
+    @staticmethod
+    def _ranked_evidence():
+        return select(
             ReviewEvidenceRun.id.label("id"),
             ReviewEvidenceRun.snapshot_id.label("snapshot_id"),
             ReviewEvidenceRun.completed_at.label("completed_at"),
@@ -203,28 +258,23 @@ class ReviewMaintenanceService:
             )
             .label("position"),
         ).subquery()
-        eligible_runs = list(
-            (
-                await database.scalars(
-                    select(ranked.c.id).where(
-                        ranked.c.position > self.keep_runs_per_snapshot,
-                        ranked.c.completed_at < evidence_cutoff,
-                        ~exists(
-                            select(ReviewEvidenceWaiver.id).where(
-                                ReviewEvidenceWaiver.evidence_run_id == ranked.c.id
-                            )
-                        ),
-                        ~exists(
-                            select(PluginReviewCase.id).where(
-                                PluginReviewCase.snapshot_id == ranked.c.snapshot_id,
-                                PluginReviewCase.decision == ReviewDecision.APPROVED,
-                            )
-                        ),
-                    )
+
+    def _eligible_evidence_predicates(self, ranked, evidence_cutoff: datetime):
+        return (
+            ranked.c.position > self.keep_runs_per_snapshot,
+            ranked.c.completed_at < evidence_cutoff,
+            ~exists(
+                select(ReviewEvidenceWaiver.id).where(
+                    ReviewEvidenceWaiver.evidence_run_id == ranked.c.id
                 )
-            ).all()
+            ),
+            ~exists(
+                select(PluginReviewCase.id).where(
+                    PluginReviewCase.snapshot_id == ranked.c.snapshot_id,
+                    PluginReviewCase.decision == ReviewDecision.APPROVED,
+                )
+            ),
         )
-        return job_ids, eligible_runs
 
 
 review_maintenance_service = ReviewMaintenanceService()

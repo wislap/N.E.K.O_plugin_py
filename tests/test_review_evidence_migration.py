@@ -94,6 +94,7 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
         "plugin_review_evidence_findings",
         "plugin_review_jobs",
         "plugin_review_evidence_waivers",
+        "plugin_review_workers",
     } <= tables
     assert "check_id" in job_columns
     assert "check_id" in evidence_columns
@@ -119,6 +120,7 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
     assert "plugin_review_evidence_findings" not in tables
     assert "plugin_review_jobs" not in tables
     assert "plugin_review_evidence_waivers" not in tables
+    assert "plugin_review_workers" not in tables
 
 
 def test_review_check_matrix_downgrade_rejects_multiple_active_checks(
