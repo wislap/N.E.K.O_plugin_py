@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.review_evidence import ReviewEvidenceRun, ReviewEvidenceStatus
 from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.models.review_worker import ReviewWorkerInstance
 from app.services.review_maintenance_service import (
@@ -74,6 +75,19 @@ class ReviewOperationsService:
         generated_at = (now or datetime.now(UTC)).astimezone(UTC)
         naive_now = generated_at.replace(tzinfo=None)
         recent_cutoff = naive_now - timedelta(hours=24)
+        recently_terminal = (
+            ReviewJob.status.in_(
+                (ReviewJobStatus.COMPLETED, ReviewJobStatus.FAILED)
+            )
+            & (ReviewJob.completed_at >= recent_cutoff)
+        )
+        infrastructure_failure = recently_terminal & (
+            (ReviewJob.status == ReviewJobStatus.FAILED)
+            | (
+                (ReviewJob.status == ReviewJobStatus.COMPLETED)
+                & (ReviewEvidenceRun.status == ReviewEvidenceStatus.ERROR)
+            )
+        )
         counts = (
             await database.execute(
                 select(
@@ -94,14 +108,10 @@ class ReviewOperationsService:
                         )
                     ),
                     func.sum(
-                        case(
-                            (
-                                (ReviewJob.status == ReviewJobStatus.FAILED)
-                                & (ReviewJob.completed_at >= recent_cutoff),
-                                1,
-                            ),
-                            else_=0,
-                        )
+                        case((infrastructure_failure, 1), else_=0)
+                    ),
+                    func.sum(
+                        case((recently_terminal, 1), else_=0)
                     ),
                     func.min(
                         case(
@@ -112,17 +122,20 @@ class ReviewOperationsService:
                             else_=None,
                         )
                     ),
+                ).outerjoin(
+                    ReviewEvidenceRun,
+                    ReviewEvidenceRun.id == ReviewJob.evidence_run_id,
                 )
             )
         ).one()
-        queued, running, completed, failed, oldest_queued_at = (
+        queued, running, completed, failed, recent_total, oldest_queued_at = (
             int(counts[0] or 0),
             int(counts[1] or 0),
             int(counts[2] or 0),
             int(counts[3] or 0),
-            counts[4],
+            int(counts[4] or 0),
+            counts[5],
         )
-        recent_total = completed + failed
         active_jobs = [
             ReviewActiveJobOperations(
                 job_id=job.id,

@@ -6,6 +6,11 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.review_evidence import (
+    ReviewEvidenceRun,
+    ReviewEvidenceSource,
+    ReviewEvidenceStatus,
+)
 from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.services.review_worker_presence_service import ReviewWorkerPresenceService
 from tests.conftest import create_test_user, grant_permission
@@ -29,6 +34,19 @@ async def test_admin_operations_reports_queue_throughput_and_failure_rate(
     )
     await grant_permission(db_session, reviewer, "plugin:review")
     now = datetime.now(UTC).replace(tzinfo=None)
+    error_evidence = ReviewEvidenceRun(
+        snapshot_id=906,
+        source=ReviewEvidenceSource.DETERMINISTIC,
+        provider="market-ruff",
+        external_run_id="operations-error-evidence",
+        commit_sha="a" * 40,
+        status=ReviewEvidenceStatus.ERROR,
+        config_version="ruff-policy-v1",
+        report_digest="b" * 64,
+        completed_at=now - timedelta(minutes=30),
+    )
+    db_session.add(error_evidence)
+    await db_session.flush()
     db_session.add_all(
         [
             ReviewJob(
@@ -78,6 +96,16 @@ async def test_admin_operations_reports_queue_throughput_and_failure_rate(
                 updated_at=now - timedelta(days=2),
                 completed_at=now - timedelta(days=2),
             ),
+            ReviewJob(
+                snapshot_id=906,
+                requested_by=reviewer.id,
+                evidence_run_id=error_evidence.id,
+                status=ReviewJobStatus.COMPLETED,
+                attempt_count=1,
+                created_at=now - timedelta(hours=1),
+                updated_at=now - timedelta(minutes=30),
+                completed_at=now - timedelta(minutes=30),
+            ),
         ]
     )
     await db_session.commit()
@@ -92,9 +120,9 @@ async def test_admin_operations_reports_queue_throughput_and_failure_rate(
     assert body["queue"] == {
         "queued": 1,
         "running": 1,
-        "completed_last_24h": 1,
-        "failed_last_24h": 1,
-        "failure_rate_last_24h": 0.5,
+        "completed_last_24h": 2,
+        "failed_last_24h": 2,
+        "failure_rate_last_24h": 2 / 3,
         "oldest_queued_at": (now - timedelta(minutes=20)).isoformat() + "Z",
     }
     assert body["active_jobs"] == [
@@ -108,7 +136,7 @@ async def test_admin_operations_reports_queue_throughput_and_failure_rate(
         }
     ]
     assert body["workers"] == []
-    assert body["maintenance"]["job_count"] == 5
+    assert body["maintenance"]["job_count"] == 6
 
 
 async def test_non_reviewer_cannot_read_review_operations(
