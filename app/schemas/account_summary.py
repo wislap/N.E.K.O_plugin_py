@@ -11,6 +11,9 @@ class AccountSummaryAction(BaseModel):
     tone: Literal["info", "warning", "danger"] = "info"
     action_label: str
     action_href: str
+    occurred_at: datetime
+    occurrence_key: str
+    dismissible: bool = True
 
 
 class AccountSummaryMarketUser(BaseModel):
