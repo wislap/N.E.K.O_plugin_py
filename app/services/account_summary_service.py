@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,7 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.time import utc_now
 from app.models.plugin import Plugin, PluginStatus
-from app.models.plugin_submission import PluginSubmission, ReviewDecision, SubmissionStatus
+from app.models.plugin_submission import (
+    PluginReviewEvent,
+    PluginSubmission,
+    ReviewDecision,
+    ReviewEventType,
+    SubmissionStatus,
+)
 from app.models.user import User
 from app.models.user_plugin_install import UserPluginInstall
 from app.schemas.account_summary import (
@@ -33,42 +42,195 @@ def member_days(created_at: datetime | None) -> int:
     return max(1, (utc_now().date() - created_at.date()).days + 1)
 
 
-def attention_cards(creator: AccountSummaryCreator) -> list[AccountSummaryAction]:
+@dataclass(frozen=True)
+class AttentionOccurrence:
+    occurred_at: datetime
+    occurrence_key: str
+
+
+@dataclass(frozen=True)
+class AttentionDefinition:
+    action_id: str
+    title: str
+    description_template: str
+    tone: Literal["info", "warning", "danger"]
+    action_label: str
+    statuses: frozenset[SubmissionStatus]
+    event_types: frozenset[ReviewEventType]
+    fallback_fields: tuple[str, ...]
+    decision: ReviewDecision | None = None
+
+    def matches(
+        self,
+        status: SubmissionStatus,
+        decision: ReviewDecision | None,
+    ) -> bool:
+        return status in self.statuses and (
+            self.decision is None or decision == self.decision
+        )
+
+
+def submission_matches(definition: AttentionDefinition):
+    predicate = PluginSubmission.status.in_(definition.statuses)
+    if definition.decision is not None:
+        predicate = (
+            predicate
+            & (PluginSubmission.decision == definition.decision)
+        )
+    return predicate
+
+
+ATTENTION_DEFINITIONS = (
+    AttentionDefinition(
+        action_id="market-submissions-rejected",
+        title="插件申请需要修改",
+        description_template="{count} 个申请被退回，建议优先处理。",
+        tone="danger",
+        action_label="查看申请",
+        statuses=frozenset({SubmissionStatus.CLOSED}),
+        event_types=frozenset({ReviewEventType.REJECTED}),
+        fallback_fields=("closed_at", "updated_at", "created_at"),
+        decision=ReviewDecision.REJECTED,
+    ),
+    AttentionDefinition(
+        action_id="market-submissions-draft",
+        title="草稿还未提交",
+        description_template="{count} 个插件草稿可以继续完善。",
+        tone="warning",
+        action_label="继续编辑",
+        statuses=frozenset({SubmissionStatus.DRAFT}),
+        event_types=frozenset(
+            {ReviewEventType.DRAFT_CREATED, ReviewEventType.DRAFT_UPDATED}
+        ),
+        fallback_fields=("updated_at", "created_at"),
+    ),
+    AttentionDefinition(
+        action_id="market-submissions-pending",
+        title="插件正在审核",
+        description_template="{count} 个申请等待审核结果。",
+        tone="info",
+        action_label="查看进度",
+        statuses=frozenset(
+            {SubmissionStatus.SUBMITTED, SubmissionStatus.IN_REVIEW}
+        ),
+        event_types=frozenset(
+            {
+                ReviewEventType.SUBMITTED,
+                ReviewEventType.REVIEW_STARTED,
+                ReviewEventType.REOPENED,
+                ReviewEventType.DRAFT_UPDATED,
+            }
+        ),
+        fallback_fields=("submitted_at", "updated_at", "created_at"),
+    ),
+)
+
+
+def attention_cards(
+    counts: dict[str, int],
+    occurrences: dict[str, AttentionOccurrence],
+) -> list[AccountSummaryAction]:
     cards: list[AccountSummaryAction] = []
-    if creator.rejected_submissions > 0:
+    for definition in ATTENTION_DEFINITIONS:
+        count = counts[definition.action_id]
+        if count <= 0:
+            continue
+        occurrence = occurrences[definition.action_id]
         cards.append(
             AccountSummaryAction(
-                id="market-submissions-rejected",
-                title="插件申请需要修改",
-                description=f"{creator.rejected_submissions} 个申请被退回，建议优先处理。",
-                tone="danger",
-                action_label="查看申请",
+                id=definition.action_id,
+                title=definition.title,
+                description=definition.description_template.format(count=count),
+                tone=definition.tone,
+                action_label=definition.action_label,
                 action_href=market_href("/my/plugins"),
-            )
-        )
-    if creator.draft_submissions > 0:
-        cards.append(
-            AccountSummaryAction(
-                id="market-submissions-draft",
-                title="草稿还未提交",
-                description=f"{creator.draft_submissions} 个插件草稿可以继续完善。",
-                tone="warning",
-                action_label="继续编辑",
-                action_href=market_href("/my/plugins"),
-            )
-        )
-    if creator.pending_submissions > 0:
-        cards.append(
-            AccountSummaryAction(
-                id="market-submissions-pending",
-                title="插件正在审核",
-                description=f"{creator.pending_submissions} 个申请等待审核结果。",
-                tone="info",
-                action_label="查看进度",
-                action_href=market_href("/my/plugins"),
+                occurred_at=occurrence.occurred_at,
+                occurrence_key=occurrence.occurrence_key,
             )
         )
     return cards
+
+
+async def latest_attention_event(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    definition: AttentionDefinition,
+) -> tuple[int, datetime] | None:
+    statement = (
+        select(PluginReviewEvent.id, PluginReviewEvent.created_at)
+        .join(PluginSubmission, PluginSubmission.id == PluginReviewEvent.submission_id)
+        .where(PluginSubmission.author_id == user_id)
+        .where(submission_matches(definition))
+        .where(PluginReviewEvent.event_type.in_(definition.event_types))
+    )
+    result = await db.execute(
+        statement.order_by(
+            PluginReviewEvent.created_at.desc(),
+            PluginReviewEvent.id.desc(),
+        ).limit(1)
+    )
+    row = result.one_or_none()
+    return (int(row.id), row.created_at) if row else None
+
+
+async def attention_membership_digest(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    definition: AttentionDefinition,
+) -> str:
+    statement = (
+        select(PluginSubmission.id)
+        .where(PluginSubmission.author_id == user_id)
+        .where(submission_matches(definition))
+        .order_by(PluginSubmission.id)
+        .execution_options(yield_per=128)
+    )
+    digest = hashlib.sha256()
+    result = await db.stream_scalars(statement)
+    async for submission_id in result:
+        digest.update(str(submission_id).encode())
+        digest.update(b",")
+    return digest.hexdigest()[:16]
+
+
+async def build_attention_occurrences(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    counts: dict[str, int],
+    fallback_times: dict[str, datetime],
+) -> dict[str, AttentionOccurrence]:
+    occurrences: dict[str, AttentionOccurrence] = {}
+    for definition in ATTENTION_DEFINITIONS:
+        action_id = definition.action_id
+        count = counts[action_id]
+        if count <= 0:
+            continue
+        latest_event = await latest_attention_event(
+            db,
+            user_id=user_id,
+            definition=definition,
+        )
+        if latest_event:
+            event_id, occurred_at = latest_event
+            revision = f"event-{event_id}"
+        else:
+            occurred_at = fallback_times[action_id]
+            revision = f"time-{occurred_at.isoformat()}"
+        membership_digest = await attention_membership_digest(
+            db,
+            user_id=user_id,
+            definition=definition,
+        )
+        occurrences[action_id] = AttentionOccurrence(
+            occurred_at=occurred_at,
+            occurrence_key=(
+                f"{action_id}:{count}:{revision}:members-{membership_digest}"
+            ),
+        )
+    return occurrences
 
 
 async def get_user_by_ory_subject(db: AsyncSession, ory_subject: str) -> User | None:
@@ -102,22 +264,52 @@ async def build_account_summary(db: AsyncSession, user: User) -> AccountSummary:
     latest_plugin = latest_plugin_result.scalar_one_or_none()
 
     submission_counts = {
-        "draft": 0,
-        "pending": 0,
-        "rejected": 0,
+        definition.action_id: 0 for definition in ATTENTION_DEFINITIONS
     }
     submission_rows = await db.execute(
-        select(PluginSubmission.status, PluginSubmission.decision, func.count(PluginSubmission.id))
+        select(
+            PluginSubmission.status,
+            PluginSubmission.decision,
+            func.count(PluginSubmission.id),
+            func.max(PluginSubmission.created_at),
+            func.max(PluginSubmission.updated_at),
+            func.max(PluginSubmission.submitted_at),
+            func.max(PluginSubmission.closed_at),
+        )
         .where(PluginSubmission.author_id == user.id)
         .group_by(PluginSubmission.status, PluginSubmission.decision)
     )
-    for submission_status, decision, count in submission_rows.all():
-        if submission_status == SubmissionStatus.DRAFT:
-            submission_counts["draft"] += count
-        elif submission_status in {SubmissionStatus.SUBMITTED, SubmissionStatus.IN_REVIEW}:
-            submission_counts["pending"] += count
-        elif decision == ReviewDecision.REJECTED:
-            submission_counts["rejected"] += count
+    fallback_times: dict[str, datetime] = {}
+    for (
+        submission_status,
+        decision,
+        count,
+        latest_created_at,
+        latest_updated_at,
+        latest_submitted_at,
+        latest_closed_at,
+    ) in submission_rows.all():
+        definition = next(
+            (
+                candidate
+                for candidate in ATTENTION_DEFINITIONS
+                if candidate.matches(submission_status, decision)
+            ),
+            None,
+        )
+        if definition is None:
+            continue
+        timestamps = {
+            "created_at": latest_created_at,
+            "updated_at": latest_updated_at,
+            "submitted_at": latest_submitted_at,
+            "closed_at": latest_closed_at,
+        }
+        submission_counts[definition.action_id] += int(count)
+        fallback_times[definition.action_id] = max_datetime(
+            fallback_times.get(definition.action_id),
+            *(timestamps[field] for field in definition.fallback_fields),
+        )
 
     install_stats_result = await db.execute(
         select(
@@ -131,9 +323,9 @@ async def build_account_summary(db: AsyncSession, user: User) -> AccountSummary:
         published_plugins=int(published_plugins or 0),
         total_downloads=int(total_downloads or 0),
         total_likes=int(total_likes or 0),
-        draft_submissions=int(submission_counts["draft"]),
-        pending_submissions=int(submission_counts["pending"]),
-        rejected_submissions=int(submission_counts["rejected"]),
+        draft_submissions=submission_counts["market-submissions-draft"],
+        pending_submissions=submission_counts["market-submissions-pending"],
+        rejected_submissions=submission_counts["market-submissions-rejected"],
         latest_plugin=AccountSummaryPluginPreview(
             id=latest_plugin.id,
             name=latest_plugin.name,
@@ -143,6 +335,12 @@ async def build_account_summary(db: AsyncSession, user: User) -> AccountSummary:
         )
         if latest_plugin
         else None,
+    )
+    occurrences = await build_attention_occurrences(
+        db,
+        user_id=user.id,
+        counts=submission_counts,
+        fallback_times=fallback_times,
     )
 
     return AccountSummary(
@@ -159,5 +357,12 @@ async def build_account_summary(db: AsyncSession, user: User) -> AccountSummary:
             installed_plugins=int(installed_plugins or 0),
             last_seen_at=last_seen_at,
         ),
-        attention=attention_cards(creator),
+        attention=attention_cards(submission_counts, occurrences),
     )
+
+
+def max_datetime(*values: datetime | None) -> datetime:
+    present = [value for value in values if value is not None]
+    if not present:
+        raise RuntimeError("Attention submissions must have a persisted timestamp.")
+    return max(present)
