@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { authRoute, cancelOryAuthorization, completeOryCallback } from "@/services/oauth";
+import { cleanOAuthCallbackUrl } from "@/lib/initial-route";
+import {
+  authRoute,
+  cancelOryAuthorization,
+  completeOryCallback,
+  oauthCallbackErrorDetail,
+} from "@/services/oauth";
 
 type CallbackError = {
   kind: "cancelled" | "failed";
@@ -22,16 +28,22 @@ export function OAuthCallback() {
     }
     completedRef.current = true;
 
-    const params = new URLSearchParams(location.search);
+    const callbackSearch = location.search;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      cleanOAuthCallbackUrl(window.location),
+    );
+    const params = new URLSearchParams(callbackSearch);
     if (params.get("error") === "access_denied") {
-      const nextPath = cancelOryAuthorization(location.search);
+      const nextPath = cancelOryAuthorization(callbackSearch);
       queueMicrotask(() => {
         setError({ kind: "cancelled", retryPath: authRoute("login", nextPath) });
       });
       return;
     }
 
-    void completeOryCallback(location.search)
+    void completeOryCallback(callbackSearch)
       .then((nextPath) => {
         navigate(nextPath, { replace: true });
       })
@@ -39,7 +51,7 @@ export function OAuthCallback() {
         setError({
           kind: "failed",
           retryPath: authRoute("login", "/"),
-          detail: reason instanceof Error ? reason.message : "OAuth callback failed",
+          detail: oauthCallbackErrorDetail(reason),
         });
       });
   }, [location.search, navigate]);

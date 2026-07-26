@@ -3,8 +3,17 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Cat, Loader2, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { authApi } from "@/services/auth";
-import { getStoredAccessToken, shouldClearStoredCredentials } from "@/services/auth-session";
-import { clearOrySession, sanitizeAuthNext, startOryLogin } from "@/services/oauth";
+import {
+  getStoredAccessToken,
+  isMarketIdentityConflict,
+  shouldClearStoredCredentials,
+} from "@/services/auth-session";
+import {
+  authAccountUrl,
+  clearOrySession,
+  sanitizeAuthNext,
+  startOryLogin,
+} from "@/services/oauth";
 
 const AUTH_NAVIGATION_TIMEOUT_MS = 15000;
 
@@ -13,6 +22,7 @@ export function Auth() {
   const navigate = useNavigate();
   const [error, setError] = useState("");
   const [isCheckingSession, setIsCheckingSession] = useState(false);
+  const [requiresAccountSwitch, setRequiresAccountSwitch] = useState(false);
   const isStartingLoginRef = useRef(false);
   const searchParams = new URLSearchParams(location.search);
   const nextPath = sanitizeAuthNext(searchParams.get("next"));
@@ -23,6 +33,7 @@ export function Auth() {
     }
     isStartingLoginRef.current = true;
     setError("");
+    setRequiresAccountSwitch(false);
     const token = getStoredAccessToken();
     setIsCheckingSession(true);
 
@@ -33,6 +44,14 @@ export function Auth() {
           navigate(nextPath, { replace: true });
           return;
         } catch (reason) {
+          if (isMarketIdentityConflict(reason)) {
+            clearOrySession();
+            setError(reason instanceof Error ? reason.message : "当前账号无法关联 Market 用户");
+            setRequiresAccountSwitch(true);
+            isStartingLoginRef.current = false;
+            setIsCheckingSession(false);
+            return;
+          }
           if (shouldClearStoredCredentials(reason)) {
             clearOrySession();
           } else {
@@ -85,10 +104,16 @@ export function Auth() {
             </div>
           )}
 
-          <Button className="mt-6 w-full" onClick={handleContinue} disabled={isCheckingSession}>
-            {isCheckingSession && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            继续授权
-          </Button>
+          {requiresAccountSwitch ? (
+            <Button className="mt-6 w-full" asChild>
+              <a href={authAccountUrl()}>前往账号中心切换账号</a>
+            </Button>
+          ) : (
+            <Button className="mt-6 w-full" onClick={handleContinue} disabled={isCheckingSession}>
+              {isCheckingSession && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              继续授权
+            </Button>
+          )}
         </div>
       </div>
     </main>

@@ -112,6 +112,161 @@ async def test_auth_user_subject_links_existing_ory_market_user(db_session, monk
     assert await db_session.scalar(select(func.count(User.id))) == 1
 
 
+async def test_auth_user_subject_upgrades_legacy_identity_projection(db_session, monkeypatch):
+    existing = User(
+        username="legacy-projected",
+        email="legacy-projected@example.com",
+        auth_user_id="kratos-id-1",
+        ory_subject="kratos-id-1",
+        hashed_password="legacy-hash",
+        is_active=True,
+        email_verified_at=utc_now(),
+    )
+    db_session.add(existing)
+    await db_session.commit()
+    await db_session.refresh(existing)
+
+    async def fake_introspect(token: str):
+        assert token == "canonical-auth-user-token"
+        return {
+            "active": True,
+            "sub": "auth-user-1",
+            "scope": "openid email profile",
+            "client_id": "neko-plugin-market-web-dev",
+            "ext": {
+                "sub": "auth-user-1",
+                "auth_user_id": "auth-user-1",
+                "identity_id": "kratos-id-1",
+                "kratos_identity_id": "kratos-id-1",
+                "login_method_id": "login-method-1",
+                "login_method_kind": "email_password",
+                "email": "legacy-projected@example.com",
+                "email_verified": True,
+                "name": "Legacy Projected",
+                "preferred_username": "legacy-projected",
+            },
+        }
+
+    monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
+
+    user = await get_current_user(
+        credentials=HTTPAuthorizationCredentials(
+            scheme="Bearer",
+            credentials="canonical-auth-user-token",
+        ),
+        db=db_session,
+    )
+
+    assert user.id == existing.id
+    assert user.auth_user_id == "auth-user-1"
+    assert user.ory_subject == "kratos-id-1"
+    assert await db_session.scalar(select(func.count(User.id))) == 1
+
+
+async def test_auth_user_subject_rejects_a_different_existing_auth_user(db_session, monkeypatch):
+    existing = User(
+        username="conflicting-projected",
+        email="conflicting-projected@example.com",
+        auth_user_id="auth-user-other",
+        ory_subject="kratos-id-1",
+        hashed_password="legacy-hash",
+        is_active=True,
+        email_verified_at=utc_now(),
+    )
+    db_session.add(existing)
+    await db_session.commit()
+
+    async def fake_introspect(_token: str):
+        return {
+            "active": True,
+            "sub": "auth-user-1",
+            "scope": "openid email profile",
+            "client_id": "neko-plugin-market-web-dev",
+            "ext": {
+                "sub": "auth-user-1",
+                "auth_user_id": "auth-user-1",
+                "identity_id": "kratos-id-1",
+                "kratos_identity_id": "kratos-id-1",
+                "email": "conflicting-projected@example.com",
+                "email_verified": True,
+                "preferred_username": "conflicting-projected",
+            },
+        }
+
+    monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await get_current_user(
+            credentials=HTTPAuthorizationCredentials(
+                scheme="Bearer",
+                credentials="canonical-auth-user-token",
+            ),
+            db=db_session,
+        )
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == "当前 Market 用户已绑定到另一个 Auth User"
+    await db_session.refresh(existing)
+    assert existing.auth_user_id == "auth-user-other"
+
+
+async def test_auth_user_subject_reports_soft_deleted_canonical_owner_as_conflict(
+    db_session,
+    monkeypatch,
+):
+    legacy = User(
+        username="legacy-projected",
+        email="legacy-projected@example.com",
+        auth_user_id="kratos-id-1",
+        ory_subject="kratos-id-1",
+        hashed_password="legacy-hash",
+        is_active=True,
+        email_verified_at=utc_now(),
+    )
+    deleted_owner = User(
+        username="deleted-canonical-owner",
+        email="deleted-canonical-owner@example.com",
+        auth_user_id="auth-user-1",
+        ory_subject="kratos-deleted",
+        hashed_password="legacy-hash",
+        is_active=False,
+        deleted_at=utc_now(),
+    )
+    db_session.add_all([legacy, deleted_owner])
+    await db_session.commit()
+
+    async def fake_introspect(_token: str):
+        return {
+            "active": True,
+            "sub": "auth-user-1",
+            "scope": "openid email profile",
+            "client_id": "neko-plugin-market-web-dev",
+            "ext": {
+                "sub": "auth-user-1",
+                "auth_user_id": "auth-user-1",
+                "identity_id": "kratos-id-1",
+                "kratos_identity_id": "kratos-id-1",
+                "email": "legacy-projected@example.com",
+                "email_verified": True,
+                "preferred_username": "legacy-projected",
+            },
+        }
+
+    monkeypatch.setattr(security_module, "_introspect_token", fake_introspect)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await get_current_user(
+            credentials=HTTPAuthorizationCredentials(
+                scheme="Bearer",
+                credentials="canonical-auth-user-token",
+            ),
+            db=db_session,
+        )
+
+    assert exc_info.value.status_code == 409
+    assert "另一个 Market 用户" in exc_info.value.detail
+
+
 async def test_auth_user_top_level_subject_wins_over_ext_identity_id(db_session, monkeypatch):
     existing = User(
         username="alice",

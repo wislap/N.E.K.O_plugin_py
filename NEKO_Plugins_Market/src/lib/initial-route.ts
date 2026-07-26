@@ -6,6 +6,10 @@ type BrowserLocationLike = {
   replace(url: string): void;
 };
 
+export function cleanOAuthCallbackUrl(location: Pick<BrowserLocationLike, "origin">) {
+  return `${location.origin}/#/oauth/callback`;
+}
+
 export function normalizeInitialHashRoute(location: BrowserLocationLike) {
   const search = location.search ?? "";
 
