@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { normalizeInitialHashRoute } from "../src/lib/initial-route.js";
+import { cleanOAuthCallbackUrl, normalizeInitialHashRoute } from "../src/lib/initial-route.js";
 import {
   clearMarketSession,
   getStoredAccessToken,
   getStoredCurrentUser,
   getStoredRefreshToken,
+  isMarketIdentityConflict,
   isMarketSessionChangeStorageKey,
   shouldClearStoredCredentials,
   storeAccessToken,
@@ -73,6 +74,13 @@ describe("initial hash route normalization", () => {
     assert.equal(normalizeInitialHashRoute(hashed.location), false);
     assert.deepEqual(hashed.replacements, []);
   });
+
+  it("builds a clean callback URL that does not retain OAuth credentials", () => {
+    assert.equal(
+      cleanOAuthCallbackUrl({ origin: "https://market.neko.test" }),
+      "https://market.neko.test/#/oauth/callback",
+    );
+  });
 });
 
 describe("Market auth session policy", () => {
@@ -80,7 +88,7 @@ describe("Market auth session policy", () => {
     Reflect.deleteProperty(globalThis, "localStorage");
   });
 
-  it("clears stored credentials only for a definite unauthorized API response", () => {
+  it("clears stored credentials when the token is unauthorized or cannot map to a Market user", () => {
     const unauthorized = new ApiError("unauthorized", {
       status: 401,
       path: "/auth/me",
@@ -99,8 +107,24 @@ describe("Market auth session policy", () => {
       method: "GET",
       requestId: "request-3",
     });
+    const identityConflict = new ApiError("identity conflict", {
+      status: 409,
+      path: "/auth/me",
+      method: "GET",
+      requestId: "request-4",
+    });
+    const unrelatedConflict = new ApiError("review conflict", {
+      status: 409,
+      path: "/admin/review/cases/1",
+      method: "POST",
+      requestId: "request-5",
+    });
 
     assert.equal(shouldClearStoredCredentials(unauthorized), true);
+    assert.equal(shouldClearStoredCredentials(identityConflict), true);
+    assert.equal(isMarketIdentityConflict(identityConflict), true);
+    assert.equal(shouldClearStoredCredentials(unrelatedConflict), false);
+    assert.equal(isMarketIdentityConflict(unrelatedConflict), false);
     assert.equal(shouldClearStoredCredentials(network), false);
     assert.equal(shouldClearStoredCredentials(unavailable), false);
     assert.equal(shouldClearStoredCredentials(new Error("plain")), false);

@@ -215,6 +215,14 @@ export async function completeOryCallback(search: string) {
   return sanitizeAuthNext(result.continuation || AUTH_NEXT_FALLBACK);
 }
 
+export function oauthCallbackErrorDetail(reason: unknown) {
+  const message = reason instanceof Error ? reason.message : "OAuth callback failed";
+  if (message.includes("OAuth state mismatch")) {
+    return "授权回调不属于当前浏览器会话。请关闭此页面，并在同一个浏览器标签页中重新开始授权。";
+  }
+  return message;
+}
+
 export function refreshOryAccessToken() {
   return getAuthClient().refreshAccessToken();
 }

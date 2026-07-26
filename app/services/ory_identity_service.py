@@ -4,7 +4,7 @@ import re
 from hashlib import sha256
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -81,10 +81,37 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
     if email_owner is not None and email_owner.id != user.id:
         raise OryIdentityConflictError("邮箱已属于另一个 Market 用户")
 
+    upgrades_legacy_identity_projection = False
     if auth_user_id and user.auth_user_id not in {None, auth_user_id}:
-        raise OryIdentityConflictError("当前 Market 用户已绑定到另一个 Auth User")
+        upgrades_legacy_identity_projection = (
+            legacy_subject is not None
+            and not loaded_by_auth_user_id
+            and user.auth_user_id == legacy_subject
+            and user.ory_subject == legacy_subject
+        )
+        if not upgrades_legacy_identity_projection:
+            raise OryIdentityConflictError("当前 Market 用户已绑定到另一个 Auth User")
     if legacy_subject and not loaded_by_auth_user_id and user.ory_subject not in {None, legacy_subject}:
         raise OryIdentityConflictError("当前 Market 用户已绑定到另一个 Ory 身份")
+
+    if upgrades_legacy_identity_projection:
+        try:
+            result = await db.execute(
+                update(User)
+                .where(User.id == user.id)
+                .where(User.auth_user_id == legacy_subject)
+                .where(User.ory_subject == legacy_subject)
+                .values(auth_user_id=auth_user_id)
+                .execution_options(synchronize_session="fetch")
+            )
+        except IntegrityError as exc:
+            await db.rollback()
+            raise OryIdentityConflictError(
+                "当前 Auth User 已绑定到另一个 Market 用户"
+            ) from exc
+        if result.rowcount != 1:
+            await db.rollback()
+            raise OryIdentityConflictError("当前 Market 用户绑定已发生变化，请重新授权")
 
     if auth_user_id:
         user.auth_user_id = auth_user_id
@@ -98,7 +125,11 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
         user.email_verified_at = now
     elif email_changed:
         user.email_verified_at = None
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise OryIdentityConflictError("Ory 身份同步遇到 Market 用户唯一约束冲突") from exc
     if auth_user_id:
         return await load_user_by_auth_user_id(db, auth_user_id) or user
     return await load_user_by_subject(db, legacy_subject or subject) or user

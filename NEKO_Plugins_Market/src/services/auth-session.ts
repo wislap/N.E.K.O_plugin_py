@@ -61,7 +61,16 @@ export function broadcastAuthChanged() {
 }
 
 export function shouldClearStoredCredentials(error: unknown) {
-  return error instanceof ApiError && error.status === 401;
+  return error instanceof ApiError && (
+    error.status === 401
+    || isMarketIdentityConflict(error)
+  );
+}
+
+export function isMarketIdentityConflict(error: unknown) {
+  return error instanceof ApiError
+    && error.status === 409
+    && error.path === "/auth/me";
 }
 
 export function isMarketSessionChangeStorageKey(key: string | null) {

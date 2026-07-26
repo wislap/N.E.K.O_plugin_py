@@ -13,6 +13,7 @@ import {
   revokeMarketAuthorization,
   sanitizeAuthNext,
   startOryLogin,
+  oauthCallbackErrorDetail,
 } from "../src/services/oauth.js";
 import { storeAccessToken, storeRefreshToken } from "../src/services/auth-session.js";
 
@@ -334,6 +335,15 @@ describe("Ory OAuth browser client", () => {
     );
     assert.equal(fetchCount, 0);
     assert.equal(local.getItem("token"), null);
+  });
+
+  it("explains that a mismatched callback must restart in one browser context", () => {
+    assert.equal(
+      oauthCallbackErrorDetail(
+        new Error("OAuth state mismatch; please start login again"),
+      ),
+      "授权回调不属于当前浏览器会话。请关闭此页面，并在同一个浏览器标签页中重新开始授权。",
+    );
   });
 
   it("deduplicates concurrent refresh-token exchanges", async () => {
