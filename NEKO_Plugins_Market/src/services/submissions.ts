@@ -1,5 +1,6 @@
 import { post, request } from "./http/client";
 import type { PaginatedResponse } from "./types";
+import type { SubmissionReviewProgress } from "@/lib/review-progress";
 
 export interface SubmissionDraftCreateRequest {
   repo_url: string;
@@ -61,6 +62,51 @@ export interface SubmissionReviewCounts {
   unresolved: number;
 }
 
+export interface SubmissionReviewFinding {
+  id: number;
+  tool: string;
+  rule_id?: string | null;
+  severity: "critical" | "major" | "minor" | "nitpick";
+  target_path?: string | null;
+  start_line?: number | null;
+  end_line?: number | null;
+  message: string;
+}
+
+export interface SubmissionReviewEvidenceRun {
+  id: number;
+  snapshot_id: number;
+  check_id: string;
+  status: "passed" | "failed" | "error";
+  completed_at: string;
+  findings: SubmissionReviewFinding[];
+}
+
+export interface SubmissionReviewEvidenceCollection {
+  snapshot_id: number;
+  commit_sha?: string | null;
+  runs: SubmissionReviewEvidenceRun[];
+}
+
+export interface SubmissionReviewCheck {
+  check_id: string;
+  label: string;
+  category: string;
+  required: boolean;
+  blocking: boolean;
+  waivable: boolean;
+  execution_state: "idle" | "queued" | "running";
+  conclusion: "passed" | "failed" | "error" | "waived" | "stale" | null;
+  finding_count: number;
+  completed_at?: string | null;
+}
+
+export interface SubmissionReviewCheckMatrix {
+  snapshot_id: number;
+  commit_sha: string;
+  checks: SubmissionReviewCheck[];
+}
+
 export interface SubmissionReviewComment {
   id: number;
   case_id: number;
@@ -111,6 +157,7 @@ export interface PluginSubmission {
   current_snapshot?: PluginSubmissionSnapshot | null;
   current_review_case?: SubmissionReviewCase | null;
   review_counts: SubmissionReviewCounts;
+  review_progress?: SubmissionReviewProgress;
   created_at: string;
   updated_at: string;
   submitted_at?: string | null;
@@ -142,6 +189,24 @@ export const submissionsApi = {
 
   createRevision(submissionId: number, data: SubmissionRevisionRequest) {
     return post<PluginSubmissionDetail>(`/review/submissions/${submissionId}/revision`, data);
+  },
+
+  evidence(submissionId: number, snapshotId: number) {
+    return request<SubmissionReviewEvidenceCollection>(
+      `/review/submissions/${submissionId}/snapshots/${snapshotId}/evidence`
+    );
+  },
+
+  checkMatrix(submissionId: number, snapshotId: number) {
+    return request<SubmissionReviewCheckMatrix>(
+      `/review/submissions/${submissionId}/snapshots/${snapshotId}/check-matrix`
+    );
+  },
+
+  withdraw(submissionId: number, note?: string) {
+    return post<PluginSubmission>(`/review/submissions/${submissionId}/withdraw`, {
+      note: note || null
+    });
   },
 
   async createAndSubmit(data: SubmissionDraftCreateRequest, note?: string) {

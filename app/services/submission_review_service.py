@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -32,6 +33,14 @@ from app.schemas.plugin_submission import (
     SubmissionDraftCreate,
     SubmissionDraftUpdate,
     SubmissionRevisionCreate,
+    ReviewProgress,
+    ReviewProgressAutomatedCheck,
+)
+from app.schemas.review_check import (
+    ReviewCheckConclusion,
+    ReviewCheckExecutionState,
+    ReviewCheckMatrix,
+    ReviewCheckRow,
 )
 from app.services.transactions import commit_or_rollback
 from app.services.repository_target_resolver import (
@@ -40,6 +49,7 @@ from app.services.repository_target_resolver import (
     repository_target_resolver,
 )
 from app.services.review_job_service import ReviewJobService
+from app.services.review_check_matrix import ReviewCheckMatrixService, review_check_matrix_service
 from app.services.review_approval_policy import ReviewApprovalPolicy, review_approval_policy
 from app.services.review_comment_summary import summarize_review_comments
 from app.utils.plugin_validator import PluginValidator, validate_plugin_repo
@@ -54,10 +64,19 @@ class SubmissionFilters:
     unresolved_only: bool = False
 
 
+class OpenSubmissionExistsError(ValueError):
+    def __init__(self, submission_id: int):
+        self.submission_id = submission_id
+        super().__init__(
+            f"该 GitHub 仓库已有未关闭的插件申请 #{submission_id}，请在原申请中提交更新"
+        )
+
+
 class SubmissionReviewService:
     """GitHub-centered plugin submission and review workspace contract."""
 
     load_options = (
+        selectinload(PluginSubmission.author),
         selectinload(PluginSubmission.current_snapshot),
         selectinload(PluginSubmission.current_review_case).selectinload(PluginReviewCase.comments),
         selectinload(PluginSubmission.snapshots),
@@ -72,10 +91,17 @@ class SubmissionReviewService:
         approval_policy: ReviewApprovalPolicy = review_approval_policy,
         auto_enqueue_on_submit: bool | None = None,
         auto_enqueue_on_revision: bool | None = None,
+        check_matrix_service: ReviewCheckMatrixService = review_check_matrix_service,
     ):
         self.repository_target_resolver = target_resolver
         self.review_job_service = review_job_service or ReviewJobService()
         self.approval_policy = approval_policy
+        self.check_matrix_service = check_matrix_service
+        # Draft creation is low volume. Serializing this short check-and-insert
+        # section closes the concurrent double-submit window in the single
+        # Market backend process without pretending a cross-table SQLite
+        # uniqueness constraint exists.
+        self._draft_creation_lock = asyncio.Lock()
         self.auto_enqueue_on_submit = (
             settings.REVIEW_AUTO_ENQUEUE_ON_SUBMIT
             if auto_enqueue_on_submit is None
@@ -96,21 +122,42 @@ class SubmissionReviewService:
     ) -> PluginSubmission:
         self._validate_repo(data.repo_url)
         self._validate_slug_matches_repo(data.repo_url, data.plugin_slug)
-        async with commit_or_rollback(db):
-            submission = PluginSubmission(author_id=author_id, status=SubmissionStatus.DRAFT)
-            db.add(submission)
-            await db.flush()
-            snapshot = self._build_snapshot(submission.id, 1, data)
-            db.add(snapshot)
-            await db.flush()
-            submission.current_snapshot_id = snapshot.id
-            self._add_event(
-                db,
-                submission_id=submission.id,
-                actor_id=author_id,
-                event_type=ReviewEventType.DRAFT_CREATED,
-                payload={"snapshot_id": snapshot.id},
-            )
+        owner, repository = self._parse_github_repo(data.repo_url)
+        if owner is None or repository is None:
+            raise ValueError("无法从仓库地址解析 GitHub owner/repository")
+        async with self._draft_creation_lock:
+            async with commit_or_rollback(db):
+                existing_id = await db.scalar(
+                    select(PluginSubmission.id)
+                    .join(
+                        PluginSubmissionSnapshot,
+                        PluginSubmission.current_snapshot_id == PluginSubmissionSnapshot.id,
+                    )
+                    .where(
+                        PluginSubmission.author_id == author_id,
+                        PluginSubmission.status != SubmissionStatus.CLOSED,
+                        func.lower(PluginSubmissionSnapshot.repo_owner) == owner.lower(),
+                        func.lower(PluginSubmissionSnapshot.repo_name) == repository.lower(),
+                    )
+                    .order_by(PluginSubmission.id)
+                    .limit(1)
+                )
+                if existing_id is not None:
+                    raise OpenSubmissionExistsError(existing_id)
+                submission = PluginSubmission(author_id=author_id, status=SubmissionStatus.DRAFT)
+                db.add(submission)
+                await db.flush()
+                snapshot = self._build_snapshot(submission.id, 1, data)
+                db.add(snapshot)
+                await db.flush()
+                submission.current_snapshot_id = snapshot.id
+                self._add_event(
+                    db,
+                    submission_id=submission.id,
+                    actor_id=author_id,
+                    event_type=ReviewEventType.DRAFT_CREATED,
+                    payload={"snapshot_id": snapshot.id},
+                )
         return await self._reload_submission(db, submission.id)
 
     async def update_draft(
@@ -684,6 +731,7 @@ class SubmissionReviewService:
                 selectinload(PluginSubmission.review_cases).selectinload(PluginReviewCase.snapshot),
             )
             .where(PluginSubmission.id == submission_id)
+            .execution_options(populate_existing=True)
         )
         return result.scalar_one_or_none()
 
@@ -724,7 +772,163 @@ class SubmissionReviewService:
             setattr(submission, "review_counts", self.count_comments(submission.current_review_case.comments or []))
         else:
             setattr(submission, "review_counts", ReviewCounts())
+        setattr(
+            submission,
+            "author_name",
+            (submission.author.display_name or submission.author.username)
+            if submission.author
+            else None,
+        )
         return submission
+
+    async def enrich_submissions_with_progress(
+        self,
+        db: AsyncSession,
+        submissions: list[PluginSubmission],
+    ) -> list[PluginSubmission]:
+        snapshots = [
+            submission.current_snapshot
+            for submission in submissions
+            if submission.current_snapshot is not None
+        ]
+        matrices = await self.check_matrix_service.evaluate_many(
+            db,
+            snapshots=snapshots,
+        )
+        for submission in submissions:
+            self.enrich_submission(submission)
+            matrix = (
+                matrices.get(submission.current_snapshot_id)
+                if submission.current_snapshot_id is not None
+                else None
+            )
+            setattr(
+                submission,
+                "review_progress",
+                self._review_progress(submission, matrix),
+            )
+        return submissions
+
+    @staticmethod
+    def _review_progress(
+        submission: PluginSubmission,
+        matrix: ReviewCheckMatrix | None,
+    ) -> ReviewProgress:
+        summary = SubmissionReviewService._automated_check_summary(matrix)
+        if submission.status == SubmissionStatus.CLOSED:
+            return ReviewProgress(
+                phase="closed",
+                next_actor="none",
+                title="审核已结束",
+                description="该申请已形成审核结论。",
+                automated_check=summary,
+            )
+        if (
+            submission.current_review_case is not None
+            and submission.current_review_case.status == ReviewCaseStatus.OPEN
+        ):
+            counts = getattr(submission, "review_counts", ReviewCounts())
+            if counts.unresolved > 0:
+                return ReviewProgress(
+                    phase="human_review",
+                    next_actor="author",
+                    title="请处理审核意见",
+                    description="审核员已提出需要处理的意见，请修改后提交更新。",
+                    automated_check=summary,
+                )
+            return ReviewProgress(
+                phase="human_review",
+                next_actor="reviewer",
+                title="人工审核中",
+                description="审核员正在检查当前快照和处理审核意见。",
+                automated_check=summary,
+            )
+        checks = matrix.checks if matrix is not None else []
+        if any(
+            row.execution_state
+            in {ReviewCheckExecutionState.QUEUED, ReviewCheckExecutionState.RUNNING}
+            for row in checks
+        ):
+            return ReviewProgress(
+                phase="checking",
+                next_actor="system",
+                title="自动检查进行中",
+                description="系统正在检查当前快照，完成后会给出下一步。",
+                automated_check=summary,
+            )
+        if any(
+            row.required
+            and row.conclusion
+            in {ReviewCheckConclusion.ERROR, ReviewCheckConclusion.STALE}
+            for row in checks
+        ):
+            return ReviewProgress(
+                phase="system_attention",
+                next_actor="reviewer",
+                title="自动检查执行异常",
+                description="这是平台检查异常，需要审核员重新运行检查。",
+                automated_check=summary,
+            )
+        if any(
+            row.required and row.conclusion == ReviewCheckConclusion.FAILED
+            for row in checks
+        ):
+            return ReviewProgress(
+                phase="author_action",
+                next_actor="author",
+                title="自动检查未通过",
+                description="当前快照发现需要修复的代码问题，请修复后提交新 commit。",
+                automated_check=summary,
+            )
+        if checks and all(
+            not row.required
+            or row.conclusion
+            in {ReviewCheckConclusion.PASSED, ReviewCheckConclusion.WAIVED}
+            for row in checks
+        ):
+            return ReviewProgress(
+                phase="awaiting_human",
+                next_actor="reviewer",
+                title="等待人工审核",
+                description="自动检查已完成，等待审核员接手人工审核。",
+                automated_check=summary,
+            )
+        return ReviewProgress(
+            phase="system_attention",
+            next_actor="reviewer",
+            title="尚未运行自动检查",
+            description="当前快照尚无检查任务，需要审核员触发检查。",
+            automated_check=summary,
+        )
+
+    @staticmethod
+    def _automated_check_summary(
+        matrix: ReviewCheckMatrix | None,
+    ) -> ReviewProgressAutomatedCheck | None:
+        if matrix is None or not matrix.checks:
+            return None
+        rows = matrix.checks
+        row = SubmissionReviewService._primary_check_row(rows)
+        return ReviewProgressAutomatedCheck(
+            execution_state=row.execution_state,
+            conclusion=row.conclusion,
+            finding_count=sum(candidate.finding_count for candidate in rows),
+        )
+
+    @staticmethod
+    def _primary_check_row(rows: list[ReviewCheckRow]) -> ReviewCheckRow:
+        priorities = (
+            lambda row: row.execution_state
+            in {ReviewCheckExecutionState.QUEUED, ReviewCheckExecutionState.RUNNING},
+            lambda row: row.conclusion == ReviewCheckConclusion.ERROR,
+            lambda row: row.conclusion == ReviewCheckConclusion.STALE,
+            lambda row: row.conclusion == ReviewCheckConclusion.FAILED,
+        )
+        for predicate in priorities:
+            match = next((row for row in rows if predicate(row)), None)
+            if match is not None:
+                return match
+        return rows[0]
 
     async def _close_case(
         self,

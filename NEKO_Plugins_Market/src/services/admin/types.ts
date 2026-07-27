@@ -12,6 +12,7 @@ import type {
   ReviewCheckExecutionState
 } from "@/admin/reviewCheckState";
 import type { ReviewWorkerActivity, ReviewWorkerHealth } from "@/admin/reviewWorkerState";
+import type { SubmissionReviewProgress } from "@/lib/review-progress";
 
 export type {
   ReviewCheckConclusion,
@@ -136,12 +137,14 @@ export interface ReviewSubmission {
   id: number;
   plugin_id?: number | null;
   author_id: number;
+  author_name?: string | null;
   status: "draft" | "submitted" | "in_review" | "closed";
   decision?: "approved" | "rejected" | "canceled" | "superseded" | null;
   current_snapshot_id?: number | null;
   current_review_case_id?: number | null;
   current_snapshot?: ReviewSubmissionSnapshot | null;
   review_counts: ReviewCounts;
+  review_progress?: SubmissionReviewProgress | null;
   created_at: string;
   updated_at: string;
   submitted_at?: string | null;

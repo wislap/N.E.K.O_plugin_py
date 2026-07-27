@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -13,11 +13,24 @@ import {
   MessageSquare,
   Package,
   Plus,
+  RefreshCw,
   ShieldOff,
+  Trash2,
+  TriangleAlert,
   XCircle
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import {
   Dialog,
   DialogContent,
@@ -28,11 +41,23 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { submissionsApi, type PluginSubmission, type PluginSubmissionDetail, type SubmissionReviewComment } from '@/services/submissions';
+import {
+  submissionsApi,
+  type PluginSubmission,
+  type PluginSubmissionDetail,
+  type SubmissionReviewCheck,
+  type SubmissionReviewComment,
+  type SubmissionReviewFinding,
+} from '@/services/submissions';
 import { authRoute, currentMarketPath } from '@/services/oauth';
 import { listContainer, softReveal } from '@/lib/animations';
 import { isDebugAuthEnabled } from '@/lib/debug';
 import { getErrorMessage, reportError } from '@/lib/error-reporting';
+import {
+  latestSubmissionFindings,
+  presentAuthorReviewCheck,
+  presentSubmissionReviewProgress,
+} from '@/lib/submission-review-presentation';
 
 const statusMeta: Record<string, { label: string; className: string; icon: typeof Clock }> = {
   draft: {
@@ -41,12 +66,12 @@ const statusMeta: Record<string, { label: string; className: string; icon: typeo
     icon: Clock
   },
   submitted: {
-    label: '待审核',
+    label: '已提交',
     className: 'border-yellow-500/20 bg-yellow-500/10 text-yellow-300',
     icon: Clock
   },
   in_review: {
-    label: '审核中',
+    label: '人工审核中',
     className: 'border-blue-500/20 bg-blue-500/10 text-blue-300',
     icon: Clock
   },
@@ -98,6 +123,27 @@ function formatDate(value?: string | null) {
   });
 }
 
+function formatDateTime(value?: string | null) {
+  if (!value) return null;
+  return new Date(value).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function automatedCheckToneClass(
+  tone: ReturnType<typeof presentAuthorReviewCheck>['tone']
+) {
+  if (tone === 'success') return 'border-emerald-500/20 bg-emerald-500/5';
+  if (tone === 'warning') return 'border-amber-500/20 bg-amber-500/5';
+  if (tone === 'danger') return 'border-red-500/20 bg-red-500/5';
+  if (tone === 'info') return 'border-blue-500/20 bg-blue-500/5';
+  return 'border-slate-800 bg-slate-950/40';
+}
+
 function submissionStatusKey(submission: PluginSubmission) {
   if (submission.status !== 'closed') {
     return submission.status;
@@ -127,6 +173,13 @@ export function MyPlugins() {
   const [revisionOpen, setRevisionOpen] = useState(false);
   const [revisionMoreOpen, setRevisionMoreOpen] = useState(false);
   const [revisionSubmitting, setRevisionSubmitting] = useState(false);
+  const [automatedFindings, setAutomatedFindings] = useState<SubmissionReviewFinding[]>([]);
+  const [automatedChecks, setAutomatedChecks] = useState<SubmissionReviewCheck[]>([]);
+  const [reviewRefreshing, setReviewRefreshing] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const autoOpenedSubmissionId = useRef<number | null>(null);
+  const detailRequestGeneration = useRef(0);
   const [revisionForm, setRevisionForm] = useState({
     description: '',
     submitted_ref: '',
@@ -192,15 +245,71 @@ export function MyPlugins() {
   );
   const visibleSubmissions = activeView === 'published' ? publishedSubmissions : submissions;
 
-  const openSubmissionDetail = async (submissionId: number) => {
+  const loadAutomatedReview = useCallback(async (
+    submissionId: number,
+    snapshotId: number,
+    reportFailures = true,
+    isCurrent: () => boolean = () => true
+  ) => {
+    const [matrixResult, evidenceResult] = await Promise.allSettled([
+      submissionsApi.checkMatrix(submissionId, snapshotId),
+      submissionsApi.evidence(submissionId, snapshotId),
+    ]);
+    if (!isCurrent()) return;
+    if (matrixResult.status === 'fulfilled') {
+      setAutomatedChecks(matrixResult.value.checks);
+    } else if (reportFailures) {
+      reportError(matrixResult.reason, {
+        title: '自动检查状态加载失败',
+        userMessage: '申请状态已载入，但暂时无法显示自动检查状态。',
+        context: {
+          module: 'myPlugins',
+          action: 'submissionCheckMatrix',
+          submissionId,
+          snapshotId,
+        },
+      });
+    }
+    if (evidenceResult.status === 'fulfilled') {
+      setAutomatedFindings(latestSubmissionFindings(evidenceResult.value.runs));
+    } else if (reportFailures) {
+      reportError(evidenceResult.reason, {
+        title: '自动检查明细加载失败',
+        userMessage: '申请状态已载入，但暂时无法显示具体检查项。',
+        context: {
+          module: 'myPlugins',
+          action: 'submissionEvidence',
+          submissionId,
+          snapshotId,
+        },
+      });
+    }
+  }, []);
+
+  const openSubmissionDetail = useCallback(async (submissionId: number) => {
+    const generation = ++detailRequestGeneration.current;
+    const isCurrent = () => detailRequestGeneration.current === generation;
     setSelectedDetailId(submissionId);
+    setReviewRefreshing(false);
     setDetailLoading(true);
     setDetailError('');
     setSubmissionDetail(null);
+    setAutomatedFindings([]);
+    setAutomatedChecks([]);
 
     try {
       const detail = await submissionsApi.detail(submissionId);
+      if (!isCurrent()) return;
       setSubmissionDetail(detail);
+      if (detail.current_snapshot_id) {
+        await loadAutomatedReview(
+          submissionId,
+          detail.current_snapshot_id,
+          true,
+          isCurrent
+        );
+      }
+      if (!isCurrent()) return;
       setRevisionForm({
         description: detail.current_snapshot?.description ?? '',
         submitted_ref: detail.current_snapshot?.submitted_ref ?? '',
@@ -213,6 +322,7 @@ export function MyPlugins() {
       setRevisionOpen(false);
       setRevisionMoreOpen(false);
     } catch (error) {
+      if (!isCurrent()) return;
       setDetailError(getErrorMessage(error, '申请详情加载失败'));
       reportError(error, {
         title: '申请详情加载失败',
@@ -223,9 +333,84 @@ export function MyPlugins() {
         }
       });
     } finally {
-      setDetailLoading(false);
+      if (isCurrent()) setDetailLoading(false);
     }
-  };
+  }, [loadAutomatedReview]);
+
+  useEffect(() => {
+    if (
+      isLoading
+      || !highlightedSubmissionId
+      || autoOpenedSubmissionId.current === highlightedSubmissionId
+      || !submissions.some((submission) => submission.id === highlightedSubmissionId)
+    ) {
+      return;
+    }
+    autoOpenedSubmissionId.current = highlightedSubmissionId;
+    void openSubmissionDetail(highlightedSubmissionId);
+  }, [highlightedSubmissionId, isLoading, openSubmissionDetail, submissions]);
+
+  const refreshSelectedReview = useCallback(async (
+    submissionId: number,
+    reportFailures = true
+  ) => {
+    const generation = ++detailRequestGeneration.current;
+    const isCurrent = () => detailRequestGeneration.current === generation;
+    setReviewRefreshing(true);
+    try {
+      const detail = await submissionsApi.detail(submissionId);
+      if (!isCurrent()) return;
+      setSubmissionDetail(detail);
+      setSubmissions((items) => items.map((item) => (
+        item.id === detail.id ? detail : item
+      )));
+      if (detail.current_snapshot_id) {
+        await loadAutomatedReview(
+          submissionId,
+          detail.current_snapshot_id,
+          reportFailures,
+          isCurrent
+        );
+      } else {
+        setAutomatedChecks([]);
+        setAutomatedFindings([]);
+      }
+    } catch (error) {
+      if (reportFailures && isCurrent()) {
+        setDetailError(getErrorMessage(error, '自动检查状态刷新失败'));
+        reportError(error, {
+          title: '自动检查状态刷新失败',
+          context: {
+            module: 'myPlugins',
+            action: 'refreshSubmissionReview',
+            submissionId,
+          },
+        });
+      }
+    } finally {
+      if (isCurrent()) setReviewRefreshing(false);
+    }
+  }, [loadAutomatedReview]);
+
+  const hasActiveAutomatedCheck = submissionDetail?.review_progress?.phase === 'checking'
+    || automatedChecks.some((check) => (
+      check.execution_state === 'queued' || check.execution_state === 'running'
+    ));
+
+  useEffect(() => {
+    if (!selectedDetailId || !hasActiveAutomatedCheck) return;
+    let canceled = false;
+    let timer = window.setTimeout(async function refresh() {
+      await refreshSelectedReview(selectedDetailId, false);
+      if (!canceled) {
+        timer = window.setTimeout(refresh, 3000);
+      }
+    }, 3000);
+    return () => {
+      canceled = true;
+      window.clearTimeout(timer);
+    };
+  }, [hasActiveAutomatedCheck, refreshSelectedReview, selectedDetailId]);
 
   const selectedSubmission = submissions.find((submission) => submission.id === selectedDetailId) ?? null;
   const detailFallbackSnapshot = selectedSubmission?.current_snapshot ?? null;
@@ -243,7 +428,14 @@ export function MyPlugins() {
   const pendingComments = detailComments.filter((comment) => !comment.is_resolved);
   const resolvedComments = detailComments.filter((comment) => comment.is_resolved);
   const canSubmitRevision = Boolean(submissionDetail && submissionDetail.status !== 'closed');
+  const canWithdraw = Boolean(submissionDetail && submissionDetail.status !== 'closed');
   const currentRevision = detailSnapshot?.revision_number ?? submissionDetail?.snapshots.length ?? 1;
+  const progressPresentation = submissionDetail?.review_progress
+    ? presentSubmissionReviewProgress({
+        ...submissionDetail.review_progress,
+        findings: automatedFindings,
+      })
+    : null;
   const statusGuide = (() => {
     if (!submissionDetail) {
       return { title: '正在读取申请', description: '稍等片刻，系统正在载入最新状态。' };
@@ -271,6 +463,9 @@ export function MyPlugins() {
 
   const submitRevision = async () => {
     if (!submissionDetail) return;
+    const generation = ++detailRequestGeneration.current;
+    const isCurrent = () => detailRequestGeneration.current === generation;
+    setReviewRefreshing(false);
     setRevisionSubmitting(true);
     try {
       const detail = await submissionsApi.createRevision(submissionDetail.id, {
@@ -282,8 +477,20 @@ export function MyPlugins() {
         license_name: revisionForm.license_name.trim() || null,
         note: revisionForm.note.trim() || null
       });
-      setSubmissionDetail(detail);
       setSubmissions((items) => items.map((item) => (item.id === detail.id ? detail : item)));
+      if (!isCurrent()) return;
+      setSubmissionDetail(detail);
+      setAutomatedFindings([]);
+      setAutomatedChecks([]);
+      if (detail.current_snapshot_id) {
+        await loadAutomatedReview(
+          detail.id,
+          detail.current_snapshot_id,
+          false,
+          isCurrent
+        );
+      }
+      if (!isCurrent()) return;
       setRevisionOpen(false);
       setRevisionMoreOpen(false);
       setRevisionForm((current) => ({ ...current, note: '' }));
@@ -299,6 +506,43 @@ export function MyPlugins() {
       });
     } finally {
       setRevisionSubmitting(false);
+    }
+  };
+
+  const withdrawSubmission = async () => {
+    if (!submissionDetail) return;
+    const generation = ++detailRequestGeneration.current;
+    const isCurrent = () => detailRequestGeneration.current === generation;
+    setReviewRefreshing(false);
+    setWithdrawing(true);
+    setDetailError('');
+    try {
+      const withdrawn = await submissionsApi.withdraw(
+        submissionDetail.id,
+        '投稿者从“我的插件申请”撤回'
+      );
+      const detail = {
+        ...submissionDetail,
+        ...withdrawn,
+      };
+      setSubmissions((items) => items.map((item) => (
+        item.id === withdrawn.id ? withdrawn : item
+      )));
+      if (!isCurrent()) return;
+      setSubmissionDetail(detail);
+      setWithdrawOpen(false);
+    } catch (error) {
+      setDetailError(getErrorMessage(error, '撤回申请失败'));
+      reportError(error, {
+        title: '撤回插件申请失败',
+        context: {
+          module: 'myPlugins',
+          action: 'withdrawSubmission',
+          submissionId: submissionDetail.id,
+        },
+      });
+    } finally {
+      setWithdrawing(false);
     }
   };
 
@@ -359,6 +603,9 @@ export function MyPlugins() {
             {visibleSubmissions.map((submission) => {
               const snapshot = submission.current_snapshot;
               const meta = statusMeta[submissionStatusKey(submission)] ?? statusMeta.submitted;
+              const progress = submission.review_progress
+                ? presentSubmissionReviewProgress(submission.review_progress)
+                : null;
               const StatusIcon = meta.icon;
               const closedAt = submission.closed_at;
               const isHighlighted = submission.id === highlightedSubmissionId;
@@ -390,6 +637,14 @@ export function MyPlugins() {
                       <p className="mt-1 line-clamp-1 max-w-3xl text-sm text-slate-400">
                         {snapshot?.description || snapshot?.short_description || '暂无简介'}
                       </p>
+                      {progress && submission.status !== 'closed' && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                          <span className="font-medium text-slate-200">{submission.review_progress?.title}</span>
+                          <span className="rounded-full border border-primary/20 bg-primary/5 px-2 py-0.5 text-xs text-primary">
+                            {progress.actorLabel}
+                          </span>
+                        </div>
+                      )}
                       <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-500">
                         <span className="inline-flex items-center gap-1">
                           <Calendar className="h-4 w-4" />
@@ -465,8 +720,12 @@ export function MyPlugins() {
         open={selectedDetailId !== null}
         onOpenChange={(open) => {
           if (!open) {
+            detailRequestGeneration.current += 1;
+            setReviewRefreshing(false);
             setSelectedDetailId(null);
             setSubmissionDetail(null);
+            setAutomatedChecks([]);
+            setAutomatedFindings([]);
             setDetailError('');
           }
         }}
@@ -504,8 +763,31 @@ export function MyPlugins() {
                         Revision {currentRevision}
                       </Badge>
                     </div>
-                    <h3 className="text-base font-semibold text-white">{statusGuide.title}</h3>
-                    <p className="mt-1 text-sm leading-6 text-slate-300">{statusGuide.description}</p>
+                    <h3 className="text-base font-semibold text-white">
+                      {submissionDetail?.review_progress?.title ?? statusGuide.title}
+                    </h3>
+                    <p className="mt-1 text-sm leading-6 text-slate-300">
+                      {submissionDetail?.review_progress?.description ?? statusGuide.description}
+                    </p>
+                    {progressPresentation && (
+                      <>
+                        <div className="mt-3 inline-flex rounded-full border border-primary/25 bg-slate-950/40 px-3 py-1 text-xs font-medium text-primary">
+                          下一步：{progressPresentation.actorLabel}
+                        </div>
+                        <p className="mt-3 text-sm leading-6 text-slate-300">
+                          {progressPresentation.guidance}
+                        </p>
+                        {progressPresentation.action === 'submit_revision' && (
+                          <Button
+                            type="button"
+                            onClick={() => setRevisionOpen(true)}
+                            className="mt-3 bg-primary text-primary-foreground hover:bg-primary/90"
+                          >
+                            提交修复后的 commit
+                          </Button>
+                        )}
+                      </>
+                    )}
                   </div>
                   {pendingComments.length > 0 && (
                     <div className="rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2 text-sm text-slate-300">
@@ -514,6 +796,113 @@ export function MyPlugins() {
                   )}
                 </div>
               </section>
+
+              {detailSnapshot && (
+                <section className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+                  <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold text-white">自动检查</h3>
+                      <p className="mt-1 text-sm text-slate-400">
+                        当前 commit {detailSnapshot.resolved_commit?.slice(0, 12) || '尚未锁定'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline">{automatedChecks.length} 项检查</Badge>
+                      {submissionDetail && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={reviewRefreshing}
+                          onClick={() => void refreshSelectedReview(submissionDetail.id)}
+                        >
+                          <RefreshCw className={`mr-2 h-4 w-4 ${reviewRefreshing ? 'animate-spin' : ''}`} />
+                          刷新结果
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {automatedChecks.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-slate-800 p-4 text-sm text-slate-400">
+                      当前快照尚无自动检查状态。管理员触发检查后，这里会显示排队、运行和最终结论。
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {automatedChecks.map((check) => {
+                        const presentation = presentAuthorReviewCheck(check);
+                        const completedAt = formatDateTime(check.completed_at);
+                        return (
+                          <div
+                            key={check.check_id}
+                            className={`rounded-lg border p-3 ${automatedCheckToneClass(presentation.tone)}`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-medium text-white">{check.label}</span>
+                                  {check.required && <Badge variant="outline">必需</Badge>}
+                                  {check.blocking && <Badge variant="outline">阻断</Badge>}
+                                </div>
+                                <p className="mt-2 text-sm leading-6 text-slate-300">
+                                  {presentation.summary}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap gap-2 text-xs">
+                                <Badge variant="outline">{presentation.executionLabel}</Badge>
+                                <Badge variant="outline">{presentation.conclusionLabel}</Badge>
+                                {check.finding_count > 0 && (
+                                  <Badge variant="outline">{check.finding_count} 项发现</Badge>
+                                )}
+                              </div>
+                            </div>
+                            {completedAt && (
+                              <p className="mt-2 text-xs text-slate-500">完成于 {completedAt}</p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {automatedFindings.length > 0 && (
+                <section className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <h3 className="flex items-center gap-2 font-semibold text-white">
+                      <TriangleAlert className="h-4 w-4 text-amber-300" />
+                      自动检查项
+                    </h3>
+                    <span className="text-xs text-amber-200">{automatedFindings.length} 项</span>
+                  </div>
+                  <div className="space-y-3">
+                    {presentSubmissionReviewProgress({
+                      ...(submissionDetail?.review_progress ?? {
+                        phase: 'author_action',
+                        next_actor: 'author',
+                        title: '',
+                        description: '',
+                      }),
+                      findings: automatedFindings,
+                    }).findings.map((finding) => (
+                      <div key={finding.id} className="rounded-lg border border-slate-800 bg-slate-950/50 p-3">
+                        <div className="mb-2 flex flex-wrap gap-2 text-xs">
+                          <Badge variant="outline" className={severityClass(finding.severity)}>
+                            {finding.rule}
+                          </Badge>
+                          <span className="font-mono text-slate-400">{finding.location}</span>
+                        </div>
+                        <p className="whitespace-pre-wrap text-sm leading-6 text-slate-300">
+                          {finding.message}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-3 text-sm text-slate-400">
+                    修复后 push 新 commit，并在当前申请中提交更新；无需重新创建申请。
+                  </p>
+                </section>
+              )}
 
               <section className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
                 <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -817,10 +1206,47 @@ export function MyPlugins() {
                   </Link>
                 </div>
               )}
+              {canWithdraw && (
+                <div className="flex justify-end border-t border-slate-800 pt-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setWithdrawOpen(true)}
+                    className="border-red-500/30 text-red-300 hover:bg-red-500/10 hover:text-red-200"
+                  >
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    撤回申请
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={withdrawOpen} onOpenChange={setWithdrawOpen}>
+        <AlertDialogContent className="border-slate-800 bg-[#11111d] text-slate-100">
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认撤回这条申请？</AlertDialogTitle>
+            <AlertDialogDescription className="text-slate-400">
+              撤回后申请会关闭，已有快照、自动检查和审核记录仍会保留用于审计；如要继续投稿，需要重新创建申请。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={withdrawing}>继续保留</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={withdrawing}
+              onClick={(event) => {
+                event.preventDefault();
+                void withdrawSubmission();
+              }}
+              className="bg-red-600 text-white hover:bg-red-500"
+            >
+              {withdrawing ? '正在撤回...' : '确认撤回'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </main>
   );
 }
