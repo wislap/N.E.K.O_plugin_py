@@ -23,6 +23,9 @@ interface SubmissionReviewCheckPresentationInput {
   execution_state: "idle" | "queued" | "running";
   conclusion: "passed" | "failed" | "error" | "waived" | "stale" | null;
   finding_count: number;
+  attempt_count?: number;
+  max_attempts?: number;
+  next_retry_at?: string | null;
 }
 
 const actorLabels: Record<SubmissionReviewProgress["next_actor"], string> = {
@@ -93,7 +96,20 @@ export function latestSubmissionFindings(
   return [...latestByCheck.values()].flatMap((run) => run.findings);
 }
 
+function retryTimeLabel(value: string) {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "稍后";
+  return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 export function presentAuthorReviewCheck(check: SubmissionReviewCheckPresentationInput) {
+  const attemptCount = check.attempt_count ?? 0;
+  const maxAttempts = check.max_attempts ?? 0;
+  const retrySummary = check.execution_state === "queued" && check.next_retry_at && attemptCount
+    ? `平台将在 ${retryTimeLabel(check.next_retry_at)} 自动重试，已尝试 ${attemptCount}/${maxAttempts}；这属于平台运行问题，你无需修改代码。`
+    : check.execution_state === "running" && attemptCount > 1
+      ? `平台正在进行第 ${attemptCount}/${maxAttempts} 次自动重试，你暂时无需操作。`
+      : null;
   const executionLabel = check.execution_state === "queued"
     ? "排队中"
     : check.execution_state === "running"
@@ -124,7 +140,7 @@ export function presentAuthorReviewCheck(check: SubmissionReviewCheckPresentatio
     executionLabel,
     conclusionLabel,
     tone,
-    summary: check.execution_state === "queued" || check.execution_state === "running"
+    summary: retrySummary ?? (check.execution_state === "queued" || check.execution_state === "running"
       ? "平台正在检查当前 commit，你暂时无需操作。"
       : check.conclusion === "failed"
         ? `发现 ${check.finding_count} 项问题，请查看下方明细并提交修复后的 commit。`
@@ -134,7 +150,7 @@ export function presentAuthorReviewCheck(check: SubmissionReviewCheckPresentatio
             ? "当前 commit 已通过这项自动检查。"
             : check.conclusion === "waived"
               ? "该结果已由审核员记录理由后豁免，原检查结果仍保留。"
-              : "这项检查尚未运行，等待管理员触发。",
+              : "这项检查尚未运行，等待管理员触发。"),
   } as const;
 }
 

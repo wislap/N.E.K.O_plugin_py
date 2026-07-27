@@ -3,6 +3,10 @@ from typing import List, Optional
 import secrets
 
 
+MAX_REVIEW_JOB_ATTEMPTS = 10
+MAX_REVIEW_JOB_RETRY_DELAY_SECONDS = 86_400
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -47,6 +51,8 @@ class Settings(BaseSettings):
     GITHUB_TOKEN: Optional[str] = None
     REVIEW_AUTO_ENQUEUE_ON_SUBMIT: bool = False
     REVIEW_AUTO_ENQUEUE_ON_REVISION: bool = False
+    REVIEW_JOB_MAX_ATTEMPTS: int = 3
+    REVIEW_JOB_RETRY_DELAY_SECONDS: int = 30
     REVIEW_KEEP_RUNS_PER_SNAPSHOT: int = 3
     REVIEW_JOB_RETENTION_DAYS: int = 30
     REVIEW_EVIDENCE_RETENTION_DAYS: int = 90
@@ -113,6 +119,22 @@ class Settings(BaseSettings):
             )
         if self.REVIEW_KEEP_RUNS_PER_SNAPSHOT < 1:
             raise ValueError("REVIEW_KEEP_RUNS_PER_SNAPSHOT 必须至少为 1！")
+        if self.REVIEW_JOB_MAX_ATTEMPTS < 1:
+            raise ValueError("REVIEW_JOB_MAX_ATTEMPTS 必须至少为 1！")
+        if self.REVIEW_JOB_MAX_ATTEMPTS > MAX_REVIEW_JOB_ATTEMPTS:
+            raise ValueError(
+                f"REVIEW_JOB_MAX_ATTEMPTS 不能超过 {MAX_REVIEW_JOB_ATTEMPTS}！"
+            )
+        if self.REVIEW_JOB_RETRY_DELAY_SECONDS < 0:
+            raise ValueError("REVIEW_JOB_RETRY_DELAY_SECONDS 不能小于 0！")
+        if (
+            self.REVIEW_JOB_RETRY_DELAY_SECONDS
+            > MAX_REVIEW_JOB_RETRY_DELAY_SECONDS
+        ):
+            raise ValueError(
+                "REVIEW_JOB_RETRY_DELAY_SECONDS 不能超过 "
+                f"{MAX_REVIEW_JOB_RETRY_DELAY_SECONDS}！"
+            )
         if self.REVIEW_JOB_RETENTION_DAYS < 1:
             raise ValueError("REVIEW_JOB_RETENTION_DAYS 必须至少为 1！")
         if self.REVIEW_EVIDENCE_RETENTION_DAYS < 1:

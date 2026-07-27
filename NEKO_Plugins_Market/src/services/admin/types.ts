@@ -263,6 +263,9 @@ export interface ReviewCheckRow {
   completed_at?: string | null;
   waiver?: ReviewEvidenceWaiver | null;
   failure_message?: string | null;
+  attempt_count?: number;
+  max_attempts?: number;
+  next_retry_at?: string | null;
 }
 
 export interface ReviewCheckMatrix {
@@ -311,6 +314,8 @@ export interface ReviewOperations {
     failed_last_24h: number;
     failure_rate_last_24h: number;
     oldest_queued_at?: string | null;
+    retry_scheduled?: number;
+    next_retry_at?: string | null;
   };
   active_jobs: ReviewActiveJobOperations[];
   workers: ReviewWorkerOperations[];

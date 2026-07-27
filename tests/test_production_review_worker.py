@@ -101,6 +101,8 @@ def test_production_worker_shares_market_data_and_uses_an_isolated_host_workspac
     )
     assert worker["environment"]["REVIEW_DOCKER_WORKSPACE_ROOT"] == str(workspace_root)
     assert worker["environment"]["REVIEW_WORKER_ID"] == "review-worker-1"
+    assert worker["environment"]["REVIEW_JOB_MAX_ATTEMPTS"] == "3"
+    assert worker["environment"]["REVIEW_JOB_RETRY_DELAY_SECONDS"] == "30"
 
 
 def test_web_image_and_services_do_not_gain_review_runner_tools_or_mounts(

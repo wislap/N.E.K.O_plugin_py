@@ -19,7 +19,22 @@ class AuthorReviewCheck(BaseModel):
     execution_state: ReviewCheckExecutionState
     conclusion: ReviewCheckConclusion | None = None
     finding_count: int = 0
+    attempt_count: int = 0
+    max_attempts: int = 1
+    next_retry_at: datetime | None = None
     completed_at: datetime | None = None
+
+    @field_validator("next_retry_at", mode="before")
+    @classmethod
+    def attach_utc_to_retry_timestamp(
+        cls,
+        value: datetime | None,
+    ) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
 
 
 class AuthorReviewCheckMatrix(BaseModel):

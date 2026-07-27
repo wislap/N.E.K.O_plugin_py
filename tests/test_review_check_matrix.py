@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.plugin_submission import PluginSubmissionSnapshot
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
 from app.models.review_check import RUFF_CHECK_ID
+from app.models.review_job import ReviewJob
 from app.services.review_approval_policy import ReviewApprovalPolicy
 from app.services.review_check_catalog import ReviewCheckCatalog, ReviewCheckDefinition
 from app.services.review_check_matrix import ReviewCheckMatrixService
@@ -97,6 +98,9 @@ async def test_check_matrix_exposes_required_ruff_before_and_after_enqueue(
                 "conclusion": None,
                 "finding_count": 0,
                 "job_id": None,
+                "attempt_count": 0,
+                "max_attempts": 3,
+                "next_retry_at": None,
                 "evidence_run_id": None,
                 "config_version": None,
                 "completed_at": None,
@@ -113,12 +117,21 @@ async def test_check_matrix_exposes_required_ruff_before_and_after_enqueue(
     )
     assert enqueued.status_code == 202
     assert enqueued.json()["check_id"] == "python.ruff"
+    retry_at = datetime(2026, 7, 19, 9, 30)
+    queued_job = await db_session.get(ReviewJob, enqueued.json()["id"])
+    assert queued_job is not None
+    queued_job.attempt_count = 1
+    queued_job.next_attempt_at = retry_at
+    await db_session.commit()
 
     queued = await client.get(matrix_url, headers=auth("matrix_reviewer"))
     assert queued.status_code == 200
     assert queued.json()["checks"][0]["execution_state"] == "queued"
     assert queued.json()["checks"][0]["conclusion"] is None
     assert queued.json()["checks"][0]["job_id"] == enqueued.json()["id"]
+    assert queued.json()["checks"][0]["attempt_count"] == 1
+    assert queued.json()["checks"][0]["max_attempts"] == 3
+    assert queued.json()["checks"][0]["next_retry_at"] == retry_at.isoformat() + "Z"
 
 
 async def test_unknown_check_cannot_be_enqueued(

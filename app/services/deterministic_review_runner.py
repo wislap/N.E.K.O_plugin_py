@@ -47,6 +47,10 @@ class RunnerError(RuntimeError):
     pass
 
 
+class TransientRunnerError(RunnerError):
+    """A trusted infrastructure failure that may succeed on a finite retry."""
+
+
 @dataclass(frozen=True)
 class CommandResult:
     returncode: int
@@ -163,7 +167,9 @@ class GitHubRepositoryInspector:
                     max_metadata_bytes,
                 )
         except httpx.HTTPError as error:
-            raise RunnerError("GitHub repository metadata could not be verified") from error
+            raise TransientRunnerError(
+                "GitHub repository metadata is temporarily unavailable"
+            ) from error
 
         if not isinstance(tree, dict) or tree.get("truncated") is not False:
             raise RunnerError("GitHub repository tree is incomplete or invalid")
@@ -195,6 +201,10 @@ class GitHubRepositoryInspector:
         payload = bytearray()
         with client.stream("GET", path) as response:
             if response.status_code != 200:
+                if response.status_code == 429 or response.status_code >= 500:
+                    raise TransientRunnerError(
+                        "GitHub repository metadata is temporarily unavailable"
+                    )
                 raise RunnerError("GitHub repository metadata request was rejected")
             content_length = response.headers.get("content-length")
             if content_length is not None:
@@ -247,7 +257,9 @@ def run_command(
         while streams.get_map():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise RunnerError(f"command timed out after {timeout_seconds} seconds")
+                raise RunnerError(
+                    f"trusted command timed out after {timeout_seconds} seconds"
+                )
             for key, _ in streams.select(timeout=min(remaining, 0.25)):
                 channel, limit = key.data
                 chunk = os.read(key.fileobj.fileno(), 64 * 1024)
@@ -255,14 +267,23 @@ def run_command(
                     streams.unregister(key.fileobj)
                     continue
                 if len(output[channel]) + len(chunk) > limit:
-                    raise RunnerError(f"command {channel} exceeded the trusted output limit")
+                    raise RunnerError(
+                        f"trusted command {channel} exceeded the output limit"
+                    )
                 output[channel].extend(chunk)
         returncode = process.wait(timeout=max(1, int(deadline - time.monotonic())))
-    except (RunnerError, subprocess.TimeoutExpired):
+    except RunnerError:
         if process.poll() is None:
             process.kill()
         process.wait(timeout=5)
-        raise RunnerError("trusted runner command exceeded its resource boundary") from None
+        raise
+    except subprocess.TimeoutExpired:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
+        raise RunnerError(
+            f"trusted command timed out after {timeout_seconds} seconds"
+        ) from None
     finally:
         streams.close()
         process.stdout.close()
@@ -364,11 +385,13 @@ class DeterministicReviewRunner:
                     max_stdout_bytes=self.config.max_report_bytes,
                     max_stderr_bytes=self.config.max_stderr_bytes,
                 )
-            except RunnerError:
+            except RunnerError as execution_error:
+                retryable = isinstance(execution_error, TransientRunnerError)
                 try:
                     self._remove_container(container_name)
                     message = "Ruff exceeded the trusted execution boundary"
                 except RunnerError:
+                    retryable = False
                     message = (
                         "Ruff exceeded the trusted execution boundary and its "
                         "isolated container could not be removed"
@@ -378,6 +401,7 @@ class DeterministicReviewRunner:
                     commit_sha=commit_sha,
                     completed_at=self._completed_at(),
                     message=message,
+                    retryable=retryable,
                 )
 
         return self._build_report(
@@ -667,6 +691,7 @@ class DeterministicReviewRunner:
         commit_sha: str,
         completed_at: datetime,
         message: str,
+        retryable: bool = False,
     ) -> ReviewEvidenceReport:
         return ReviewEvidenceReport(
             source=ReviewEvidenceSource.DETERMINISTIC,
@@ -684,6 +709,7 @@ class DeterministicReviewRunner:
                     message=message,
                 ),
             ),
+            retryable=retryable,
         )
 
     @staticmethod

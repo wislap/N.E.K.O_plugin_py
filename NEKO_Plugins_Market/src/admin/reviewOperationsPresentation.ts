@@ -20,6 +20,26 @@ export function reviewFailureRateLabel(rate: number) {
   return `${Math.round(rate * 100)}%`;
 }
 
+type ReviewQueueActivity = {
+  queued: number;
+  running: number;
+  retry_scheduled?: number;
+  next_retry_at?: string | null;
+};
+
+export function reviewQueueActivityLabel(queue: ReviewQueueActivity) {
+  const retrySuffix = queue.retry_scheduled
+    ? `（自动重试 ${queue.retry_scheduled}）`
+    : "";
+  const nextRetry = queue.retry_scheduled && queue.next_retry_at
+    ? ` · 下次 ${new Date(queue.next_retry_at).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit"
+      })}`
+    : "";
+  return `${queue.queued}${retrySuffix} / ${queue.running}${nextRetry}`;
+}
+
 export function reviewOperationsDataIsStale(
   generatedAt: string,
   now = Date.now()

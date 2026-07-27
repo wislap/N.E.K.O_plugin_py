@@ -7,7 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
 from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob, ReviewJobStatus
-from app.services.deterministic_review_runner import ReviewTarget, RunnerError
+from app.services.deterministic_review_runner import (
+    ReviewTarget,
+    RunnerError,
+    TransientRunnerError,
+)
 from app.services.review_check_catalog import ReviewCheckCatalog, ReviewCheckDefinition
 from app.services.review_evidence_service import ReviewEvidenceReport
 from app.services.review_evidence_service import ReviewEvidenceService
@@ -25,10 +29,12 @@ class FakeRunner:
         error: Exception | None = None,
         status: ReviewEvidenceStatus = ReviewEvidenceStatus.PASSED,
         check_id: str = RUFF_CHECK_ID,
+        retryable: bool = False,
     ):
         self.error = error
         self.status = status
         self.check_id = check_id
+        self.retryable = retryable
         self.targets: list[tuple[ReviewTarget, str]] = []
 
     def run(
@@ -52,6 +58,7 @@ class FakeRunner:
                 "88be4bc0498dfbf58700bbc8c83cc428e52b7f53a6b15d85d94353d37cdca995"
             ),
             completed_at=datetime(2026, 7, 19, 10, 1, tzinfo=UTC),
+            retryable=self.retryable,
         )
 
 
@@ -248,6 +255,53 @@ async def test_expired_job_lease_can_be_reclaimed_without_accepting_stale_result
     assert failed.failure_message == "runner unavailable"
 
 
+async def test_expired_lease_is_terminalized_at_the_attempt_limit(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "exhausted_owner", "exhausted-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "exhausted_reviewer",
+        "exhausted-reviewer@example.com",
+    )
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="exhausted_owner",
+        slug="exhausted_lease",
+        commit_sha="4" * 40,
+    )
+    now = datetime(2026, 7, 19, 9, 0, tzinfo=UTC)
+    job = ReviewJob(
+        snapshot_id=snapshot_id,
+        requested_by=reviewer.id,
+        status=ReviewJobStatus.RUNNING,
+        attempt_count=3,
+        lease_token="exhausted-lease-token",
+        lease_owner="lost-worker",
+        lease_expires_at=now.replace(tzinfo=None) - timedelta(seconds=1),
+    )
+    db_session.add(job)
+    await db_session.commit()
+    job_id = job.id
+
+    claimed = await ReviewJobService().claim_next(
+        db_session,
+        worker_id="replacement-worker",
+        now=now,
+        lease_duration=timedelta(minutes=15),
+        max_attempts=3,
+    )
+
+    assert claimed is None
+    exhausted = await db_session.get(ReviewJob, job_id)
+    assert exhausted is not None
+    await db_session.refresh(exhausted)
+    assert exhausted.status is ReviewJobStatus.FAILED
+    assert exhausted.completed_at == now.replace(tzinfo=None)
+    assert exhausted.lease_token is None
+
+
 async def test_worker_completes_the_queued_job_and_links_immutable_evidence(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -432,6 +486,112 @@ async def test_worker_marks_local_process_start_failure_without_exiting_daemon(
     assert await worker.run_once(db_session, worker_id="worker-process-error") is None
 
 
+async def test_worker_retries_a_transient_runner_failure_after_a_finite_delay(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "retry_owner", "retry-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "retry_reviewer",
+        "retry-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="retry_owner",
+        slug="retry_plugin",
+        commit_sha="1" * 40,
+    )
+    job = ReviewJob(
+        snapshot_id=snapshot_id,
+        requested_by=reviewer.id,
+        status=ReviewJobStatus.QUEUED,
+    )
+    db_session.add(job)
+    await db_session.commit()
+
+    now = datetime(2026, 7, 19, 11, 45, tzinfo=UTC)
+    runner = FakeRunner(TransientRunnerError("GitHub temporarily unavailable"))
+    worker = ReviewJobWorker(
+        runner=runner,
+        clock=lambda: now,
+        max_attempts=3,
+        retry_delay=timedelta(seconds=30),
+    )
+
+    retrying = await worker.run_once(db_session, worker_id="worker-retry")
+
+    assert retrying is not None
+    assert retrying.status is ReviewJobStatus.QUEUED
+    assert retrying.attempt_count == 1
+    assert retrying.next_attempt_at == now.replace(tzinfo=None) + timedelta(seconds=30)
+    assert retrying.failure_message == "TransientRunnerError: GitHub temporarily unavailable"
+    assert await worker.run_once(db_session, worker_id="worker-retry") is None
+    assert await ReviewEvidenceService().list_for_snapshot(db_session, snapshot_id) == []
+    second_attempt = await ReviewJobService().claim_next(
+        db_session,
+        worker_id="worker-retry-second",
+        now=now + timedelta(seconds=31),
+        lease_duration=timedelta(minutes=15),
+        max_attempts=3,
+    )
+    assert second_attempt is not None
+    assert second_attempt.id == retrying.id
+    assert second_attempt.attempt_count == 2
+    assert second_attempt.next_attempt_at is None
+
+
+async def test_worker_stops_retrying_after_the_configured_attempt_limit(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "retry_limit_owner",
+        "retry-limit-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "retry_limit_reviewer",
+        "retry-limit-reviewer@example.com",
+    )
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="retry_limit_owner",
+        slug="retry_limit_plugin",
+        commit_sha="2" * 40,
+    )
+    job = ReviewJob(
+        snapshot_id=snapshot_id,
+        requested_by=reviewer.id,
+        status=ReviewJobStatus.QUEUED,
+    )
+    db_session.add(job)
+    await db_session.commit()
+
+    times = iter(
+        (
+            datetime(2026, 7, 19, 12, 0, tzinfo=UTC),
+            datetime(2026, 7, 19, 12, 0, 1, tzinfo=UTC),
+        )
+    )
+    worker = ReviewJobWorker(
+        runner=FakeRunner(TransientRunnerError("Docker daemon temporarily busy")),
+        clock=lambda: next(times),
+        max_attempts=1,
+        retry_delay=timedelta(seconds=30),
+    )
+
+    failed = await worker.run_once(db_session, worker_id="worker-retry-limit")
+
+    assert failed is not None
+    assert failed.status is ReviewJobStatus.FAILED
+    assert failed.attempt_count == 1
+    assert failed.next_attempt_at is None
+    assert failed.evidence_run_id is None
+
+
 async def test_worker_completes_with_error_evidence_after_runner_started(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -470,6 +630,52 @@ async def test_worker_completes_with_error_evidence_after_runner_started(
     )
     assert evidence.status_code == 200
     assert [run["status"] for run in evidence.json()["runs"]] == ["error"]
+
+
+async def test_worker_does_not_persist_an_intermediate_retryable_error_report(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "report_retry_owner",
+        "report-retry-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "report_retry_reviewer",
+        "report-retry-reviewer@example.com",
+    )
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="report_retry_owner",
+        slug="report_retry_plugin",
+        commit_sha="3" * 40,
+    )
+    db_session.add(
+        ReviewJob(
+            snapshot_id=snapshot_id,
+            requested_by=reviewer.id,
+            status=ReviewJobStatus.QUEUED,
+        )
+    )
+    await db_session.commit()
+
+    retrying = await ReviewJobWorker(
+        runner=FakeRunner(
+            status=ReviewEvidenceStatus.ERROR,
+            retryable=True,
+        ),
+        clock=lambda: datetime(2026, 7, 19, 12, 15, tzinfo=UTC),
+        max_attempts=3,
+        retry_delay=timedelta(seconds=30),
+    ).run_once(db_session, worker_id="worker-report-retry")
+
+    assert retrying is not None
+    assert retrying.status is ReviewJobStatus.QUEUED
+    assert retrying.attempt_count == 1
+    assert retrying.evidence_run_id is None
+    assert await ReviewEvidenceService().list_for_snapshot(db_session, snapshot_id) == []
 
 
 async def test_worker_fails_an_unsupported_check_without_running_ruff(

@@ -53,6 +53,8 @@ async def test_admin_operations_reports_queue_throughput_and_failure_rate(
                 snapshot_id=901,
                 requested_by=reviewer.id,
                 status=ReviewJobStatus.QUEUED,
+                attempt_count=1,
+                next_attempt_at=now + timedelta(minutes=5),
                 created_at=now - timedelta(minutes=20),
                 updated_at=now - timedelta(minutes=20),
             ),
@@ -120,6 +122,8 @@ async def test_admin_operations_reports_queue_throughput_and_failure_rate(
     assert body["queue"] == {
         "queued": 1,
         "running": 1,
+        "retry_scheduled": 1,
+        "next_retry_at": (now + timedelta(minutes=5)).isoformat() + "Z",
         "completed_last_24h": 2,
         "failed_last_24h": 2,
         "failure_rate_last_24h": 2 / 3,

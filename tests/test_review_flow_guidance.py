@@ -150,6 +150,9 @@ async def test_author_can_read_only_their_own_current_snapshot_checks_and_eviden
 
     assert matrix.status_code == 200
     assert matrix.json()["checks"][0]["conclusion"] == "failed"
+    assert matrix.json()["checks"][0]["attempt_count"] == 0
+    assert matrix.json()["checks"][0]["max_attempts"] == 3
+    assert matrix.json()["checks"][0]["next_retry_at"] is None
     assert "failure_message" not in matrix.json()["checks"][0]
     assert "job_id" not in matrix.json()["checks"][0]
     assert evidence.status_code == 200

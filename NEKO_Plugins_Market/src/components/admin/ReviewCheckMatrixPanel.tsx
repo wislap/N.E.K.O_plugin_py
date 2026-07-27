@@ -2,7 +2,8 @@ import { LoaderCircle, Play, RotateCcw, TableProperties } from "lucide-react";
 import {
   reviewCheckAction,
   reviewCheckConclusionPresentation,
-  reviewCheckExecutionPresentation
+  reviewCheckExecutionPresentation,
+  reviewCheckRetryPresentation
 } from "@/admin/reviewCheckPresentation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ export function ReviewCheckMatrixPanel({
           const action = reviewCheckAction(check.execution_state, check.conclusion);
           const execution = reviewCheckExecutionPresentation(check.execution_state);
           const conclusion = reviewCheckConclusionPresentation(check.conclusion);
+          const retry = reviewCheckRetryPresentation(check);
           const pending = pendingCheckId === check.check_id;
           return (
             <div key={check.check_id} className="grid gap-3 rounded-md border p-3 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center">
@@ -61,6 +63,15 @@ export function ReviewCheckMatrixPanel({
                   {check.config_version ? ` · ${check.config_version}` : ""}
                   {check.completed_at ? ` · ${new Date(check.completed_at).toLocaleString()}` : ""}
                 </div>
+                {retry && (
+                  <div className={`mt-2 text-xs font-medium ${
+                    check.execution_state === "idle" && check.conclusion === "error"
+                      ? "text-red-300"
+                      : "text-blue-200"
+                  }`}>
+                    {retry}
+                  </div>
+                )}
                 {check.failure_message && (
                   <div className="mt-2 text-sm text-red-300">{check.failure_message}</div>
                 )}

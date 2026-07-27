@@ -34,13 +34,16 @@ class ReviewCheckRow(BaseModel):
     conclusion: ReviewCheckConclusion | None = None
     finding_count: int = 0
     job_id: int | None = None
+    attempt_count: int = 0
+    max_attempts: int = 1
+    next_retry_at: datetime | None = None
     evidence_run_id: int | None = None
     config_version: str | None = None
     completed_at: datetime | None = None
     waiver: ReviewEvidenceWaiver | None = None
     failure_message: str | None = None
 
-    @field_validator("completed_at", mode="before")
+    @field_validator("completed_at", "next_retry_at", mode="before")
     @classmethod
     def attach_utc_to_database_timestamp(
         cls,
