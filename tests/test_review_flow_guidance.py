@@ -1,0 +1,308 @@
+from __future__ import annotations
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.plugin_submission import ReviewCommentSeverity
+from app.models.review_evidence import ReviewEvidenceStatus
+from app.models.review_job import ReviewJob, ReviewJobStatus
+from app.services.review_evidence_service import ReviewEvidenceFindingInput
+from tests.conftest import create_test_user, grant_permission
+from tests.review_test_helpers import record_deterministic_review_evidence
+
+
+pytestmark = pytest.mark.asyncio
+
+
+def auth(username: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer test-ory-token:{username}"}
+
+
+def draft_payload(*, repo_url: str, slug: str) -> dict[str, object]:
+    return {
+        "repo_url": repo_url,
+        "plugin_name": "Flow Guidance Plugin",
+        "plugin_slug": slug,
+        "description": "Exercises the public review flow guidance contract.",
+        "submitted_ref": "main",
+        "resolved_commit": "a" * 40,
+    }
+
+
+async def create_draft(
+    client: AsyncClient,
+    *,
+    owner: str,
+    repo_url: str,
+    slug: str,
+) -> dict:
+    response = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers=auth(owner),
+        json=draft_payload(repo_url=repo_url, slug=slug),
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+async def submit_draft(
+    client: AsyncClient,
+    *,
+    owner: str,
+    submission_id: int,
+) -> dict:
+    response = await client.post(
+        f"/api/v1/review/submissions/{submission_id}/submit",
+        headers=auth(owner),
+        json={"note": "ready"},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+async def test_create_draft_reuses_the_existing_open_repository_flow(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "duplicate_flow_owner",
+        "duplicate-flow@example.com",
+    )
+    repository = "https://github.com/Project-N-E-K-O/n.e.k.o_plugin_duplicate_flow"
+    existing = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url=repository,
+        slug="duplicate_flow",
+    )
+
+    duplicate = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers=auth(owner.username),
+        json=draft_payload(
+            repo_url="https://github.com/project-n-e-k-o/n.e.k.o_plugin_duplicate_flow.git",
+            slug="duplicate_flow",
+        ),
+    )
+
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"] == {
+        "code": "open_submission_exists",
+        "message": (
+            f"该 GitHub 仓库已有未关闭的插件申请 #{existing['id']}，"
+            "请在原申请中提交更新"
+        ),
+        "submission_id": existing["id"],
+    }
+
+
+async def test_author_can_read_only_their_own_current_snapshot_checks_and_evidence(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(db_session, "flow_owner", "flow-owner@example.com")
+    other = await create_test_user(db_session, "flow_other", "flow-other@example.com")
+    draft = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_flow_owner",
+        slug="flow_owner",
+    )
+    submitted = await submit_draft(
+        client,
+        owner=owner.username,
+        submission_id=draft["id"],
+    )
+    snapshot_id = submitted["current_snapshot_id"]
+    await record_deterministic_review_evidence(
+        db_session,
+        snapshot_id,
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="author-visible-failure",
+        findings=(
+            ReviewEvidenceFindingInput(
+                tool="ruff",
+                rule_id="F401",
+                severity=ReviewCommentSeverity.MINOR,
+                target_path="plugin.py",
+                start_line=4,
+                end_line=4,
+                message="Imported name is unused",
+                fingerprint="private-runner-fingerprint",
+            ),
+        ),
+    )
+
+    matrix_url = (
+        f"/api/v1/review/submissions/{submitted['id']}"
+        f"/snapshots/{snapshot_id}/check-matrix"
+    )
+    evidence_url = (
+        f"/api/v1/review/submissions/{submitted['id']}"
+        f"/snapshots/{snapshot_id}/evidence"
+    )
+    matrix = await client.get(matrix_url, headers=auth(owner.username))
+    evidence = await client.get(evidence_url, headers=auth(owner.username))
+    forbidden_matrix = await client.get(matrix_url, headers=auth(other.username))
+    forbidden_evidence = await client.get(evidence_url, headers=auth(other.username))
+
+    assert matrix.status_code == 200
+    assert matrix.json()["checks"][0]["conclusion"] == "failed"
+    assert "failure_message" not in matrix.json()["checks"][0]
+    assert "job_id" not in matrix.json()["checks"][0]
+    assert evidence.status_code == 200
+    assert evidence.json()["runs"][0]["status"] == "failed"
+    assert "external_run_id" not in evidence.json()["runs"][0]
+    assert "report_digest" not in evidence.json()["runs"][0]
+    assert "fingerprint" not in evidence.json()["runs"][0]["findings"][0]
+    assert forbidden_matrix.status_code == 403
+    assert forbidden_evidence.status_code == 403
+
+
+async def test_submission_progress_identifies_author_system_and_reviewer_actions(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "progress_owner",
+        "progress-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "progress_reviewer",
+        "progress-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    draft = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_progress",
+        slug="progress",
+    )
+    submitted = await submit_draft(
+        client,
+        owner=owner.username,
+        submission_id=draft["id"],
+    )
+    snapshot_id = submitted["current_snapshot_id"]
+
+    await record_deterministic_review_evidence(
+        db_session,
+        snapshot_id,
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="progress-failed",
+    )
+    mine = await client.get(
+        "/api/v1/review/submissions/mine",
+        headers=auth(owner.username),
+    )
+    admin = await client.get(
+        "/api/v1/admin/review/submissions",
+        headers=auth(reviewer.username),
+    )
+
+    expected_progress = {
+        "phase": "author_action",
+        "next_actor": "author",
+        "title": "自动检查未通过",
+        "description": "当前快照发现需要修复的代码问题，请修复后提交新 commit。",
+        "automated_check": {
+            "execution_state": "idle",
+            "conclusion": "failed",
+            "finding_count": 0,
+        },
+    }
+    assert mine.json()["items"][0]["review_progress"] == expected_progress
+    assert admin.json()["items"][0]["review_progress"] == expected_progress
+    assert admin.json()["items"][0]["author_name"] == owner.username
+
+
+async def test_submission_progress_separates_platform_failure_and_human_review(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "phase_owner",
+        "phase-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "phase_reviewer",
+        "phase-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+
+    failed_draft = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_phase_failed",
+        slug="phase_failed",
+    )
+    failed = await submit_draft(
+        client,
+        owner=owner.username,
+        submission_id=failed_draft["id"],
+    )
+    db_session.add(
+        ReviewJob(
+            snapshot_id=failed["current_snapshot_id"],
+            requested_by=owner.id,
+            status=ReviewJobStatus.FAILED,
+            failure_message="trusted runner command exceeded its resource boundary",
+        )
+    )
+    await db_session.commit()
+
+    passed_draft = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_phase_passed",
+        slug="phase_passed",
+    )
+    passed = await submit_draft(
+        client,
+        owner=owner.username,
+        submission_id=passed_draft["id"],
+    )
+    await record_deterministic_review_evidence(
+        db_session,
+        passed["current_snapshot_id"],
+        status=ReviewEvidenceStatus.PASSED,
+        external_run_id="phase-passed",
+    )
+
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{passed['id']}/start",
+        headers=auth(reviewer.username),
+        json={"note": "taking ownership"},
+    )
+    assert started.status_code == 200
+    assert started.json()["review_progress"]["phase"] == "human_review"
+
+    mine = await client.get(
+        "/api/v1/review/submissions/mine",
+        headers=auth(owner.username),
+    )
+    progress_by_id = {
+        item["id"]: item["review_progress"]
+        for item in mine.json()["items"]
+    }
+
+    assert progress_by_id[failed["id"]]["phase"] == "system_attention"
+    assert progress_by_id[failed["id"]]["next_actor"] == "reviewer"
+    assert "failure_message" not in progress_by_id[failed["id"]]["automated_check"]
+    assert progress_by_id[passed["id"]]["phase"] == "human_review"
+    assert progress_by_id[passed["id"]]["next_actor"] == "reviewer"
+
+    withdrawn = await client.post(
+        f"/api/v1/review/submissions/{failed['id']}/withdraw",
+        headers=auth(owner.username),
+        json={"note": "stopping this submission"},
+    )
+    assert withdrawn.status_code == 200
+    assert withdrawn.json()["review_progress"]["phase"] == "closed"
+    assert withdrawn.json()["review_progress"]["next_actor"] == "none"

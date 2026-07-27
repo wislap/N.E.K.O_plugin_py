@@ -27,6 +27,10 @@ import { submissionsApi } from '@/services/submissions';
 import { authRoute, currentMarketPath } from '@/services/oauth';
 import { isDebugAuthEnabled } from '@/lib/debug';
 import { getErrorMessage, notifySuccess, reportError } from '@/lib/error-reporting';
+import {
+  duplicateSubmissionTarget,
+  submissionPreparationCopy,
+} from '@/lib/submission-review-presentation';
 
 const standardTags = [
   '游戏', '查询', '攻略', '辅助', '陪玩', '互动', '情感', '增强',
@@ -45,6 +49,7 @@ export function Upload() {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [existingSubmissionId, setExistingSubmissionId] = useState<number | null>(null);
 
   const slugify = (value: string) =>
     value
@@ -82,6 +87,7 @@ export function Upload() {
     e.preventDefault();
     setIsSubmitting(true);
     setErrorMessage('');
+    setExistingSubmissionId(null);
 
     try {
       const submission = await submissionsApi.createAndSubmit({
@@ -106,6 +112,15 @@ export function Upload() {
       });
       navigate(`/my/plugins?submission=${submission.id}`, { replace: true });
     } catch (error) {
+      const duplicate = duplicateSubmissionTarget(error);
+      if (duplicate) {
+        setErrorMessage(
+          `${duplicate.message}。请在原申请中提交新的 commit，不要重复创建申请。`
+        );
+        setExistingSubmissionId(duplicate.submissionId);
+        setIsSubmitting(false);
+        return;
+      }
       const message = getErrorMessage(error, '提交申请失败，请稍后重试');
       setErrorMessage(message);
       reportError(error, {
@@ -170,8 +185,8 @@ export function Upload() {
               <ul className="text-sm text-slate-400 space-y-1">
                 <li>• 插件必须是独立 GitHub 仓库，仓库名固定为 n.e.k.o_plugin_&lt;plugin_id&gt;</li>
                 <li>• 推荐使用 neko-plugin init-repo &lt;plugin_id&gt; 生成仓库骨架</li>
-                <li>• 推送 v* 标签后，release.yml 会上传 .neko-plugin 到 GitHub Release</li>
-                <li>• 审核通过后，还需要用 GitHub Release URL 发布首个可安装版本</li>
+                <li>• {submissionPreparationCopy.beforeReview}</li>
+                <li>• {submissionPreparationCopy.afterApproval}</li>
                 <li>• 审核员会围绕代码、命名、描述、仓库可信度留下意见</li>
                 <li>• 你可以在“我的插件”里持续查看申请状态</li>
               </ul>
@@ -184,6 +199,14 @@ export function Upload() {
           {errorMessage && (
             <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 text-red-300">
               {errorMessage}
+              {existingSubmissionId && (
+                <Link
+                  to={`/my/plugins?submission=${existingSubmissionId}`}
+                  className="mt-3 inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                >
+                  打开已有申请并提交更新
+                </Link>
+              )}
             </div>
           )}
 
@@ -229,8 +252,8 @@ export function Upload() {
                   <pre className="whitespace-pre-wrap font-mono text-xs leading-5 text-slate-300">
 {`neko-plugin init-repo ${repoPluginId || '<plugin_id>'}
 git remote add origin https://github.com/<owner>/n.e.k.o_plugin_${repoPluginId || '<plugin_id>'}
-git tag v0.1.0
-git push origin v0.1.0`}
+neko-plugin check --release .
+git push origin main`}
                   </pre>
                 </div>
               </div>
@@ -394,11 +417,11 @@ git push origin v0.1.0`}
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle className="w-4 h-4 text-green-500 mt-1" />
-                <span>.github/workflows/release.yml 已生成，并能通过 check -r --market-release</span>
+                <span>本地 neko-plugin check --release 通过，且 Verify CI 已通过</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle className="w-4 h-4 text-green-500 mt-1" />
-                <span>GitHub Release assets 中已有 &lt;plugin_id&gt;.neko-plugin</span>
+                <span>先提交 commit 审核；审核通过前不需要创建 v* tag 或 Release asset</span>
               </li>
             </ul>
           </div>
@@ -417,19 +440,19 @@ git push origin v0.1.0`}
                 <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
                   2
                 </span>
-                <span>进入待审核队列</span>
+                <span>Market 自动检查当前 commit，并明确提示下一责任人</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
                   3
                 </span>
-                <span>审核员添加意见并给出结论</span>
+                <span>自动检查通过后，审核员接手人工审核并给出结论</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
                   4
                 </span>
-                <span>通过后填 GitHub Release URL，发布首个 stable 版本</span>
+                <span>通过后推送 v* tag，由 market-release 生成 .neko-plugin，再填写 Release URL 发布</span>
               </li>
             </ul>
           </div>

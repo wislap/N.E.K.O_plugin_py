@@ -47,20 +47,31 @@ class ReviewCheckMatrixService:
         *,
         snapshot: PluginSubmissionSnapshot,
     ) -> ReviewCheckMatrix:
+        return (await self.evaluate_many(db, snapshots=[snapshot]))[snapshot.id]
+
+    async def evaluate_many(
+        self,
+        db: AsyncSession,
+        *,
+        snapshots: list[PluginSubmissionSnapshot],
+    ) -> dict[int, ReviewCheckMatrix]:
+        if not snapshots:
+            return {}
         definitions = self.catalog.all()
         check_ids = [definition.check_id for definition in definitions]
+        snapshot_ids = [snapshot.id for snapshot in snapshots]
         ranked_jobs = (
             select(
                 ReviewJob.id.label("job_id"),
                 func.row_number()
                 .over(
-                    partition_by=ReviewJob.check_id,
+                    partition_by=(ReviewJob.snapshot_id, ReviewJob.check_id),
                     order_by=(ReviewJob.created_at.desc(), ReviewJob.id.desc()),
                 )
                 .label("rank"),
             )
             .where(
-                ReviewJob.snapshot_id == snapshot.id,
+                ReviewJob.snapshot_id.in_(snapshot_ids),
                 ReviewJob.check_id.in_(check_ids),
             )
             .subquery()
@@ -80,7 +91,10 @@ class ReviewCheckMatrixService:
                 ReviewEvidenceRun.id.label("evidence_id"),
                 func.row_number()
                 .over(
-                    partition_by=ReviewEvidenceRun.check_id,
+                    partition_by=(
+                        ReviewEvidenceRun.snapshot_id,
+                        ReviewEvidenceRun.check_id,
+                    ),
                     order_by=(
                         ReviewEvidenceRun.completed_at.desc(),
                         ReviewEvidenceRun.id.desc(),
@@ -89,7 +103,7 @@ class ReviewCheckMatrixService:
                 .label("rank"),
             )
             .where(
-                ReviewEvidenceRun.snapshot_id == snapshot.id,
+                ReviewEvidenceRun.snapshot_id.in_(snapshot_ids),
                 ReviewEvidenceRun.check_id.in_(check_ids),
             )
             .subquery()
@@ -113,17 +127,21 @@ class ReviewCheckMatrixService:
                 )
             )
         )
-        latest_jobs = {job.check_id: job for job in jobs}
-        latest_evidence: dict[str, ReviewEvidenceRun] = {}
+        latest_jobs = {(job.snapshot_id, job.check_id): job for job in jobs}
+        latest_evidence: dict[tuple[int, str], ReviewEvidenceRun] = {}
         for evidence in evidence_runs:
-            latest_evidence.setdefault(evidence.check_id, evidence)
+            latest_evidence.setdefault(
+                (evidence.snapshot_id, evidence.check_id),
+                evidence,
+            )
         evidence_by_id = {evidence.id: evidence for evidence in evidence_runs}
         candidates = {
-            definition.check_id: self._candidate(
-                latest_jobs.get(definition.check_id),
-                latest_evidence.get(definition.check_id),
+            (snapshot.id, definition.check_id): self._candidate(
+                latest_jobs.get((snapshot.id, definition.check_id)),
+                latest_evidence.get((snapshot.id, definition.check_id)),
                 evidence_by_id,
             )
+            for snapshot in snapshots
             for definition in definitions
         }
         selected_evidence_ids = {
@@ -156,22 +174,24 @@ class ReviewCheckMatrixService:
             )
             waivers = {waiver.evidence_run_id: waiver for waiver in active_waivers}
 
-        rows = [
-            self._row(
-                definition,
-                snapshot=snapshot,
-                candidate=candidates[definition.check_id],
-                finding_counts=finding_counts,
-                finding_tools=finding_tools,
-                waivers=waivers,
+        return {
+            snapshot.id: ReviewCheckMatrix(
+                snapshot_id=snapshot.id,
+                commit_sha=(snapshot.resolved_commit or "").lower(),
+                checks=[
+                    self._row(
+                        definition,
+                        snapshot=snapshot,
+                        candidate=candidates[(snapshot.id, definition.check_id)],
+                        finding_counts=finding_counts,
+                        finding_tools=finding_tools,
+                        waivers=waivers,
+                    )
+                    for definition in definitions
+                ],
             )
-            for definition in definitions
-        ]
-        return ReviewCheckMatrix(
-            snapshot_id=snapshot.id,
-            commit_sha=(snapshot.resolved_commit or "").lower(),
-            checks=rows,
-        )
+            for snapshot in snapshots
+        }
 
     @staticmethod
     def _candidate(

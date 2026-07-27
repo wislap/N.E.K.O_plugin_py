@@ -120,7 +120,7 @@ async def list_review_submissions(
         page=page,
         page_size=page_size,
     )
-    result.items = [service.enrich_submission(item) for item in result.items]
+    result.items = await service.enrich_submissions_with_progress(db, result.items)
     return result
 
 
@@ -134,7 +134,7 @@ async def get_admin_submission_detail(
     if not submission:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
     setattr(submission, "events", events)
-    return service.enrich_submission(submission)
+    return (await service.enrich_submissions_with_progress(db, [submission]))[0]
 
 
 @router.get(
@@ -334,7 +334,7 @@ async def start_submission_review(
             reviewer_id=current_user.id,
             note=data.note if data else None,
         )
-        return service.enrich_submission(started)
+        return (await service.enrich_submissions_with_progress(db, [started]))[0]
     except ValueError as error:
         raise _bad_request(error)
 
@@ -409,7 +409,7 @@ async def approve_review_case(
             summary=data.summary if data else None,
             force=data.force if data else False,
         )
-        return service.enrich_submission(approved)
+        return (await service.enrich_submissions_with_progress(db, [approved]))[0]
     except ValueError as error:
         raise _bad_request(error)
 
@@ -429,7 +429,7 @@ async def reject_review_case(
             actor_id=current_user.id,
             summary=data.summary if data else None,
         )
-        return service.enrich_submission(rejected)
+        return (await service.enrich_submissions_with_progress(db, [rejected]))[0]
     except ValueError as error:
         raise _bad_request(error)
 
@@ -449,7 +449,7 @@ async def close_review_case(
             actor_id=current_user.id,
             summary=data.summary if data else None,
         )
-        return service.enrich_submission(closed)
+        return (await service.enrich_submissions_with_progress(db, [closed]))[0]
     except ValueError as error:
         raise _bad_request(error)
 
@@ -469,6 +469,6 @@ async def reopen_review_case(
             actor_id=current_user.id,
             note=data.note if data else None,
         )
-        return service.enrich_submission(reopened)
+        return (await service.enrich_submissions_with_progress(db, [reopened]))[0]
     except ValueError as error:
         raise _bad_request(error)

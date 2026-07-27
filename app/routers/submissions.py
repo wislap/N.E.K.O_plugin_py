@@ -14,7 +14,19 @@ from app.schemas.plugin_submission import (
     SubmissionRevisionCreate,
     SubmitRequest,
 )
-from app.services.submission_review_service import SubmissionFilters, SubmissionReviewService
+from app.schemas.submission_review_visibility import (
+    AuthorReviewCheck,
+    AuthorReviewCheckMatrix,
+    AuthorReviewEvidenceCollection,
+    AuthorReviewEvidenceRun,
+)
+from app.services.review_check_matrix import review_check_matrix_service
+from app.services.review_evidence_service import review_evidence_service
+from app.services.submission_review_service import (
+    OpenSubmissionExistsError,
+    SubmissionFilters,
+    SubmissionReviewService,
+)
 
 router = APIRouter(prefix="/review/submissions", tags=["review-submissions"])
 service = SubmissionReviewService()
@@ -45,7 +57,16 @@ async def create_submission_draft(
 ):
     try:
         submission = await service.create_draft(db, author_id=current_user.id, data=data)
-        return service.enrich_submission(submission)
+        return (await service.enrich_submissions_with_progress(db, [submission]))[0]
+    except OpenSubmissionExistsError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "open_submission_exists",
+                "message": str(error),
+                "submission_id": error.submission_id,
+            },
+        )
     except ValueError as error:
         raise _bad_request(error)
 
@@ -67,7 +88,7 @@ async def list_my_submissions(
         page_size=page_size,
         author_id=current_user.id,
     )
-    result.items = [service.enrich_submission(item) for item in result.items]
+    result.items = await service.enrich_submissions_with_progress(db, result.items)
     return result
 
 
@@ -83,7 +104,59 @@ async def get_submission_detail(
     if submission.author_id != current_user.id and not current_user.has_permission("plugin:review"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有权限访问此提交申请")
     setattr(submission, "events", events)
-    return service.enrich_submission(submission)
+    return (await service.enrich_submissions_with_progress(db, [submission]))[0]
+
+
+@router.get(
+    "/{submission_id}/snapshots/{snapshot_id}/check-matrix",
+    response_model=AuthorReviewCheckMatrix,
+)
+async def get_owned_snapshot_review_check_matrix(
+    submission_id: int,
+    snapshot_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _require_owned_submission(db, submission_id, current_user)
+    snapshot = await review_evidence_service.get_submission_snapshot(
+        db,
+        submission_id=submission_id,
+        snapshot_id=snapshot_id,
+    )
+    if snapshot is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    matrix = await review_check_matrix_service.evaluate(db, snapshot=snapshot)
+    return AuthorReviewCheckMatrix(
+        snapshot_id=matrix.snapshot_id,
+        commit_sha=matrix.commit_sha,
+        checks=[AuthorReviewCheck.model_validate(check) for check in matrix.checks],
+    )
+
+
+@router.get(
+    "/{submission_id}/snapshots/{snapshot_id}/evidence",
+    response_model=AuthorReviewEvidenceCollection,
+)
+async def get_owned_snapshot_review_evidence(
+    submission_id: int,
+    snapshot_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _require_owned_submission(db, submission_id, current_user)
+    snapshot = await review_evidence_service.get_submission_snapshot(
+        db,
+        submission_id=submission_id,
+        snapshot_id=snapshot_id,
+    )
+    if snapshot is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    runs = await review_evidence_service.list_for_snapshot(db, snapshot.id)
+    return AuthorReviewEvidenceCollection(
+        snapshot_id=snapshot.id,
+        commit_sha=snapshot.resolved_commit,
+        runs=[AuthorReviewEvidenceRun.model_validate(run) for run in runs],
+    )
 
 
 @router.put("/{submission_id}/draft", response_model=PluginSubmission)
@@ -96,7 +169,7 @@ async def update_submission_draft(
     submission = await _require_owned_submission(db, submission_id, current_user)
     try:
         updated = await service.update_draft(db, submission=submission, actor_id=current_user.id, data=data)
-        return service.enrich_submission(updated)
+        return (await service.enrich_submissions_with_progress(db, [updated]))[0]
     except ValueError as error:
         raise _bad_request(error)
 
@@ -120,7 +193,7 @@ async def create_submission_revision(
         if detail is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
         setattr(detail, "events", events)
-        return service.enrich_submission(detail)
+        return (await service.enrich_submissions_with_progress(db, [detail]))[0]
     except ValueError as error:
         raise _bad_request(error)
 
@@ -140,7 +213,7 @@ async def submit_submission(
             actor_id=current_user.id,
             note=data.note if data else None,
         )
-        return service.enrich_submission(submitted)
+        return (await service.enrich_submissions_with_progress(db, [submitted]))[0]
     except ValueError as error:
         raise _bad_request(error)
 
@@ -160,6 +233,6 @@ async def withdraw_submission(
             actor_id=current_user.id,
             note=data.note if data else None,
         )
-        return service.enrich_submission(withdrawn)
+        return (await service.enrich_submissions_with_progress(db, [withdrawn]))[0]
     except ValueError as error:
         raise _bad_request(error)

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   CircleDot,
+  CircleUserRound,
   ExternalLink,
   GitBranch,
   MessageSquarePlus,
@@ -9,6 +10,7 @@ import {
   Search,
   MessagesSquare,
   Timer,
+  TriangleAlert,
   XCircle
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +27,11 @@ import { ReviewWorkerOperationsPanel } from "@/components/admin/ReviewWorkerOper
 import { ReviewApprovalGatePanel } from "@/components/admin/ReviewApprovalGatePanel";
 import type { ReviewComment, ReviewCommentPayload, ReviewSubmission } from "@/services/adminApi";
 import { notifySuccess, reportError } from "@/lib/error-reporting";
+import {
+  reviewProgressPresentation,
+  reviewSubmissionStatusLabel,
+  reviewSubmissionWaitLabel
+} from "@/admin/reviewWorkspacePresentation";
 import {
   REVIEW_WORKSPACE_LIST_PARAMS,
   usePrefetchReviewSubmission,
@@ -58,18 +65,19 @@ const areaOptions: Array<{ value: ReviewComment["target_area"]; label: string }>
   { value: "other", label: "其他" }
 ];
 
-function statusLabel(status: ReviewSubmission["status"]) {
-  if (status === "submitted") return "待审核";
-  if (status === "in_review") return "审核中";
-  if (status === "closed") return "已关闭";
-  return "草稿";
-}
-
 function severityClass(severity: ReviewComment["severity"]) {
   if (severity === "critical") return "border-red-500/30 bg-red-500/10 text-red-300";
   if (severity === "major") return "border-orange-500/30 bg-orange-500/10 text-orange-300";
   if (severity === "minor") return "border-blue-500/30 bg-blue-500/10 text-blue-300";
   return "border-slate-500/30 bg-slate-500/10 text-slate-300";
+}
+
+function progressToneClass(tone: ReturnType<typeof reviewProgressPresentation>["tone"]) {
+  if (tone === "danger") return "border-red-500/30 bg-red-500/10";
+  if (tone === "warning") return "border-orange-500/30 bg-orange-500/10";
+  if (tone === "success") return "border-emerald-500/30 bg-emerald-500/10";
+  if (tone === "info") return "border-blue-500/30 bg-blue-500/10";
+  return "border-border bg-muted/30";
 }
 
 function ReviewQueueItem({
@@ -84,6 +92,7 @@ function ReviewQueueItem({
   onSelect: () => void;
 }) {
   const snapshot = submission.current_snapshot;
+  const progress = reviewProgressPresentation({ progress: submission.review_progress });
   return (
     <button
       type="button"
@@ -101,10 +110,24 @@ function ReviewQueueItem({
           <div className="mt-1 truncate text-xs text-muted-foreground">{snapshot?.repo_name ?? snapshot?.repo_url}</div>
         </div>
         <Badge variant="outline" className="shrink-0">
-          {statusLabel(submission.status)}
+          {reviewSubmissionStatusLabel(submission.status)}
         </Badge>
       </div>
-      <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1">
+          <CircleUserRound className="h-3.5 w-3.5" />
+          {submission.author_name ?? `用户 #${submission.author_id}`}
+        </span>
+        <span>{reviewSubmissionWaitLabel(submission.submitted_at ?? submission.created_at)}</span>
+      </div>
+      <div className="mt-2 rounded-md border border-border/70 bg-muted/30 p-2">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-medium">{progress.title}</span>
+          {progress.findingLabel && <span className="shrink-0 text-muted-foreground">{progress.findingLabel}</span>}
+        </div>
+        <div className="mt-1 text-xs text-muted-foreground">{progress.nextActorLabel}</div>
+      </div>
+      <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
         <span>人工未解决 {submission.review_counts.unresolved}</span>
         {submission.review_counts.critical > 0 && <span className="text-red-300">Critical {submission.review_counts.critical}</span>}
         {submission.review_counts.major > 0 && <span className="text-orange-300">Major {submission.review_counts.major}</span>}
@@ -165,6 +188,15 @@ export default function ReviewWorkspace() {
   const evidenceQuery = useReviewEvidence(activeSelectedId, snapshot?.id ?? null);
   const { refetch: refetchEvidence } = evidenceQuery;
   const checkMatrixQuery = useReviewCheckMatrix(activeSelectedId, snapshot?.id ?? null);
+  const selectedProgress = reviewProgressPresentation({
+    progress: detail?.review_progress,
+    matrixChecks: checkMatrixQuery.data?.checks
+  });
+  const actionableSystemCheck = checkMatrixQuery.data?.checks.find(
+    (check) => check.conclusion === "error" || check.conclusion === "stale"
+  ) ?? checkMatrixQuery.data?.checks.find(
+    (check) => check.execution_state === "idle" && check.conclusion == null
+  ) ?? null;
   const evidenceRuns = evidenceQuery.data?.runs ?? [];
   const isBusy = Object.values(mutations).some((mutation) => mutation.isPending);
   const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching || checkMatrixQuery.isFetching || approvalGateQuery.isFetching || operationsQuery.isFetching;
@@ -263,8 +295,8 @@ export default function ReviewWorkspace() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">全部开放申请</SelectItem>
-                <SelectItem value="submitted">待审核</SelectItem>
-                <SelectItem value="in_review">审核中</SelectItem>
+                <SelectItem value="submitted">未进入人工审核</SelectItem>
+                <SelectItem value="in_review">人工审核中</SelectItem>
                 <SelectItem value="closed">已关闭</SelectItem>
               </SelectContent>
             </Select>
@@ -309,9 +341,50 @@ export default function ReviewWorkspace() {
                 <div className="min-w-0">
                   <h3 className="truncate text-xl font-semibold">{snapshot?.plugin_name ?? `提交 #${detail.id}`}</h3>
                   <p className="mt-1 text-sm text-muted-foreground">{snapshot?.short_description ?? "暂无简介"}</p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    投稿者 {detail.author_name ?? `用户 #${detail.author_id}`}
+                    {" · "}
+                    {reviewSubmissionWaitLabel(detail.submitted_at ?? detail.created_at)}
+                  </p>
                 </div>
-                <Badge variant="outline">{statusLabel(detail.status)}</Badge>
+                <Badge variant="outline">{reviewSubmissionStatusLabel(detail.status)}</Badge>
               </div>
+
+              <Card className={progressToneClass(selectedProgress.tone)}>
+                <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold">{selectedProgress.title}</span>
+                        {selectedProgress.findingLabel && (
+                          <Badge variant="outline">{selectedProgress.findingLabel}</Badge>
+                        )}
+                      </div>
+                      <p className="mt-1 text-sm text-muted-foreground">{selectedProgress.description}</p>
+                      <p className="mt-2 text-xs font-medium">{selectedProgress.nextActorLabel}</p>
+                    </div>
+                  </div>
+                  {selectedProgress.actionLabel && actionableSystemCheck && activeSelectedId && snapshot?.id && (
+                    <Button
+                      variant="outline"
+                      className="shrink-0"
+                      disabled={mutations.enqueueReviewCheckJob.isPending}
+                      onClick={() => void runAction(
+                        () => mutations.enqueueReviewCheckJob.mutateAsync({
+                          submissionId: activeSelectedId,
+                          snapshotId: snapshot.id,
+                          checkId: actionableSystemCheck.check_id
+                        }),
+                        "系统检查已重新入队"
+                      )}
+                    >
+                      <RefreshCw className="mr-2 h-4 w-4" />
+                      {selectedProgress.actionLabel}
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
 
               <Card>
                 <CardHeader>
@@ -421,10 +494,10 @@ export default function ReviewWorkspace() {
                 {detail.status === "submitted" && (
                   <Button
                     disabled={isBusy}
-                    onClick={() => runAction(() => mutations.startReview.mutateAsync({ submissionId: detail.id }), "已进入审核")}
+                    onClick={() => runAction(() => mutations.startReview.mutateAsync({ submissionId: detail.id }), "已接手人工审核")}
                   >
                     <Timer className="mr-2 h-4 w-4" />
-                    开始审核
+                    接手人工审核
                   </Button>
                 )}
                 {currentCase && (
@@ -486,7 +559,7 @@ export default function ReviewWorkspace() {
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
             {!currentCase && (
               <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                开始审核后可以添加评论
+                接手人工审核后可以添加评论
               </div>
             )}
             {comments.map((comment) => (

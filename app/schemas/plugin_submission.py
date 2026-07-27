@@ -1,3 +1,4 @@
+import enum
 from datetime import datetime
 from typing import Any
 
@@ -11,6 +12,7 @@ from app.models.plugin_submission import (
     ReviewTargetArea,
     SubmissionStatus,
 )
+from app.schemas.review_check import ReviewCheckConclusion, ReviewCheckExecutionState
 
 
 class SubmissionDraftCreate(BaseModel):
@@ -156,6 +158,36 @@ class ReviewCounts(BaseModel):
     unresolved: int = 0
 
 
+class ReviewProgressAutomatedCheck(BaseModel):
+    execution_state: ReviewCheckExecutionState
+    conclusion: ReviewCheckConclusion | None = None
+    finding_count: int = 0
+
+
+class ReviewProgressPhase(str, enum.Enum):
+    CHECKING = "checking"
+    AUTHOR_ACTION = "author_action"
+    SYSTEM_ATTENTION = "system_attention"
+    AWAITING_HUMAN = "awaiting_human"
+    HUMAN_REVIEW = "human_review"
+    CLOSED = "closed"
+
+
+class ReviewProgressActor(str, enum.Enum):
+    SYSTEM = "system"
+    AUTHOR = "author"
+    REVIEWER = "reviewer"
+    NONE = "none"
+
+
+class ReviewProgress(BaseModel):
+    phase: ReviewProgressPhase
+    next_actor: ReviewProgressActor
+    title: str
+    description: str
+    automated_check: ReviewProgressAutomatedCheck | None = None
+
+
 class PluginSubmission(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -173,6 +205,8 @@ class PluginSubmission(BaseModel):
     current_snapshot: SubmissionSnapshot | None = None
     current_review_case: ReviewCase | None = None
     review_counts: ReviewCounts = Field(default_factory=ReviewCounts)
+    author_name: str | None = None
+    review_progress: ReviewProgress | None = None
 
 
 class PluginSubmissionDetail(PluginSubmission):
