@@ -20,6 +20,8 @@ from app.services.review_worker_presence_service import WORKER_PRESENCE_RETENTIO
 class ReviewQueueOperations:
     queued: int
     running: int
+    retry_scheduled: int
+    next_retry_at: datetime | None
     completed_last_24h: int
     failed_last_24h: int
     failure_rate_last_24h: float
@@ -100,6 +102,26 @@ class ReviewOperationsService:
                     func.sum(
                         case(
                             (
+                                (ReviewJob.status == ReviewJobStatus.QUEUED)
+                                & (ReviewJob.next_attempt_at.is_not(None)),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    func.min(
+                        case(
+                            (
+                                (ReviewJob.status == ReviewJobStatus.QUEUED)
+                                & (ReviewJob.next_attempt_at.is_not(None)),
+                                ReviewJob.next_attempt_at,
+                            ),
+                            else_=None,
+                        )
+                    ),
+                    func.sum(
+                        case(
+                            (
                                 (ReviewJob.status == ReviewJobStatus.COMPLETED)
                                 & (ReviewJob.completed_at >= recent_cutoff),
                                 1,
@@ -128,13 +150,24 @@ class ReviewOperationsService:
                 )
             )
         ).one()
-        queued, running, completed, failed, recent_total, oldest_queued_at = (
+        (
+            queued,
+            running,
+            retry_scheduled,
+            next_retry_at,
+            completed,
+            failed,
+            recent_total,
+            oldest_queued_at,
+        ) = (
             int(counts[0] or 0),
             int(counts[1] or 0),
             int(counts[2] or 0),
-            int(counts[3] or 0),
+            counts[3],
             int(counts[4] or 0),
-            counts[5],
+            int(counts[5] or 0),
+            int(counts[6] or 0),
+            counts[7],
         )
         active_jobs = [
             ReviewActiveJobOperations(
@@ -171,6 +204,8 @@ class ReviewOperationsService:
             queue=ReviewQueueOperations(
                 queued=queued,
                 running=running,
+                retry_scheduled=retry_scheduled,
+                next_retry_at=next_retry_at,
                 completed_last_24h=completed,
                 failed_last_24h=failed,
                 failure_rate_last_24h=(failed / recent_total if recent_total else 0.0),

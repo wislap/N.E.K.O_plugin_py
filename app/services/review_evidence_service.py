@@ -48,6 +48,9 @@ class ReviewEvidenceReport:
     findings: tuple[ReviewEvidenceFindingInput, ...] = ()
     details_url: str | None = None
     check_id: str = RUFF_CHECK_ID
+    # Ephemeral worker orchestration hint. It is intentionally excluded from
+    # canonicalization, report digests, and persisted evidence.
+    retryable: bool = False
 
 
 class ReviewEvidenceService:

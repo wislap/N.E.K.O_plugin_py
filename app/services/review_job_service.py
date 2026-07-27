@@ -5,6 +5,11 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import (
+    MAX_REVIEW_JOB_ATTEMPTS,
+    MAX_REVIEW_JOB_RETRY_DELAY_SECONDS,
+    settings,
+)
 from app.models.plugin_submission import PluginSubmissionSnapshot
 from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob, ReviewJobStatus
@@ -135,6 +140,7 @@ class ReviewJobService:
         worker_id: str,
         now: datetime,
         lease_duration: timedelta,
+        max_attempts: int = settings.REVIEW_JOB_MAX_ATTEMPTS,
     ) -> ReviewJob | None:
         owner = worker_id.strip()
         if not owner or len(owner) > 120:
@@ -143,14 +149,55 @@ class ReviewJobService:
             raise ValueError("job lease time must include a timezone")
         if lease_duration <= timedelta(0):
             raise ValueError("job lease duration must be positive")
+        if max_attempts < 1:
+            raise ValueError("review job max attempts must be positive")
+        if max_attempts > MAX_REVIEW_JOB_ATTEMPTS:
+            raise ValueError("review job max attempts exceeds the safety limit")
 
         claimed_at = now.astimezone(UTC).replace(tzinfo=None)
         expires_at = (now.astimezone(UTC) + lease_duration).replace(tzinfo=None)
-        claimable = or_(
-            ReviewJob.status == ReviewJobStatus.QUEUED,
+        exhausted = or_(
+            and_(
+                ReviewJob.status == ReviewJobStatus.QUEUED,
+                ReviewJob.attempt_count >= max_attempts,
+            ),
             and_(
                 ReviewJob.status == ReviewJobStatus.RUNNING,
                 ReviewJob.lease_expires_at <= claimed_at,
+                ReviewJob.attempt_count >= max_attempts,
+            ),
+        )
+        await db.execute(
+            update(ReviewJob)
+            .where(exhausted)
+            .values(
+                status=ReviewJobStatus.FAILED,
+                lease_token=None,
+                lease_owner=None,
+                lease_expires_at=None,
+                next_attempt_at=None,
+                failure_message=func.coalesce(
+                    ReviewJob.failure_message,
+                    "automatic review attempts exhausted",
+                ),
+                completed_at=claimed_at,
+                updated_at=claimed_at,
+            )
+        )
+        await db.commit()
+        claimable = or_(
+            and_(
+                ReviewJob.status == ReviewJobStatus.QUEUED,
+                ReviewJob.attempt_count < max_attempts,
+                or_(
+                    ReviewJob.next_attempt_at.is_(None),
+                    ReviewJob.next_attempt_at <= claimed_at,
+                ),
+            ),
+            and_(
+                ReviewJob.status == ReviewJobStatus.RUNNING,
+                ReviewJob.lease_expires_at <= claimed_at,
+                ReviewJob.attempt_count < max_attempts,
             ),
         )
         candidates = list(
@@ -174,6 +221,7 @@ class ReviewJobService:
                     lease_token=lease_token,
                     lease_owner=owner,
                     lease_expires_at=expires_at,
+                    next_attempt_at=None,
                     failure_message=None,
                     started_at=func.coalesce(ReviewJob.started_at, claimed_at),
                     updated_at=claimed_at,
@@ -184,6 +232,56 @@ class ReviewJobService:
                 return await self._get(db, job_id)
             await db.rollback()
         return None
+
+    async def schedule_retry(
+        self,
+        db: AsyncSession,
+        *,
+        job_id: int,
+        lease_token: str,
+        message: str,
+        now: datetime,
+        retry_delay: timedelta,
+        max_attempts: int = settings.REVIEW_JOB_MAX_ATTEMPTS,
+    ) -> ReviewJob:
+        failure_message = message.strip()
+        if not failure_message or len(failure_message) > 2000:
+            raise ValueError("review job failure message is missing or too long")
+        if retry_delay < timedelta(0):
+            raise ValueError("review job retry delay cannot be negative")
+        if retry_delay > timedelta(seconds=MAX_REVIEW_JOB_RETRY_DELAY_SECONDS):
+            raise ValueError("review job retry delay exceeds the safety limit")
+        if max_attempts < 1:
+            raise ValueError("review job max attempts must be positive")
+        if max_attempts > MAX_REVIEW_JOB_ATTEMPTS:
+            raise ValueError("review job max attempts exceeds the safety limit")
+        scheduled_at = self._database_time(now)
+        next_attempt_at = self._database_time(now + retry_delay)
+        result = await db.execute(
+            update(ReviewJob)
+            .where(
+                ReviewJob.id == job_id,
+                ReviewJob.status == ReviewJobStatus.RUNNING,
+                ReviewJob.lease_token == lease_token,
+                ReviewJob.lease_expires_at > scheduled_at,
+                ReviewJob.attempt_count < max_attempts,
+            )
+            .values(
+                status=ReviewJobStatus.QUEUED,
+                lease_token=None,
+                lease_owner=None,
+                lease_expires_at=None,
+                next_attempt_at=next_attempt_at,
+                failure_message=failure_message,
+                completed_at=None,
+                updated_at=scheduled_at,
+            )
+        )
+        if result.rowcount != 1:
+            await db.rollback()
+            raise ReviewJobLeaseLost("review job lease is no longer owned by this worker")
+        await db.commit()
+        return await self._get(db, job_id)
 
     async def fail(
         self,
@@ -211,6 +309,7 @@ class ReviewJobService:
                 lease_token=None,
                 lease_owner=None,
                 lease_expires_at=None,
+                next_attempt_at=None,
                 failure_message=failure_message,
                 completed_at=completed_at,
                 updated_at=completed_at,
@@ -260,6 +359,7 @@ class ReviewJobService:
                     lease_token=None,
                     lease_owner=None,
                     lease_expires_at=None,
+                    next_attempt_at=None,
                     failure_message=None,
                     completed_at=completed_at,
                     updated_at=completed_at,

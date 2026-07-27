@@ -9,12 +9,14 @@ from app.schemas.review_maintenance import ReviewMaintenanceStats
 class ReviewQueueOperations(BaseModel):
     queued: int
     running: int
+    retry_scheduled: int
+    next_retry_at: datetime | None
     completed_last_24h: int
     failed_last_24h: int
     failure_rate_last_24h: float
     oldest_queued_at: datetime | None
 
-    @field_validator("oldest_queued_at", mode="before")
+    @field_validator("oldest_queued_at", "next_retry_at", mode="before")
     @classmethod
     def attach_utc(cls, value: datetime | None) -> datetime | None:
         if value is None:

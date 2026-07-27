@@ -17,6 +17,7 @@ class ReviewJob(BaseModel):
     attempt_count: int
     lease_owner: str | None
     lease_expires_at: datetime | None
+    next_attempt_at: datetime | None
     failure_message: str | None
     created_at: datetime
     updated_at: datetime
@@ -25,6 +26,7 @@ class ReviewJob(BaseModel):
 
     @field_validator(
         "lease_expires_at",
+        "next_attempt_at",
         "created_at",
         "updated_at",
         "started_at",

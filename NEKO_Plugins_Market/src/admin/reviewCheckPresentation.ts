@@ -37,3 +37,37 @@ export function reviewCheckAction(
     ? { label: "运行检查", disabled: false }
     : { label: "重新运行", disabled: false };
 }
+
+type ReviewCheckRetryState = {
+  execution_state: ReviewCheckExecutionState;
+  conclusion: ReviewCheckConclusion | null;
+  attempt_count?: number;
+  max_attempts?: number;
+  next_retry_at?: string | null;
+};
+
+function retryTimeLabel(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "稍后";
+  return date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+export function reviewCheckRetryPresentation(check: ReviewCheckRetryState) {
+  const attemptCount = check.attempt_count;
+  const maxAttempts = check.max_attempts;
+  if (!attemptCount || !maxAttempts) return null;
+  if (check.execution_state === "queued" && check.next_retry_at) {
+    return `自动重试等待中 · 已尝试 ${attemptCount}/${maxAttempts} · ${retryTimeLabel(check.next_retry_at)} 重试`;
+  }
+  if (check.execution_state === "running" && attemptCount > 1) {
+    return `自动重试中 · 第 ${attemptCount}/${maxAttempts} 次`;
+  }
+  if (check.execution_state === "idle" && check.conclusion === "error") {
+    const prefix = attemptCount >= maxAttempts ? "自动重试已结束" : "系统检查已终止";
+    return `${prefix} · 共尝试 ${attemptCount} 次 · 可手动重新运行`;
+  }
+  return null;
+}

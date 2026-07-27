@@ -69,6 +69,26 @@ def test_development_rejects_a_partially_configured_community_profile_source() -
 @pytest.mark.parametrize(
     ("override", "message"),
     (
+        ({"REVIEW_JOB_MAX_ATTEMPTS": 0}, "REVIEW_JOB_MAX_ATTEMPTS"),
+        ({"REVIEW_JOB_MAX_ATTEMPTS": 11}, "REVIEW_JOB_MAX_ATTEMPTS"),
+        ({"REVIEW_JOB_RETRY_DELAY_SECONDS": -1}, "REVIEW_JOB_RETRY_DELAY_SECONDS"),
+        (
+            {"REVIEW_JOB_RETRY_DELAY_SECONDS": 86_401},
+            "REVIEW_JOB_RETRY_DELAY_SECONDS",
+        ),
+    ),
+)
+def test_review_retry_configuration_has_finite_nonnegative_bounds(
+    override: dict[str, object],
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        production_settings(**override)
+
+
+@pytest.mark.parametrize(
+    ("override", "message"),
+    (
         ({"AUTH_DOMAIN_MARKET_TOKEN": "local-dev-auth-domain-market-token"}, "AUTH_DOMAIN_MARKET_TOKEN"),
         ({"AUTH_DOMAIN_MARKET_TOKEN": "replace-with-auth-domain-market-token"}, "AUTH_DOMAIN_MARKET_TOKEN"),
         ({"COMMUNITY_SERVICE_URL": "http://127.0.0.1:8000"}, "COMMUNITY_SERVICE_URL"),

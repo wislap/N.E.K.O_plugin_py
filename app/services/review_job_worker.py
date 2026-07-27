@@ -4,11 +4,21 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import (
+    MAX_REVIEW_JOB_ATTEMPTS,
+    MAX_REVIEW_JOB_RETRY_DELAY_SECONDS,
+    settings,
+)
 from app.models.plugin_submission import PluginSubmissionSnapshot
+from app.models.review_evidence import ReviewEvidenceStatus
 from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob
 from app.services.deterministic_review_job import CompletedReportRunner
-from app.services.deterministic_review_runner import ReviewTarget, RunnerError
+from app.services.deterministic_review_runner import (
+    ReviewTarget,
+    RunnerError,
+    TransientRunnerError,
+)
 from app.services.review_job_service import (
     ReviewJobLeaseLost,
     ReviewJobService,
@@ -30,11 +40,23 @@ class ReviewJobWorker:
         job_service: ReviewJobService = review_job_service,
         clock: Callable[[], datetime] | None = None,
         lease_duration: timedelta = MIN_REVIEW_JOB_LEASE,
+        max_attempts: int = settings.REVIEW_JOB_MAX_ATTEMPTS,
+        retry_delay: timedelta = timedelta(
+            seconds=settings.REVIEW_JOB_RETRY_DELAY_SECONDS
+        ),
     ):
         if lease_duration < MIN_REVIEW_JOB_LEASE:
             raise ValueError("review worker lease duration must be at least 15 minutes")
         if (runner is None) == (runners is None):
             raise ValueError("configure either the Ruff runner or an explicit runner map")
+        if max_attempts < 1:
+            raise ValueError("review worker max attempts must be positive")
+        if max_attempts > MAX_REVIEW_JOB_ATTEMPTS:
+            raise ValueError("review worker max attempts exceeds the safety limit")
+        if retry_delay < timedelta(0):
+            raise ValueError("review worker retry delay cannot be negative")
+        if retry_delay > timedelta(seconds=MAX_REVIEW_JOB_RETRY_DELAY_SECONDS):
+            raise ValueError("review worker retry delay exceeds the safety limit")
         if runners is not None:
             self.runners = dict(runners)
         else:
@@ -43,6 +65,8 @@ class ReviewJobWorker:
         self.job_service = job_service
         self.clock = clock or (lambda: datetime.now(UTC))
         self.lease_duration = lease_duration
+        self.max_attempts = max_attempts
+        self.retry_delay = retry_delay
         self.current_job_id: int | None = None
 
     async def run_once(
@@ -56,6 +80,7 @@ class ReviewJobWorker:
             worker_id=worker_id,
             now=self.clock(),
             lease_duration=self.lease_duration,
+            max_attempts=self.max_attempts,
         )
         if job is None:
             return None
@@ -119,15 +144,49 @@ class ReviewJobWorker:
                 target,
                 external_run_id=external_run_id,
             )
-        except (OSError, RunnerError, ValueError) as error:
+        except TransientRunnerError as error:
             message = f"{type(error).__name__}: {error}"[:2000]
             try:
-                return await self.job_service.fail(
+                if attempt_count < self.max_attempts:
+                    return await self.job_service.schedule_retry(
+                        db,
+                        job_id=job_id,
+                        lease_token=lease_token,
+                        message=message,
+                        now=self.clock(),
+                        retry_delay=self.retry_delay,
+                        max_attempts=self.max_attempts,
+                    )
+                return await self._fail(
                     db,
                     job_id=job_id,
                     lease_token=lease_token,
                     message=message,
+                )
+            except ReviewJobLeaseLost:
+                return None
+        except (OSError, RunnerError, ValueError) as error:
+            return await self._fail(
+                db,
+                job_id=job_id,
+                lease_token=lease_token,
+                message=f"{type(error).__name__}: {error}"[:2000],
+            )
+
+        if (
+            report.status == ReviewEvidenceStatus.ERROR
+            and report.retryable
+            and attempt_count < self.max_attempts
+        ):
+            try:
+                return await self.job_service.schedule_retry(
+                    db,
+                    job_id=job_id,
+                    lease_token=lease_token,
+                    message="deterministic review runner failed temporarily",
                     now=self.clock(),
+                    retry_delay=self.retry_delay,
+                    max_attempts=self.max_attempts,
                 )
             except ReviewJobLeaseLost:
                 return None
@@ -138,6 +197,25 @@ class ReviewJobWorker:
                 job_id=job_id,
                 lease_token=lease_token,
                 report=report,
+                now=self.clock(),
+            )
+        except ReviewJobLeaseLost:
+            return None
+
+    async def _fail(
+        self,
+        db: AsyncSession,
+        *,
+        job_id: int,
+        lease_token: str,
+        message: str,
+    ) -> ReviewJob | None:
+        try:
+            return await self.job_service.fail(
+                db,
+                job_id=job_id,
+                lease_token=lease_token,
+                message=message,
                 now=self.clock(),
             )
         except ReviewJobLeaseLost:

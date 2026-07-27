@@ -56,6 +56,29 @@ test("author check cards expose every check conclusion without leaking runner in
   assert.doesNotMatch(error.summary, /runner|docker|workspace/i);
 });
 
+test("author check cards explain finite automatic retry progress", () => {
+  const scheduled = presentAuthorReviewCheck({
+    execution_state: "queued",
+    conclusion: "error",
+    finding_count: 0,
+    attempt_count: 1,
+    max_attempts: 3,
+    next_retry_at: "2026-07-19T09:30:00Z",
+  });
+  const retrying = presentAuthorReviewCheck({
+    execution_state: "running",
+    conclusion: "error",
+    finding_count: 0,
+    attempt_count: 2,
+    max_attempts: 3,
+  });
+
+  assert.match(scheduled.summary, /自动重试/);
+  assert.match(scheduled.summary, /1\/3/);
+  assert.match(scheduled.summary, /无需修改代码/);
+  assert.match(retrying.summary, /第 2\/3 次/);
+});
+
 test("runner failure tells the author not to make blind code changes", () => {
   const presentation = presentSubmissionReviewProgress({
     phase: "system_attention",

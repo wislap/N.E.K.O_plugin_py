@@ -98,6 +98,9 @@ export interface SubmissionReviewCheck {
   execution_state: "idle" | "queued" | "running";
   conclusion: "passed" | "failed" | "error" | "waived" | "stale" | null;
   finding_count: number;
+  attempt_count?: number;
+  max_attempts?: number;
+  next_retry_at?: string | null;
   completed_at?: string | null;
 }
 

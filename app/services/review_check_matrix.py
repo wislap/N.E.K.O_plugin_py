@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models.plugin_submission import PluginSubmissionSnapshot
 from app.models.review_evidence import (
     ReviewEvidenceFinding,
@@ -281,6 +282,11 @@ class ReviewCheckMatrixService:
             conclusion=conclusion,
             finding_count=finding_count,
             job_id=candidate.job.id if candidate.job else None,
+            attempt_count=candidate.job.attempt_count if candidate.job else 0,
+            max_attempts=settings.REVIEW_JOB_MAX_ATTEMPTS,
+            next_retry_at=(
+                candidate.job.next_attempt_at if candidate.job is not None else None
+            ),
             evidence_run_id=evidence.id if evidence else None,
             config_version=evidence.config_version if evidence else None,
             completed_at=evidence.completed_at if evidence else None,

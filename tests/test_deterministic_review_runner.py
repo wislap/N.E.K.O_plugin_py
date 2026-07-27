@@ -14,6 +14,7 @@ from app.services.deterministic_review_runner import (
     ReviewRunnerConfig,
     ReviewTarget,
     RunnerError,
+    TransientRunnerError,
     run_command,
 )
 
@@ -33,11 +34,13 @@ class FakeExecutor:
         checked_out_commit: str = COMMIT,
         ruff_error: RunnerError | None = None,
         cleanup_result: CommandResult | None = None,
+        checkout_result: CommandResult | None = None,
     ):
         self.ruff_result = ruff_result
         self.checked_out_commit = checked_out_commit
         self.ruff_error = ruff_error
         self.cleanup_result = cleanup_result or CommandResult(0, "", "")
+        self.checkout_result = checkout_result
         self.calls: list[tuple[list[str], Path | None, int]] = []
 
     def __call__(
@@ -56,6 +59,8 @@ class FakeExecutor:
             cwd.mkdir(parents=True, exist_ok=True)
         if args[-2:] == ["rev-parse", "HEAD"]:
             return CommandResult(0, f"{self.checked_out_commit}\n", "")
+        if "fetch" in args and self.checkout_result is not None:
+            return self.checkout_result
         if args[:2] == ["docker", "run"] and self.ruff_error is not None:
             raise self.ruff_error
         if args[:2] == ["docker", "run"]:
@@ -319,8 +324,81 @@ def test_github_inspector_checks_the_exact_commit_and_rejects_oversized_blobs():
     ]
 
 
+@pytest.mark.parametrize("status_code", [429, 500, 503])
+def test_github_inspector_marks_rate_limits_and_server_failures_transient(
+    status_code: int,
+):
+    inspector = GitHubRepositoryInspector(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(status_code, json={"message": "retry"})
+        )
+    )
+
+    with pytest.raises(TransientRunnerError, match="temporarily unavailable"):
+        inspector(
+            owner="Project-N-E-K-O",
+            repository="n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            max_files=10,
+            max_bytes=50,
+            max_metadata_bytes=10_000,
+            timeout_seconds=1,
+        )
+
+
+def test_github_inspector_keeps_client_rejection_permanent():
+    inspector = GitHubRepositoryInspector(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(404, json={"message": "missing"})
+        )
+    )
+
+    with pytest.raises(RunnerError, match="request was rejected") as captured:
+        inspector(
+            owner="Project-N-E-K-O",
+            repository="n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            max_files=10,
+            max_bytes=50,
+            max_metadata_bytes=10_000,
+            timeout_seconds=1,
+        )
+
+    assert not isinstance(captured.value, TransientRunnerError)
+
+
+def test_github_inspector_marks_transport_timeout_transient():
+    def timeout(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("temporary timeout")
+
+    inspector = GitHubRepositoryInspector(transport=httpx.MockTransport(timeout))
+
+    with pytest.raises(TransientRunnerError, match="temporarily unavailable"):
+        inspector(
+            owner="Project-N-E-K-O",
+            repository="n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            max_files=10,
+            max_bytes=50,
+            max_metadata_bytes=10_000,
+            timeout_seconds=1,
+        )
+
+
+def test_command_executor_keeps_resource_boundary_timeout_permanent():
+    with pytest.raises(RunnerError, match="timed out") as captured:
+        run_command(
+            [sys.executable, "-c", "import time; time.sleep(2)"],
+            cwd=None,
+            timeout_seconds=1,
+            max_stdout_bytes=100,
+            max_stderr_bytes=100,
+        )
+    assert not isinstance(captured.value, TransientRunnerError)
+
+
 def test_command_executor_stops_reading_when_stdout_exceeds_the_hard_limit():
-    with pytest.raises(RunnerError, match="resource boundary"):
+    with pytest.raises(RunnerError, match="output limit") as captured:
         run_command(
             [sys.executable, "-c", "print('x' * 10000)"],
             cwd=None,
@@ -328,6 +406,18 @@ def test_command_executor_stops_reading_when_stdout_exceeds_the_hard_limit():
             max_stdout_bytes=100,
             max_stderr_bytes=100,
         )
+    assert not isinstance(captured.value, TransientRunnerError)
+
+
+def test_runner_keeps_ambiguous_checkout_command_failure_permanent():
+    executor = FakeExecutor(
+        ruff_result=CommandResult(0, "[]", ""),
+        checkout_result=CommandResult(128, "", "temporary upstream failure"),
+    )
+
+    with pytest.raises(RunnerError, match="checkout") as captured:
+        runner(executor).run(target(), external_run_id="manual-checkout-retry")
+    assert not isinstance(captured.value, TransientRunnerError)
 
 
 def test_runner_records_a_safe_error_and_removes_the_container_after_output_overflow():
@@ -339,21 +429,35 @@ def test_runner_records_a_safe_error_and_removes_the_container_after_output_over
     report = runner(executor).run(target(), external_run_id="manual-20260719-007")
 
     assert report.status is ReviewEvidenceStatus.ERROR
+    assert report.retryable is False
     assert report.findings[0].message == "Ruff exceeded the trusted execution boundary"
     cleanup = next(call[0] for call in executor.calls if call[0][:3] == ["docker", "rm", "--force"])
     assert cleanup[-1].startswith("neko-plugin-review-")
 
 
+def test_runner_marks_transient_ruff_execution_error_evidence_retryable():
+    executor = FakeExecutor(
+        ruff_result=CommandResult(0, "[]", ""),
+        ruff_error=TransientRunnerError("docker timed out"),
+    )
+
+    report = runner(executor).run(target(), external_run_id="manual-ruff-retry")
+
+    assert report.status is ReviewEvidenceStatus.ERROR
+    assert report.retryable is True
+
+
 def test_runner_records_error_evidence_when_the_container_cannot_be_removed():
     executor = FakeExecutor(
         ruff_result=CommandResult(0, "[]", ""),
-        ruff_error=RunnerError("untrusted output overflow"),
+        ruff_error=TransientRunnerError("docker timed out"),
         cleanup_result=CommandResult(1, "", "daemon refused cleanup"),
     )
 
     report = runner(executor).run(target(), external_run_id="manual-20260719-008")
 
     assert report.status is ReviewEvidenceStatus.ERROR
+    assert report.retryable is False
     assert report.findings[0].message == (
         "Ruff exceeded the trusted execution boundary and its isolated container "
         "could not be removed"

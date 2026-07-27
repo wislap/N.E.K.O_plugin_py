@@ -97,6 +97,7 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
         "plugin_review_workers",
     } <= tables
     assert "check_id" in job_columns
+    assert "next_attempt_at" in job_columns
     assert "check_id" in evidence_columns
     assert migrated_job_check == ("python.ruff",)
     assert migrated_evidence_check == ("python.ruff",)

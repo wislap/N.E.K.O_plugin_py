@@ -4,6 +4,7 @@ import {
   effectiveReviewWorkerHealth,
   reviewFailureRateLabel,
   reviewOperationsDataIsStale,
+  reviewQueueActivityLabel,
   reviewWorkerHealthLabel
 } from "../src/admin/reviewOperationsPresentation.js";
 
@@ -33,4 +34,20 @@ test("worker failure rate is shown as an operator-friendly percentage", () => {
   assert.equal(reviewFailureRateLabel(0), "0%");
   assert.equal(reviewFailureRateLabel(0.125), "13%");
   assert.equal(reviewFailureRateLabel(1), "100%");
+});
+
+test("worker operations identifies scheduled retries and their next time", () => {
+  assert.match(reviewQueueActivityLabel({
+    queued: 3,
+    running: 1,
+    retry_scheduled: 1,
+    next_retry_at: "2026-07-28T02:32:00Z"
+  }), /^3（自动重试 1） \/ 1 · 下次 .+$/);
+});
+
+test("worker operations remains compatible before retry metadata exists", () => {
+  assert.equal(reviewQueueActivityLabel({
+    queued: 2,
+    running: 0
+  }), "2 / 0");
 });

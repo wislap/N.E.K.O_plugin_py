@@ -362,7 +362,7 @@ draft → submitted → in_review → closed
 5. 未解决的 Critical 人工意见会阻止通过；Major 人工意见只能在填写理由后明确例外通过。
 5. 审核通过后创建或更新可发布的插件记录，驳回和重新打开操作均保留事件历史。
 
-当前版本以人工审核员作出最终结论，并通过统一审核门禁组合检查矩阵与人工审核意见。检查任务和证据使用稳定 `check_id`；现有 Ruff 数据迁移为 `python.ruff`。生产 catalog 当前只注册 Ruff；未来加入契约验证、安全扫描或 AI 前，必须先实现对应的 worker runner dispatch，不能只注册一个无法执行的 `check_id`。`REVIEW_AUTO_ENQUEUE_ON_SUBMIT` 控制首次正式提交，`REVIEW_AUTO_ENQUEUE_ON_REVISION` 控制带新仓库/ref/commit 的修订；两项可独立关闭，管理员仍可在审核工作区按检查行手动运行或重新运行当前快照。独立 worker 可以对公开 GitHub 插件仓库的精确 commit 执行 Ruff：源码只读挂载到无网络、零 capability、资源受限且镜像 digest 固定的容器，并强制使用 Market 维护且绑定 SHA-256 的隔离 policy，完成结果再经内部服务写入 evidence。投稿仓库自己的 Ruff 配置、ignore 文件、默认隐藏目录和 `noqa` 注释都不能覆盖审核规则。Market Web 进程只解析 commit 并持久化任务，不执行投稿代码，也没有对外提供可伪造审核结果的写入接口；AI Adapter 尚未接入。
+当前版本以人工审核员作出最终结论，并通过统一审核门禁组合检查矩阵与人工审核意见。检查任务和证据使用稳定 `check_id`；现有 Ruff 数据迁移为 `python.ruff`。生产 catalog 当前只注册 Ruff；未来加入契约验证、安全扫描或 AI 前，必须先实现对应的 worker runner dispatch，不能只注册一个无法执行的 `check_id`。`REVIEW_AUTO_ENQUEUE_ON_SUBMIT` 控制首次正式提交，`REVIEW_AUTO_ENQUEUE_ON_REVISION` 控制带新仓库/ref/commit 的修订；两项可独立关闭，管理员仍可在审核工作区按检查行手动运行或重新运行当前快照。独立 worker 可以对公开 GitHub 插件仓库的精确 commit 执行 Ruff：源码只读挂载到无网络、零 capability、资源受限且镜像 digest 固定的容器，并强制使用 Market 维护且绑定 SHA-256 的隔离 policy，完成结果再经内部服务写入 evidence。明确的基础设施瞬时故障会在同一任务上有限重试，默认最多尝试 3 次、间隔 30 秒；代码 findings、非法仓库或资源边界拒绝不会重试。中间失败不形成 evidence，最终运行异常才进入现有门禁与人工重跑流程。投稿仓库自己的 Ruff 配置、ignore 文件、默认隐藏目录和 `noqa` 注释都不能覆盖审核规则。Market Web 进程只解析 commit 并持久化任务，不执行投稿代码，也没有对外提供可伪造审核结果的写入接口；AI Adapter 尚未接入。
 
 审核历史采用有界保留：每个快照至少保留最近 3 次证据，豁免证据与已批准快照证据永久保留；终态任务和其余证据分别按配置的天数清理。Worker 启动时只清理由自己命名且已超过 24 小时的孤儿工作目录/子容器。Docker 构建缓存通过独立的 dry-run 优先脚本做有界回收，不触碰镜像、卷或容器，也不使用 `system prune -a`。
 
@@ -521,6 +521,8 @@ Market 管理后台只负责本站成员列表和 `is_active` 访问开关。权
 - `GITHUB_TOKEN`: GitHub Personal Access Token（用于私有仓库）
 - `REVIEW_AUTO_ENQUEUE_ON_SUBMIT`: 首次正式提交后自动创建确定性审核任务，默认关闭。
 - `REVIEW_AUTO_ENQUEUE_ON_REVISION`: 带新仓库/ref/commit 的修订自动创建任务，默认关闭；仅修改说明不会重复执行。
+- `REVIEW_JOB_MAX_ATTEMPTS`: 基础设施瞬时故障的总尝试次数（包含首次执行），默认 3。
+- `REVIEW_JOB_RETRY_DELAY_SECONDS`: 自动重试间隔秒数，默认 30。
 - `DATABASE_URL`: 数据库连接字符串（默认 SQLite）
 
 ## License

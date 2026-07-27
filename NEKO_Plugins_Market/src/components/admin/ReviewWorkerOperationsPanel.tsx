@@ -3,6 +3,7 @@ import {
   effectiveReviewWorkerHealth,
   reviewFailureRateLabel,
   reviewOperationsDataIsStale,
+  reviewQueueActivityLabel,
   reviewWorkerHealthClass,
   reviewWorkerHealthLabel
 } from "@/admin/reviewOperationsPresentation";
@@ -95,7 +96,7 @@ export function ReviewWorkerOperationsPanel({
           <Activity className="h-5 w-5 text-muted-foreground" />
           <Metric
             label="队列 / 运行"
-            value={`${operations.queue.queued} / ${operations.queue.running}`}
+            value={reviewQueueActivityLabel(operations.queue)}
           />
         </div>
         <div className="flex items-center gap-3">
