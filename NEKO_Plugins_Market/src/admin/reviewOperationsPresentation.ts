@@ -20,6 +20,14 @@ export function reviewFailureRateLabel(rate: number) {
   return `${Math.round(rate * 100)}%`;
 }
 
+export function reviewInfrastructureFailureSummary(
+  failed: number,
+  terminal: number,
+  rate: number
+) {
+  return `${failed} / ${terminal} · ${reviewFailureRateLabel(rate)}`;
+}
+
 type ReviewQueueActivity = {
   queued: number;
   running: number;

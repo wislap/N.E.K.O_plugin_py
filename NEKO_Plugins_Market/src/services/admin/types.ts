@@ -312,6 +312,7 @@ export interface ReviewOperations {
     running: number;
     completed_last_24h: number;
     failed_last_24h: number;
+    terminal_last_24h: number;
     failure_rate_last_24h: number;
     oldest_queued_at?: string | null;
     retry_scheduled?: number;

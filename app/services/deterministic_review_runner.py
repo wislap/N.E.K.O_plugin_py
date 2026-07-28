@@ -47,6 +47,10 @@ class RunnerError(RuntimeError):
     pass
 
 
+class CommandTimeoutError(RunnerError):
+    """A trusted command exceeded its wall-clock execution limit."""
+
+
 class TransientRunnerError(RunnerError):
     """A trusted infrastructure failure that may succeed on a finite retry."""
 
@@ -257,7 +261,7 @@ def run_command(
         while streams.get_map():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise RunnerError(
+                raise CommandTimeoutError(
                     f"trusted command timed out after {timeout_seconds} seconds"
                 )
             for key, _ in streams.select(timeout=min(remaining, 0.25)):
@@ -281,7 +285,7 @@ def run_command(
         if process.poll() is None:
             process.kill()
         process.wait(timeout=5)
-        raise RunnerError(
+        raise CommandTimeoutError(
             f"trusted command timed out after {timeout_seconds} seconds"
         ) from None
     finally:
@@ -462,13 +466,20 @@ class DeterministicReviewRunner:
             ],
         )
         for command in commands:
-            result = self.executor(
-                command,
-                cwd=workspace,
-                timeout_seconds=self.config.checkout_timeout_seconds,
-                max_stdout_bytes=self.config.max_stderr_bytes,
-                max_stderr_bytes=self.config.max_stderr_bytes,
-            )
+            try:
+                result = self.executor(
+                    command,
+                    cwd=workspace,
+                    timeout_seconds=self.config.checkout_timeout_seconds,
+                    max_stdout_bytes=self.config.max_stderr_bytes,
+                    max_stderr_bytes=self.config.max_stderr_bytes,
+                )
+            except CommandTimeoutError as error:
+                if "fetch" in command:
+                    raise TransientRunnerError(
+                        "GitHub checkout timed out temporarily"
+                    ) from error
+                raise
             if result.returncode != 0:
                 raise RunnerError("could not checkout the immutable plugin commit")
 

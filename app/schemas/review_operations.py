@@ -13,6 +13,7 @@ class ReviewQueueOperations(BaseModel):
     next_retry_at: datetime | None
     completed_last_24h: int
     failed_last_24h: int
+    terminal_last_24h: int
     failure_rate_last_24h: float
     oldest_queued_at: datetime | None
 

@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   effectiveReviewWorkerHealth,
   reviewFailureRateLabel,
+  reviewInfrastructureFailureSummary,
   reviewOperationsDataIsStale,
   reviewQueueActivityLabel,
   reviewWorkerHealthLabel
@@ -34,6 +35,12 @@ test("worker failure rate is shown as an operator-friendly percentage", () => {
   assert.equal(reviewFailureRateLabel(0), "0%");
   assert.equal(reviewFailureRateLabel(0.125), "13%");
   assert.equal(reviewFailureRateLabel(1), "100%");
+});
+
+test("worker operations shows the infrastructure failure numerator and real denominator", () => {
+  assert.equal(reviewInfrastructureFailureSummary(2, 5, 0.4), "2 / 5 · 40%");
+  assert.equal(reviewInfrastructureFailureSummary(0, 0, 0), "0 / 0 · 0%");
+  assert.equal(reviewInfrastructureFailureSummary(2, 5, 0.25), "2 / 5 · 25%");
 });
 
 test("worker operations identifies scheduled retries and their next time", () => {

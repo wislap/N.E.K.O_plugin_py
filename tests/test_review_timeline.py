@@ -220,7 +220,7 @@ async def test_timeline_limit_keeps_a_recent_failure_from_an_older_job(
         await login(client, owner.username),
         slug="timeline-limit",
     )
-    base = datetime(2026, 7, 28, 3, 0)
+    base = datetime.now(UTC).replace(tzinfo=None)
     old_failed = ReviewJob(
         snapshot_id=submitted["current_snapshot_id"],
         requested_by=owner.id,
