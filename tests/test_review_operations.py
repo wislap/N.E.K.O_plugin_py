@@ -126,6 +126,7 @@ async def test_admin_operations_reports_queue_throughput_and_failure_rate(
         "next_retry_at": (now + timedelta(minutes=5)).isoformat() + "Z",
         "completed_last_24h": 2,
         "failed_last_24h": 2,
+        "terminal_last_24h": 3,
         "failure_rate_last_24h": 2 / 3,
         "oldest_queued_at": (now - timedelta(minutes=20)).isoformat() + "Z",
     }

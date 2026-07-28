@@ -1,7 +1,7 @@
 import { Activity, Database, ServerCog, TimerReset } from "lucide-react";
 import {
   effectiveReviewWorkerHealth,
-  reviewFailureRateLabel,
+  reviewInfrastructureFailureSummary,
   reviewOperationsDataIsStale,
   reviewQueueActivityLabel,
   reviewWorkerHealthClass,
@@ -102,8 +102,12 @@ export function ReviewWorkerOperationsPanel({
         <div className="flex items-center gap-3">
           <TimerReset className="h-5 w-5 text-muted-foreground" />
           <Metric
-            label="24h 完成 / 基础设施失败"
-            value={`${operations.queue.completed_last_24h} / ${operations.queue.failed_last_24h} · ${reviewFailureRateLabel(operations.queue.failure_rate_last_24h)}`}
+            label="24h 平台执行异常（不含代码问题）"
+            value={reviewInfrastructureFailureSummary(
+              operations.queue.failed_last_24h,
+              operations.queue.terminal_last_24h,
+              operations.queue.failure_rate_last_24h
+            )}
           />
         </div>
         <div className="flex items-center gap-3">

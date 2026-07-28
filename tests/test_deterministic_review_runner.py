@@ -8,6 +8,7 @@ import pytest
 from app.models.plugin_submission import ReviewCommentSeverity
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
 from app.services.deterministic_review_runner import (
+    CommandTimeoutError,
     CommandResult,
     DeterministicReviewRunner,
     GitHubRepositoryInspector,
@@ -35,12 +36,14 @@ class FakeExecutor:
         ruff_error: RunnerError | None = None,
         cleanup_result: CommandResult | None = None,
         checkout_result: CommandResult | None = None,
+        checkout_error: RunnerError | None = None,
     ):
         self.ruff_result = ruff_result
         self.checked_out_commit = checked_out_commit
         self.ruff_error = ruff_error
         self.cleanup_result = cleanup_result or CommandResult(0, "", "")
         self.checkout_result = checkout_result
+        self.checkout_error = checkout_error
         self.calls: list[tuple[list[str], Path | None, int]] = []
 
     def __call__(
@@ -59,8 +62,11 @@ class FakeExecutor:
             cwd.mkdir(parents=True, exist_ok=True)
         if args[-2:] == ["rev-parse", "HEAD"]:
             return CommandResult(0, f"{self.checked_out_commit}\n", "")
-        if "fetch" in args and self.checkout_result is not None:
-            return self.checkout_result
+        if "fetch" in args:
+            if self.checkout_error is not None:
+                raise self.checkout_error
+            if self.checkout_result is not None:
+                return self.checkout_result
         if args[:2] == ["docker", "run"] and self.ruff_error is not None:
             raise self.ruff_error
         if args[:2] == ["docker", "run"]:
@@ -394,7 +400,20 @@ def test_command_executor_keeps_resource_boundary_timeout_permanent():
             max_stdout_bytes=100,
             max_stderr_bytes=100,
         )
+    assert isinstance(captured.value, CommandTimeoutError)
     assert not isinstance(captured.value, TransientRunnerError)
+
+
+def test_runner_marks_git_fetch_timeout_transient_after_the_commit_was_verified():
+    executor = FakeExecutor(
+        ruff_result=CommandResult(0, "[]", ""),
+        checkout_error=CommandTimeoutError("trusted command timed out after 90 seconds"),
+    )
+
+    with pytest.raises(TransientRunnerError, match="checkout timed out"):
+        runner(executor).run(target(), external_run_id="manual-checkout-timeout")
+
+    assert all(call[0][:2] != ["docker", "run"] for call in executor.calls)
 
 
 def test_command_executor_stops_reading_when_stdout_exceeds_the_hard_limit():
@@ -433,6 +452,18 @@ def test_runner_records_a_safe_error_and_removes_the_container_after_output_over
     assert report.findings[0].message == "Ruff exceeded the trusted execution boundary"
     cleanup = next(call[0] for call in executor.calls if call[0][:3] == ["docker", "rm", "--force"])
     assert cleanup[-1].startswith("neko-plugin-review-")
+
+
+def test_runner_keeps_ruff_command_timeout_permanent():
+    executor = FakeExecutor(
+        ruff_result=CommandResult(0, "[]", ""),
+        ruff_error=CommandTimeoutError("trusted command timed out after 120 seconds"),
+    )
+
+    report = runner(executor).run(target(), external_run_id="manual-ruff-timeout")
+
+    assert report.status is ReviewEvidenceStatus.ERROR
+    assert report.retryable is False
 
 
 def test_runner_marks_transient_ruff_execution_error_evidence_retryable():
