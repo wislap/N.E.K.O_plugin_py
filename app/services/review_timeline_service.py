@@ -1,0 +1,458 @@
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.plugin_submission import (
+    PluginReviewEvent,
+    PluginSubmission,
+    PluginSubmissionSnapshot,
+    ReviewEventType,
+)
+from app.models.review_evidence import (
+    ReviewEvidenceFinding,
+    ReviewEvidenceRun,
+    ReviewEvidenceStatus,
+    ReviewEvidenceWaiver,
+)
+from app.models.review_job import ReviewJob, ReviewJobStatus
+from app.schemas.review_timeline import (
+    ReviewTimelineActor,
+    ReviewTimelineItem,
+    ReviewTimelineKind,
+    ReviewTimelineNextActor,
+)
+
+
+_EVENT_KINDS = {
+    ReviewEventType.DRAFT_CREATED: ReviewTimelineKind.DRAFT_CREATED,
+    ReviewEventType.DRAFT_UPDATED: ReviewTimelineKind.REVISION_CREATED,
+    ReviewEventType.SUBMITTED: ReviewTimelineKind.SUBMITTED,
+    ReviewEventType.REVIEW_STARTED: ReviewTimelineKind.REVIEW_STARTED,
+    ReviewEventType.COMMENTED: ReviewTimelineKind.COMMENTED,
+    ReviewEventType.COMMENT_UPDATED: ReviewTimelineKind.COMMENT_UPDATED,
+    ReviewEventType.COMMENT_RESOLVED: ReviewTimelineKind.COMMENT_RESOLVED,
+    ReviewEventType.COMMENT_REOPENED: ReviewTimelineKind.COMMENT_REOPENED,
+    ReviewEventType.APPROVED: ReviewTimelineKind.APPROVED,
+    ReviewEventType.REJECTED: ReviewTimelineKind.REJECTED,
+    ReviewEventType.CLOSED: ReviewTimelineKind.CLOSED,
+    ReviewEventType.REOPENED: ReviewTimelineKind.REOPENED,
+    ReviewEventType.WITHDRAWN: ReviewTimelineKind.WITHDRAWN,
+}
+
+_NEXT_ACTOR_BY_EVENT = {
+    ReviewEventType.DRAFT_CREATED: ReviewTimelineNextActor.AUTHOR,
+    ReviewEventType.SUBMITTED: ReviewTimelineNextActor.SYSTEM,
+    ReviewEventType.DRAFT_UPDATED: ReviewTimelineNextActor.SYSTEM,
+    ReviewEventType.REVIEW_STARTED: ReviewTimelineNextActor.REVIEWER,
+    ReviewEventType.COMMENT_RESOLVED: ReviewTimelineNextActor.REVIEWER,
+    ReviewEventType.APPROVED: ReviewTimelineNextActor.NONE,
+    ReviewEventType.REJECTED: ReviewTimelineNextActor.NONE,
+    ReviewEventType.CLOSED: ReviewTimelineNextActor.NONE,
+    ReviewEventType.REOPENED: ReviewTimelineNextActor.REVIEWER,
+    ReviewEventType.WITHDRAWN: ReviewTimelineNextActor.NONE,
+}
+
+_SORT_ORDER = {
+    ReviewTimelineKind.DRAFT_CREATED: 10,
+    ReviewTimelineKind.REVISION_CREATED: 20,
+    ReviewTimelineKind.SUBMITTED: 30,
+    ReviewTimelineKind.CHECK_QUEUED: 40,
+    ReviewTimelineKind.CHECK_STARTED: 50,
+    ReviewTimelineKind.CHECK_COMPLETED: 60,
+    ReviewTimelineKind.CHECK_FAILED: 60,
+    ReviewTimelineKind.REVIEW_STARTED: 70,
+    ReviewTimelineKind.COMMENTED: 80,
+    ReviewTimelineKind.COMMENT_UPDATED: 81,
+    ReviewTimelineKind.COMMENT_RESOLVED: 82,
+    ReviewTimelineKind.COMMENT_REOPENED: 83,
+    ReviewTimelineKind.WAIVER_CREATED: 90,
+    ReviewTimelineKind.WAIVER_REVOKED: 91,
+    ReviewTimelineKind.APPROVED: 100,
+    ReviewTimelineKind.REJECTED: 100,
+    ReviewTimelineKind.CLOSED: 100,
+    ReviewTimelineKind.REOPENED: 100,
+    ReviewTimelineKind.WITHDRAWN: 100,
+}
+
+
+class ReviewTimelineService:
+    """Project persisted review facts into one read-only chronological stream."""
+
+    async def list_for_submission(
+        self,
+        db: AsyncSession,
+        *,
+        submission: PluginSubmission,
+        include_internal_details: bool,
+        limit: int = 200,
+    ) -> list[ReviewTimelineItem]:
+        snapshot_ids = list(
+            (
+                await db.scalars(
+                    select(PluginSubmissionSnapshot.id).where(
+                        PluginSubmissionSnapshot.submission_id == submission.id
+                    )
+                )
+            ).all()
+        )
+        source_limit = limit + 1
+        items: list[ReviewTimelineItem] = []
+        items.extend(await self._event_items(db, submission, limit=source_limit))
+        if snapshot_ids:
+            items.extend(
+                await self._job_items(
+                    db,
+                    submission=submission,
+                    snapshot_ids=snapshot_ids,
+                    include_internal_details=include_internal_details,
+                    limit=source_limit,
+                )
+            )
+            items.extend(
+                await self._evidence_items(
+                    db,
+                    submission=submission,
+                    snapshot_ids=snapshot_ids,
+                    limit=source_limit,
+                )
+            )
+            items.extend(
+                await self._waiver_items(
+                    db,
+                    submission=submission,
+                    snapshot_ids=snapshot_ids,
+                    limit=source_limit,
+                )
+            )
+        items.sort(
+            key=lambda item: (
+                item.occurred_at,
+                _SORT_ORDER[item.kind],
+                item.id,
+            )
+        )
+        return items[-limit:]
+
+    async def _event_items(
+        self,
+        db: AsyncSession,
+        submission: PluginSubmission,
+        *,
+        limit: int,
+    ) -> list[ReviewTimelineItem]:
+        events = list(
+            (
+                await db.scalars(
+                    select(PluginReviewEvent)
+                    .where(PluginReviewEvent.submission_id == submission.id)
+                    .order_by(
+                        PluginReviewEvent.created_at.desc(),
+                        PluginReviewEvent.id.desc(),
+                    )
+                    .limit(limit)
+                )
+            ).all()
+        )
+        return [self._event_item(submission, event) for event in events]
+
+    async def _job_items(
+        self,
+        db: AsyncSession,
+        *,
+        submission: PluginSubmission,
+        snapshot_ids: Iterable[int],
+        include_internal_details: bool,
+        limit: int,
+    ) -> list[ReviewTimelineItem]:
+        queued_jobs = list(
+            (
+                await db.scalars(
+                    select(ReviewJob)
+                    .where(ReviewJob.snapshot_id.in_(snapshot_ids))
+                    .order_by(ReviewJob.created_at.desc(), ReviewJob.id.desc())
+                    .limit(limit)
+                )
+            ).all()
+        )
+        started_jobs = list(
+            (
+                await db.scalars(
+                    select(ReviewJob)
+                    .where(
+                        ReviewJob.snapshot_id.in_(snapshot_ids),
+                        ReviewJob.started_at.is_not(None),
+                    )
+                    .order_by(ReviewJob.started_at.desc(), ReviewJob.id.desc())
+                    .limit(limit)
+                )
+            ).all()
+        )
+        failed_jobs = list(
+            (
+                await db.scalars(
+                    select(ReviewJob)
+                    .where(
+                        ReviewJob.snapshot_id.in_(snapshot_ids),
+                        ReviewJob.status == ReviewJobStatus.FAILED,
+                    )
+                    .order_by(ReviewJob.completed_at.desc(), ReviewJob.id.desc())
+                    .limit(limit)
+                )
+            ).all()
+        )
+        items = [
+            ReviewTimelineItem(
+                id=f"job:{job.id}:queued",
+                kind=ReviewTimelineKind.CHECK_QUEUED,
+                occurred_at=job.created_at,
+                actor_role=self._actor_role(submission, job.requested_by),
+                actor_id=job.requested_by,
+                next_actor=ReviewTimelineNextActor.SYSTEM,
+                submission_id=submission.id,
+                snapshot_id=job.snapshot_id,
+                check_id=job.check_id,
+                source_id=job.id,
+                metadata={"attempt_count": job.attempt_count},
+            )
+            for job in queued_jobs
+        ]
+        items.extend(
+            [
+                ReviewTimelineItem(
+                    id=f"job:{job.id}:started",
+                    kind=ReviewTimelineKind.CHECK_STARTED,
+                    occurred_at=job.started_at,
+                    actor_role=ReviewTimelineActor.SYSTEM,
+                    next_actor=ReviewTimelineNextActor.SYSTEM,
+                    submission_id=submission.id,
+                    snapshot_id=job.snapshot_id,
+                    check_id=job.check_id,
+                    source_id=job.id,
+                    metadata={"attempt_count": job.attempt_count},
+                )
+                for job in started_jobs
+                if job.started_at is not None
+            ]
+        )
+        items.extend(
+            [
+                ReviewTimelineItem(
+                    id=f"job:{job.id}:failed",
+                    kind=ReviewTimelineKind.CHECK_FAILED,
+                    occurred_at=job.completed_at or job.updated_at,
+                    actor_role=ReviewTimelineActor.SYSTEM,
+                    next_actor=ReviewTimelineNextActor.REVIEWER,
+                    submission_id=submission.id,
+                    snapshot_id=job.snapshot_id,
+                    check_id=job.check_id,
+                    source_id=job.id,
+                    outcome=ReviewJobStatus.FAILED.value,
+                    detail=job.failure_message if include_internal_details else None,
+                    metadata={"attempt_count": job.attempt_count},
+                )
+                for job in failed_jobs
+            ]
+        )
+        return items
+
+    async def _evidence_items(
+        self,
+        db: AsyncSession,
+        *,
+        submission: PluginSubmission,
+        snapshot_ids: Iterable[int],
+        limit: int,
+    ) -> list[ReviewTimelineItem]:
+        rows = (
+            await db.execute(
+                select(ReviewEvidenceRun, func.count(ReviewEvidenceFinding.id))
+                .outerjoin(
+                    ReviewEvidenceFinding,
+                    ReviewEvidenceFinding.run_id == ReviewEvidenceRun.id,
+                )
+                .where(ReviewEvidenceRun.snapshot_id.in_(snapshot_ids))
+                .group_by(ReviewEvidenceRun.id)
+                .order_by(
+                    ReviewEvidenceRun.completed_at.desc(),
+                    ReviewEvidenceRun.id.desc(),
+                )
+                .limit(limit)
+            )
+        ).all()
+        return [
+            ReviewTimelineItem(
+                id=f"evidence:{run.id}:completed",
+                kind=ReviewTimelineKind.CHECK_COMPLETED,
+                occurred_at=run.completed_at,
+                actor_role=ReviewTimelineActor.SYSTEM,
+                next_actor=self._next_actor_for_evidence(
+                    run.status,
+                    reviewer_assigned=bool(
+                        submission.current_review_case
+                        and submission.current_review_case.opened_by
+                    ),
+                ),
+                submission_id=submission.id,
+                snapshot_id=run.snapshot_id,
+                check_id=run.check_id,
+                source_id=run.id,
+                outcome=run.status.value,
+                finding_count=finding_count,
+                metadata={
+                    "source": run.source.value,
+                    "provider": run.provider,
+                },
+            )
+            for run, finding_count in rows
+        ]
+
+    async def _waiver_items(
+        self,
+        db: AsyncSession,
+        *,
+        submission: PluginSubmission,
+        snapshot_ids: Iterable[int],
+        limit: int,
+    ) -> list[ReviewTimelineItem]:
+        created_rows = (
+            await db.execute(
+                select(ReviewEvidenceWaiver, ReviewEvidenceRun)
+                .join(
+                    ReviewEvidenceRun,
+                    ReviewEvidenceRun.id == ReviewEvidenceWaiver.evidence_run_id,
+                )
+                .where(ReviewEvidenceRun.snapshot_id.in_(snapshot_ids))
+                .order_by(
+                    ReviewEvidenceWaiver.created_at.desc(),
+                    ReviewEvidenceWaiver.id.desc(),
+                )
+                .limit(limit)
+            )
+        ).all()
+        revoked_rows = (
+            await db.execute(
+                select(ReviewEvidenceWaiver, ReviewEvidenceRun)
+                .join(
+                    ReviewEvidenceRun,
+                    ReviewEvidenceRun.id == ReviewEvidenceWaiver.evidence_run_id,
+                )
+                .where(
+                    ReviewEvidenceRun.snapshot_id.in_(snapshot_ids),
+                    ReviewEvidenceWaiver.revoked_at.is_not(None),
+                )
+                .order_by(
+                    ReviewEvidenceWaiver.revoked_at.desc(),
+                    ReviewEvidenceWaiver.id.desc(),
+                )
+                .limit(limit)
+            )
+        ).all()
+        items = [
+            ReviewTimelineItem(
+                id=f"waiver:{waiver.id}:created",
+                kind=ReviewTimelineKind.WAIVER_CREATED,
+                occurred_at=waiver.created_at,
+                actor_role=self._actor_role(submission, waiver.actor_id),
+                actor_id=waiver.actor_id,
+                next_actor=ReviewTimelineNextActor.REVIEWER,
+                submission_id=submission.id,
+                snapshot_id=run.snapshot_id,
+                check_id=run.check_id,
+                source_id=waiver.id,
+                metadata={
+                    "evidence_run_id": waiver.evidence_run_id,
+                    "reason": waiver.reason,
+                },
+            )
+            for waiver, run in created_rows
+        ]
+        items.extend(
+            [
+                ReviewTimelineItem(
+                    id=f"waiver:{waiver.id}:revoked",
+                    kind=ReviewTimelineKind.WAIVER_REVOKED,
+                    occurred_at=waiver.revoked_at,
+                    actor_role=self._actor_role(
+                        submission,
+                        waiver.revoked_by,
+                    ),
+                    actor_id=waiver.revoked_by,
+                    next_actor=ReviewTimelineNextActor.AUTHOR,
+                    submission_id=submission.id,
+                    snapshot_id=run.snapshot_id,
+                    check_id=run.check_id,
+                    source_id=waiver.id,
+                    metadata={"evidence_run_id": waiver.evidence_run_id},
+                )
+                for waiver, run in revoked_rows
+                if waiver.revoked_at is not None
+            ]
+        )
+        return items
+
+    @staticmethod
+    def _event_item(
+        submission: PluginSubmission,
+        event: PluginReviewEvent,
+    ) -> ReviewTimelineItem:
+        metadata: dict[str, Any] = dict(event.payload or {})
+        snapshot_id = metadata.get("snapshot_id")
+        next_actor = _NEXT_ACTOR_BY_EVENT.get(event.event_type)
+        if event.event_type in {
+            ReviewEventType.COMMENTED,
+            ReviewEventType.COMMENT_UPDATED,
+            ReviewEventType.COMMENT_REOPENED,
+        }:
+            severity = metadata.get("severity")
+            if severity in {"critical", "major"}:
+                next_actor = ReviewTimelineNextActor.AUTHOR
+            elif severity in {"minor", "nitpick"}:
+                next_actor = ReviewTimelineNextActor.REVIEWER
+            else:
+                next_actor = None
+        return ReviewTimelineItem(
+            id=f"event:{event.id}",
+            kind=_EVENT_KINDS[event.event_type],
+            occurred_at=event.created_at,
+            actor_role=ReviewTimelineService._actor_role(
+                submission,
+                event.actor_id,
+            ),
+            actor_id=event.actor_id,
+            next_actor=next_actor,
+            submission_id=submission.id,
+            snapshot_id=snapshot_id if isinstance(snapshot_id, int) else None,
+            case_id=event.case_id,
+            source_id=event.id,
+            metadata=metadata,
+        )
+
+    @staticmethod
+    def _actor_role(
+        submission: PluginSubmission,
+        actor_id: int | None,
+    ) -> ReviewTimelineActor:
+        if actor_id is None:
+            return ReviewTimelineActor.SYSTEM
+        if actor_id == submission.author_id:
+            return ReviewTimelineActor.AUTHOR
+        return ReviewTimelineActor.REVIEWER
+
+    @staticmethod
+    def _next_actor_for_evidence(
+        status: ReviewEvidenceStatus,
+        *,
+        reviewer_assigned: bool,
+    ) -> ReviewTimelineNextActor | None:
+        if status == ReviewEvidenceStatus.FAILED:
+            return ReviewTimelineNextActor.AUTHOR
+        if reviewer_assigned:
+            return ReviewTimelineNextActor.REVIEWER
+        return None
+
+
+review_timeline_service = ReviewTimelineService()

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   CheckCircle2,
   CircleDot,
@@ -25,6 +26,8 @@ import { ReviewEvidencePanel } from "@/components/admin/ReviewEvidencePanel";
 import { ReviewCheckMatrixPanel } from "@/components/admin/ReviewCheckMatrixPanel";
 import { ReviewWorkerOperationsPanel } from "@/components/admin/ReviewWorkerOperationsPanel";
 import { ReviewApprovalGatePanel } from "@/components/admin/ReviewApprovalGatePanel";
+import { ReviewFindingDiffPanel } from "@/components/review/ReviewFindingDiffPanel";
+import { ReviewTimeline } from "@/components/review/ReviewTimeline";
 import type { ReviewComment, ReviewCommentPayload, ReviewSubmission } from "@/services/adminApi";
 import { notifySuccess, reportError } from "@/lib/error-reporting";
 import {
@@ -33,15 +36,21 @@ import {
   reviewSubmissionWaitLabel
 } from "@/admin/reviewWorkspacePresentation";
 import {
+  activeReviewSubmissionId,
+  linkedReviewSubmissionId,
+} from "@/admin/reviewWorkspaceSelection";
+import {
   REVIEW_WORKSPACE_LIST_PARAMS,
   usePrefetchReviewSubmission,
   useReviewApprovalGate,
   useReviewCheckMatrix,
   useReviewEvidence,
+  useReviewFindingDiff,
   useReviewOperations,
   useReviewMutations,
   useReviewSubmission,
-  useReviewSubmissions
+  useReviewSubmissions,
+  useReviewTimeline
 } from "@/admin/reviewQueries";
 
 const SELECTED_SUBMISSION_STORAGE_KEY = "neko.admin.review.selectedSubmissionId";
@@ -137,9 +146,14 @@ function ReviewQueueItem({
 }
 
 export default function ReviewWorkspace() {
+  const [searchParams] = useSearchParams();
+  const linkedSubmissionId = linkedReviewSubmissionId(searchParams.get("submission"));
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"all" | ReviewSubmission["status"]>("all");
   const [selectedId, setSelectedId] = useState<number | null>(() => {
+    if (linkedSubmissionId !== null) {
+      return linkedSubmissionId;
+    }
     if (typeof window === "undefined") return null;
     const storedValue = Number(window.localStorage.getItem(SELECTED_SUBMISSION_STORAGE_KEY));
     return Number.isFinite(storedValue) && storedValue > 0 ? storedValue : null;
@@ -169,10 +183,13 @@ export default function ReviewWorkspace() {
   const operationsQuery = useReviewOperations();
   const submissions = useMemo(() => submissionsQuery.data?.items ?? [], [submissionsQuery.data?.items]);
   const prefetchSubmission = usePrefetchReviewSubmission();
-  const activeSelectedId = selectedId && submissions.some((submission) => submission.id === selectedId)
-    ? selectedId
-    : submissions[0]?.id ?? null;
+  const activeSelectedId = activeReviewSubmissionId(
+    linkedSubmissionId ?? selectedId,
+    submissions.map((submission) => submission.id),
+  );
   const detailQuery = useReviewSubmission(activeSelectedId);
+  const timelineQuery = useReviewTimeline(activeSelectedId);
+  const { refetch: refetchTimeline } = timelineQuery;
   const detail = detailQuery.data ?? null;
   const mutations = useReviewMutations(activeSelectedId);
   const approvalGateQuery = useReviewApprovalGate(activeSelectedId);
@@ -186,6 +203,8 @@ export default function ReviewWorkspace() {
   const comments = currentCase?.comments ?? [];
   const snapshot = detail?.current_snapshot;
   const evidenceQuery = useReviewEvidence(activeSelectedId, snapshot?.id ?? null);
+  const findingDiffQuery = useReviewFindingDiff(activeSelectedId, snapshot?.id ?? null);
+  const { refetch: refetchFindingDiff } = findingDiffQuery;
   const { refetch: refetchEvidence } = evidenceQuery;
   const checkMatrixQuery = useReviewCheckMatrix(activeSelectedId, snapshot?.id ?? null);
   const selectedProgress = reviewProgressPresentation({
@@ -199,7 +218,11 @@ export default function ReviewWorkspace() {
   ) ?? null;
   const evidenceRuns = evidenceQuery.data?.runs ?? [];
   const isBusy = Object.values(mutations).some((mutation) => mutation.isPending);
-  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching || evidenceQuery.isFetching || checkMatrixQuery.isFetching || approvalGateQuery.isFetching || operationsQuery.isFetching;
+  const isSynchronizing = submissionsQuery.isFetching || detailQuery.isFetching
+    || timelineQuery.isFetching
+    || evidenceQuery.isFetching || findingDiffQuery.isFetching
+    || checkMatrixQuery.isFetching || approvalGateQuery.isFetching
+    || operationsQuery.isFetching;
   const matrixSignal = checkMatrixQuery.data?.checks
     .map((check) => `${check.check_id}:${check.execution_state}:${check.conclusion ?? ""}:${check.job_id ?? ""}:${check.evidence_run_id ?? ""}`)
     .join(",") ?? "";
@@ -209,15 +232,26 @@ export default function ReviewWorkspace() {
     void refetchApprovalGate();
     if (checkMatrixQuery.data?.checks.some((check) => check.evidence_run_id)) {
       void refetchEvidence();
+      void refetchFindingDiff();
     }
-  }, [checkMatrixQuery.data?.checks, matrixSignal, refetchApprovalGate, refetchEvidence]);
+    void refetchTimeline();
+  }, [
+    checkMatrixQuery.data?.checks,
+    matrixSignal,
+    refetchApprovalGate,
+    refetchEvidence,
+    refetchFindingDiff,
+    refetchTimeline
+  ]);
 
   const synchronize = async () => {
     await Promise.all([
       submissionsQuery.refetch(),
       activeSelectedId ? detailQuery.refetch() : Promise.resolve(),
+      activeSelectedId ? timelineQuery.refetch() : Promise.resolve(),
       activeSelectedId ? approvalGateQuery.refetch() : Promise.resolve(),
       activeSelectedId && snapshot?.id ? evidenceQuery.refetch() : Promise.resolve(),
+      activeSelectedId && snapshot?.id ? findingDiffQuery.refetch() : Promise.resolve(),
       activeSelectedId && snapshot?.id ? checkMatrixQuery.refetch() : Promise.resolve(),
       operationsQuery.refetch(),
     ]);
@@ -453,10 +487,22 @@ export default function ReviewWorkspace() {
                 }}
               />
 
+              <ReviewFindingDiffPanel
+                diff={findingDiffQuery.data}
+                isLoading={findingDiffQuery.isLoading}
+                isError={findingDiffQuery.isError}
+              />
+
               <ReviewEvidencePanel
                 runs={evidenceRuns}
                 isLoading={evidenceQuery.isLoading}
                 isError={evidenceQuery.isError}
+              />
+
+              <ReviewTimeline
+                items={timelineQuery.data ?? []}
+                isLoading={timelineQuery.isLoading}
+                isError={timelineQuery.isError}
               />
 
               <Card>

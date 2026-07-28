@@ -21,6 +21,10 @@ from app.services.review_evidence_service import (
 )
 from app.services.transactions import commit_or_rollback
 from app.services.review_check_catalog import review_check_catalog
+from app.services.review_notification_service import (
+    ReviewNotificationService,
+    review_notification_service,
+)
 
 
 ACTIVE_JOB_STATUSES = (ReviewJobStatus.QUEUED, ReviewJobStatus.RUNNING)
@@ -35,8 +39,10 @@ class ReviewJobService:
         self,
         *,
         evidence_service: ReviewEvidenceService = review_evidence_service,
+        notification_service: ReviewNotificationService = review_notification_service,
     ):
         self.evidence_service = evidence_service
+        self.notification_service = notification_service
 
     async def enqueue(
         self,
@@ -167,6 +173,13 @@ class ReviewJobService:
                 ReviewJob.attempt_count >= max_attempts,
             ),
         )
+        exhausted_jobs = list(
+            (
+                await db.execute(
+                    select(ReviewJob.id, ReviewJob.snapshot_id).where(exhausted)
+                )
+            ).all()
+        )
         await db.execute(
             update(ReviewJob)
             .where(exhausted)
@@ -184,6 +197,12 @@ class ReviewJobService:
                 updated_at=claimed_at,
             )
         )
+        for exhausted_job_id, snapshot_id in exhausted_jobs:
+            await self.notification_service.automated_job_failed(
+                db,
+                snapshot_id=snapshot_id,
+                job_id=exhausted_job_id,
+            )
         await db.commit()
         claimable = or_(
             and_(
@@ -295,6 +314,7 @@ class ReviewJobService:
         failure_message = message.strip()
         if not failure_message or len(failure_message) > 2000:
             raise ValueError("review job failure message is missing or too long")
+        job = await self._get(db, job_id)
         completed_at = self._database_time(now)
         result = await db.execute(
             update(ReviewJob)
@@ -318,6 +338,11 @@ class ReviewJobService:
         if result.rowcount != 1:
             await db.rollback()
             raise ReviewJobLeaseLost("review job lease is no longer owned by this worker")
+        await self.notification_service.automated_job_failed(
+            db,
+            snapshot_id=job.snapshot_id,
+            job_id=job.id,
+        )
         await db.commit()
         return await self._get(db, job_id)
 
@@ -369,6 +394,13 @@ class ReviewJobService:
                 raise ReviewJobLeaseLost(
                     "review job lease is no longer owned by this worker"
                 )
+            await self.notification_service.automated_check_finished(
+                db,
+                submission_id=snapshot.submission_id,
+                evidence_run_id=evidence.id,
+                check_id=job.check_id,
+                status=report.status,
+            )
             await db.commit()
         except Exception:
             await db.rollback()

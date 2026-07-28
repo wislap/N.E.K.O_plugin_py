@@ -52,6 +52,10 @@ from app.services.review_job_service import ReviewJobService
 from app.services.review_check_matrix import ReviewCheckMatrixService, review_check_matrix_service
 from app.services.review_approval_policy import ReviewApprovalPolicy, review_approval_policy
 from app.services.review_comment_summary import summarize_review_comments
+from app.services.review_notification_service import (
+    ReviewNotificationService,
+    review_notification_service,
+)
 from app.utils.plugin_validator import PluginValidator, validate_plugin_repo
 
 
@@ -92,11 +96,13 @@ class SubmissionReviewService:
         auto_enqueue_on_submit: bool | None = None,
         auto_enqueue_on_revision: bool | None = None,
         check_matrix_service: ReviewCheckMatrixService = review_check_matrix_service,
+        notification_service: ReviewNotificationService = review_notification_service,
     ):
         self.repository_target_resolver = target_resolver
         self.review_job_service = review_job_service or ReviewJobService()
         self.approval_policy = approval_policy
         self.check_matrix_service = check_matrix_service
+        self.notification_service = notification_service
         # Draft creation is low volume. Serializing this short check-and-insert
         # section closes the concurrent double-submit window in the single
         # Market backend process without pretending a cross-table SQLite
@@ -385,6 +391,12 @@ class SubmissionReviewService:
                 event_type=ReviewEventType.REVIEW_STARTED,
                 payload={"note": note, "snapshot_id": submission.current_snapshot_id},
             )
+            await self.notification_service.review_started(
+                db,
+                submission=submission,
+                reviewer_id=reviewer_id,
+                case_id=review_case.id,
+            )
         return await self._reload_submission(db, submission.id)
 
     async def add_comment(
@@ -416,6 +428,16 @@ class SubmissionReviewService:
                 event_type=ReviewEventType.COMMENTED,
                 payload={"comment_id": comment.id, "severity": data.severity.value},
             )
+            if data.severity in {
+                ReviewCommentSeverity.CRITICAL,
+                ReviewCommentSeverity.MAJOR,
+            }:
+                await self.notification_service.blocking_comment(
+                    db,
+                    submission_id=review_case.submission_id,
+                    actor_id=actor_id,
+                    comment_id=comment.id,
+                )
         await db.refresh(comment)
         return comment
 
@@ -447,7 +469,10 @@ class SubmissionReviewService:
                 case_id=review_case.id,
                 actor_id=actor_id,
                 event_type=ReviewEventType.COMMENT_UPDATED,
-                payload={"comment_id": comment.id},
+                payload={
+                    "comment_id": comment.id,
+                    "severity": comment.severity.value,
+                },
             )
         await db.refresh(comment)
         return comment
@@ -469,14 +494,29 @@ class SubmissionReviewService:
             comment.resolved_by = actor_id if resolved else None
             comment.resolved_at = utc_now() if resolved else None
             comment.updated_at = utc_now()
-            self._add_event(
+            event = self._add_event(
                 db,
                 submission_id=review_case.submission_id,
                 case_id=review_case.id,
                 actor_id=actor_id,
                 event_type=ReviewEventType.COMMENT_RESOLVED if resolved else ReviewEventType.COMMENT_REOPENED,
-                payload={"comment_id": comment.id},
+                payload={
+                    "comment_id": comment.id,
+                    "severity": comment.severity.value,
+                },
             )
+            if not resolved and comment.severity in {
+                ReviewCommentSeverity.CRITICAL,
+                ReviewCommentSeverity.MAJOR,
+            }:
+                await db.flush()
+                await self.notification_service.blocking_comment(
+                    db,
+                    submission_id=review_case.submission_id,
+                    actor_id=actor_id,
+                    comment_id=comment.id,
+                    reopened_event_id=event.id,
+                )
         await db.refresh(comment)
         return comment
 
@@ -534,6 +574,13 @@ class SubmissionReviewService:
                     if force and gate.override_allowed
                     else [],
                 },
+            )
+            await self.notification_service.concluded(
+                db,
+                submission=submission,
+                actor_id=actor_id,
+                case_id=review_case.id,
+                decision=ReviewDecision.APPROVED,
             )
         return await self._reload_submission(db, submission.id)
 
@@ -605,6 +652,12 @@ class SubmissionReviewService:
                 actor_id=actor_id,
                 event_type=ReviewEventType.REOPENED,
                 payload={"note": note},
+            )
+            await self.notification_service.review_started(
+                db,
+                submission=submission,
+                reviewer_id=actor_id,
+                case_id=review_case.id,
             )
         return await self._reload_submission(db, submission.id)
 
@@ -961,6 +1014,13 @@ class SubmissionReviewService:
                 actor_id=actor_id,
                 event_type=event_type,
                 payload={"summary": summary},
+            )
+            await self.notification_service.concluded(
+                db,
+                submission=submission,
+                actor_id=actor_id,
+                case_id=review_case.id,
+                decision=decision,
             )
         return await self._reload_submission(db, submission.id)
 

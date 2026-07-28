@@ -28,6 +28,10 @@ import { notificationsApi } from '@/services/notifications';
 import type { CurrentUser as ApiUser, Notification } from '@/services/types';
 import { adminApi, hasAnyAdminAccess } from '@/services/adminApi';
 import { logError, reportError } from '@/lib/error-reporting';
+import {
+  notificationStateAfterDismiss,
+  stopNotificationDismissEvent
+} from '@/lib/notification-dismissal';
 
 const AUTH_CHECK_TIMEOUT_MS = 5000;
 
@@ -282,6 +286,29 @@ export function Header() {
 
     if (notification.target_url) {
       navigate(notification.target_url);
+    }
+  };
+
+  const dismissNotification = async (notification: Notification) => {
+    try {
+      await notificationsApi.dismiss(notification.id);
+      setNotifications((items) => (
+        notificationStateAfterDismiss(items, 0, notification.id).notifications
+      ));
+      setUnreadCount((count) => (
+        notificationStateAfterDismiss([notification], count, notification.id).unreadCount
+      ));
+      window.dispatchEvent(new Event('notifications:changed'));
+    } catch (error) {
+      reportError(error, {
+        title: '通知关闭失败',
+        userMessage: '这条通知暂时无法关闭，请稍后重试。',
+        context: {
+          module: 'header',
+          action: 'dismissNotification',
+          notificationId: notification.id
+        }
+      });
     }
   };
 
@@ -610,17 +637,34 @@ export function Header() {
                         notifications.map((notification) => (
                           <DropdownMenuItem
                             key={notification.id}
-                            className="cursor-pointer items-start rounded-lg px-3 py-3 text-slate-300 focus:bg-white/10 focus:text-white"
+                            className="group cursor-pointer items-start rounded-lg px-3 py-3 text-slate-300 focus:bg-white/10 focus:text-white"
                             onClick={() => openNotification(notification)}
                           >
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                {!notification.is_read && (
-                                  <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
-                                )}
-                                <span className="truncate text-sm font-medium text-white">
-                                  {notification.title}
-                                </span>
+                              <div className="flex items-start gap-2">
+                                <div className="flex min-w-0 flex-1 items-center gap-2">
+                                  {!notification.is_read && (
+                                    <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                                  )}
+                                  <span className="truncate text-sm font-medium text-white">
+                                    {notification.title}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  aria-label={`关闭通知：${notification.title}`}
+                                  title="关闭这条通知"
+                                  className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-500 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                                  onPointerDown={(event) => {
+                                    stopNotificationDismissEvent(event);
+                                  }}
+                                  onClick={(event) => {
+                                    stopNotificationDismissEvent(event);
+                                    void dismissNotification(notification);
+                                  }}
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
                               </div>
                               {notification.content && (
                                 <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-400">

@@ -46,6 +46,8 @@ export type {
   ZonePayload
 } from "@/services/admin/types";
 
+export type { ReviewTimelineItem } from "@/services/reviewTimeline";
+
 export {
   canAccessAdminPermission,
   hasAnyAdminAccess

@@ -20,8 +20,12 @@ from app.schemas.submission_review_visibility import (
     AuthorReviewEvidenceCollection,
     AuthorReviewEvidenceRun,
 )
+from app.schemas.review_finding_diff import ReviewFindingDiff
+from app.schemas.review_timeline import ReviewTimelineItem
 from app.services.review_check_matrix import review_check_matrix_service
 from app.services.review_evidence_service import review_evidence_service
+from app.services.review_finding_diff_service import review_finding_diff_service
+from app.services.review_timeline_service import review_timeline_service
 from app.services.submission_review_service import (
     OpenSubmissionExistsError,
     SubmissionFilters,
@@ -107,6 +111,22 @@ async def get_submission_detail(
     return (await service.enrich_submissions_with_progress(db, [submission]))[0]
 
 
+@router.get("/{submission_id}/timeline", response_model=list[ReviewTimelineItem])
+async def get_submission_timeline(
+    submission_id: int,
+    limit: int = Query(200, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    submission = await _require_owned_submission(db, submission_id, current_user)
+    return await review_timeline_service.list_for_submission(
+        db,
+        submission=submission,
+        include_internal_details=False,
+        limit=limit,
+    )
+
+
 @router.get(
     "/{submission_id}/snapshots/{snapshot_id}/check-matrix",
     response_model=AuthorReviewCheckMatrix,
@@ -157,6 +177,27 @@ async def get_owned_snapshot_review_evidence(
         commit_sha=snapshot.resolved_commit,
         runs=[AuthorReviewEvidenceRun.model_validate(run) for run in runs],
     )
+
+
+@router.get(
+    "/{submission_id}/snapshots/{snapshot_id}/finding-diff",
+    response_model=ReviewFindingDiff,
+)
+async def get_owned_snapshot_review_finding_diff(
+    submission_id: int,
+    snapshot_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _require_owned_submission(db, submission_id, current_user)
+    comparison = await review_finding_diff_service.compare(
+        db,
+        submission_id=submission_id,
+        snapshot_id=snapshot_id,
+    )
+    if comparison is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    return comparison
 
 
 @router.put("/{submission_id}/draft", response_model=PluginSubmission)
