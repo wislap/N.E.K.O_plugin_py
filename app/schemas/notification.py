@@ -16,3 +16,4 @@ class Notification(BaseModel):
     is_read: bool
     created_at: datetime
     read_at: Optional[datetime] = None
+    dismissed_at: Optional[datetime] = None

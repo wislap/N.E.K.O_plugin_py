@@ -50,6 +50,23 @@ async def mark_notification_read(
     return notification
 
 
+@router.post("/{notification_id}/dismiss", response_model=Notification)
+async def dismiss_notification(
+    notification_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """关闭单条通知，同时保留审计记录。"""
+    notification = await NotificationService.dismiss(
+        db,
+        current_user.id,
+        notification_id,
+    )
+    if not notification:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="通知不存在")
+    return notification
+
+
 @router.post("/read-all", response_model=MessageResponse)
 async def mark_all_notifications_read(
     db: AsyncSession = Depends(get_db),

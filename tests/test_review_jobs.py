@@ -2,8 +2,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.notification import Notification
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
 from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob, ReviewJobStatus
@@ -144,6 +146,137 @@ async def test_reviewer_can_enqueue_one_active_job_for_an_immutable_snapshot(
     assert [job["id"] for job in listed.json()] == [first.json()["id"]]
 
 
+async def test_final_check_failure_notifies_author_and_infrastructure_failure_notifies_assigned_reviewer(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "job_notice_owner",
+        "job-notice-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "job_notice_reviewer",
+        "job-notice-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="job_notice_owner",
+        slug="job_notice",
+        commit_sha="8" * 40,
+    )
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}/start",
+        headers=auth("job_notice_reviewer"),
+        json={"note": "负责本次审核"},
+    )
+    assert started.status_code == 200
+    queued = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jobs",
+        headers=auth("job_notice_reviewer"),
+    )
+    assert queued.status_code == 202
+
+    service = ReviewJobService()
+    now = datetime(2026, 7, 28, 9, 0, tzinfo=UTC)
+    job = await service.claim_next(
+        db_session,
+        worker_id="notice-worker",
+        now=now,
+        lease_duration=timedelta(minutes=10),
+    )
+    assert job is not None and job.lease_token is not None
+    report = FakeRunner(status=ReviewEvidenceStatus.FAILED).run(
+        ReviewTarget(
+            submission_id=submission_id,
+            snapshot_id=snapshot_id,
+            repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_job_notice",
+            commit_sha="8" * 40,
+        ),
+        external_run_id=f"review-job-{job.id}-attempt-1-{job.lease_token[:12]}",
+    )
+    await service.complete_with_report(
+        db_session,
+        job_id=job.id,
+        lease_token=job.lease_token,
+        report=report,
+        now=now + timedelta(minutes=1),
+    )
+
+    replay = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jobs",
+        headers=auth("job_notice_reviewer"),
+    )
+    assert replay.status_code == 202
+    failed_job = await service.claim_next(
+        db_session,
+        worker_id="notice-worker",
+        now=now + timedelta(minutes=2),
+        lease_duration=timedelta(minutes=10),
+    )
+    assert failed_job is not None and failed_job.lease_token is not None
+    await service.fail(
+        db_session,
+        job_id=failed_job.id,
+        lease_token=failed_job.lease_token,
+        message="runner infrastructure unavailable",
+        now=now + timedelta(minutes=3),
+    )
+    passed_enqueue = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jobs",
+        headers=auth("job_notice_reviewer"),
+    )
+    assert passed_enqueue.status_code == 202
+    passed_job = await service.claim_next(
+        db_session,
+        worker_id="notice-worker",
+        now=now + timedelta(minutes=4),
+        lease_duration=timedelta(minutes=10),
+    )
+    assert passed_job is not None and passed_job.lease_token is not None
+    passed_report = FakeRunner(status=ReviewEvidenceStatus.PASSED).run(
+        ReviewTarget(
+            submission_id=submission_id,
+            snapshot_id=snapshot_id,
+            repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_job_notice",
+            commit_sha="8" * 40,
+        ),
+        external_run_id=(
+            f"review-job-{passed_job.id}-attempt-1-"
+            f"{passed_job.lease_token[:12]}"
+        ),
+    )
+    await service.complete_with_report(
+        db_session,
+        job_id=passed_job.id,
+        lease_token=passed_job.lease_token,
+        report=passed_report,
+        now=now + timedelta(minutes=5),
+    )
+
+    owner_titles = list(
+        (
+            await db_session.scalars(
+                select(Notification.title).where(Notification.user_id == owner.id)
+            )
+        ).all()
+    )
+    reviewer_titles = list(
+        (
+            await db_session.scalars(
+                select(Notification.title).where(Notification.user_id == reviewer.id)
+            )
+        ).all()
+    )
+    assert "插件自动检查未通过" in owner_titles
+    assert "插件自动检查运行失败" in reviewer_titles
+    assert "插件自动检查已通过" in reviewer_titles
+    assert "插件自动检查运行失败" not in owner_titles
+    assert "插件自动检查已通过" not in owner_titles
+
+
 async def test_expired_job_lease_can_be_reclaimed_without_accepting_stale_results(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -265,12 +398,19 @@ async def test_expired_lease_is_terminalized_at_the_attempt_limit(
         "exhausted_reviewer",
         "exhausted-reviewer@example.com",
     )
-    _, snapshot_id = await create_submitted_snapshot(
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submission_id, snapshot_id = await create_submitted_snapshot(
         client,
         owner="exhausted_owner",
         slug="exhausted_lease",
         commit_sha="4" * 40,
     )
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}/start",
+        headers=auth("exhausted_reviewer"),
+        json={},
+    )
+    assert started.status_code == 200
     now = datetime(2026, 7, 19, 9, 0, tzinfo=UTC)
     job = ReviewJob(
         snapshot_id=snapshot_id,
@@ -300,6 +440,14 @@ async def test_expired_lease_is_terminalized_at_the_attempt_limit(
     assert exhausted.status is ReviewJobStatus.FAILED
     assert exhausted.completed_at == now.replace(tzinfo=None)
     assert exhausted.lease_token is None
+    reviewer_titles = list(
+        (
+            await db_session.scalars(
+                select(Notification.title).where(Notification.user_id == reviewer.id)
+            )
+        ).all()
+    )
+    assert "插件自动检查运行失败" in reviewer_titles
 
 
 async def test_worker_completes_the_queued_job_and_links_immutable_evidence(

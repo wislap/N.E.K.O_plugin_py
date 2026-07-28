@@ -9,11 +9,22 @@ from app.models.plugin_submission import PluginSubmission
 from app.models.review_evidence import ReviewEvidenceRun, ReviewEvidenceWaiver
 from app.schemas.review_approval import AutomatedCheckState
 from app.services.review_approval_policy import review_approval_policy
+from app.services.review_notification_service import (
+    ReviewNotificationService,
+    review_notification_service,
+)
 from app.services.transactions import commit_or_rollback
 
 
 class ReviewEvidenceWaiverService:
     """Create and revoke audited waivers for the current failed Ruff result."""
+
+    def __init__(
+        self,
+        *,
+        notification_service: ReviewNotificationService = review_notification_service,
+    ):
+        self.notification_service = notification_service
 
     async def create(
         self,
@@ -60,6 +71,12 @@ class ReviewEvidenceWaiverService:
             async with commit_or_rollback(db):
                 db.add(waiver)
                 await db.flush()
+                await self.notification_service.waiver_applied(
+                    db,
+                    submission=submission,
+                    actor_id=actor_id,
+                    evidence_run_id=evidence.id,
+                )
         except IntegrityError:
             raise ValueError("当前 Ruff 检查结果已经存在有效豁免") from None
         await db.refresh(waiver)
@@ -80,6 +97,16 @@ class ReviewEvidenceWaiverService:
         )
         if active_waiver is None:
             raise ValueError("当前 Ruff 检查结果没有有效豁免")
+        evidence = await db.get(ReviewEvidenceRun, evidence_run_id)
+        submission = (
+            await db.scalar(
+                select(PluginSubmission).where(
+                    PluginSubmission.current_snapshot_id == evidence.snapshot_id
+                )
+            )
+            if evidence is not None
+            else None
+        )
         waiver_id = active_waiver.id
         revoked_at = utc_now()
         async with commit_or_rollback(db):
@@ -93,6 +120,13 @@ class ReviewEvidenceWaiverService:
             )
             if result.rowcount != 1:
                 raise ValueError("当前 Ruff 检查结果没有有效豁免")
+            if submission is not None:
+                await self.notification_service.waiver_revoked(
+                    db,
+                    submission=submission,
+                    actor_id=actor_id,
+                    evidence_run_id=evidence_run_id,
+                )
         waiver = await db.get(ReviewEvidenceWaiver, waiver_id)
         if waiver is None:
             raise RuntimeError("Ruff waiver disappeared after revocation")

@@ -14,9 +14,13 @@ export const reviewKeys = {
   operations: ["admin", "review", "operations"] as const,
   submissions: (params: Record<string, unknown>) => ["admin", "review", "submissions", params] as const,
   submission: (submissionId: number | null) => ["admin", "review", "submission", submissionId] as const,
+  timeline: (submissionId: number | null) => ["admin", "review", "timeline", submissionId] as const,
   approvalGate: (submissionId: number | null) => ["admin", "review", "approval-gate", submissionId] as const,
   evidence: (submissionId: number | null, snapshotId: number | null) => [
     "admin", "review", "evidence", submissionId, snapshotId
+  ] as const,
+  findingDiff: (submissionId: number | null, snapshotId: number | null) => [
+    "admin", "review", "finding-diff", submissionId, snapshotId
   ] as const,
   jobs: (submissionId: number | null, snapshotId: number | null) => [
     "admin", "review", "jobs", submissionId, snapshotId
@@ -72,6 +76,15 @@ export function useReviewSubmission(submissionId: number | null) {
   });
 }
 
+export function useReviewTimeline(submissionId: number | null) {
+  return useQuery({
+    queryKey: reviewKeys.timeline(submissionId),
+    queryFn: () => adminApi.getReviewTimeline(submissionId as number),
+    enabled: submissionId !== null,
+    staleTime: 1000
+  });
+}
+
 export function useReviewApprovalGate(submissionId: number | null) {
   return useQuery({
     queryKey: reviewKeys.approvalGate(submissionId),
@@ -90,6 +103,15 @@ export function useReviewEvidence(submissionId: number | null, snapshotId: numbe
     queryFn: () => adminApi.getReviewEvidence(submissionId as number, snapshotId as number),
     enabled: submissionId !== null && snapshotId !== null,
     staleTime: 60 * 1000
+  });
+}
+
+export function useReviewFindingDiff(submissionId: number | null, snapshotId: number | null) {
+  return useQuery({
+    queryKey: reviewKeys.findingDiff(submissionId, snapshotId),
+    queryFn: () => adminApi.getReviewFindingDiff(submissionId as number, snapshotId as number),
+    enabled: submissionId !== null && snapshotId !== null,
+    staleTime: 1000
   });
 }
 
@@ -187,6 +209,7 @@ export function useReviewMutations(selectedSubmissionId: number | null) {
       queryClient.invalidateQueries({ queryKey: ["admin", "review", "submissions"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "review", "check-matrix"] }),
       queryClient.invalidateQueries({ queryKey: ["admin", "review", "evidence"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "review", "timeline"] }),
       selectedSubmissionId
         ? queryClient.invalidateQueries({ queryKey: reviewKeys.submission(selectedSubmissionId) })
         : Promise.resolve(),
@@ -217,6 +240,9 @@ export function useReviewMutations(selectedSubmissionId: number | null) {
           }),
           queryClient.invalidateQueries({
             queryKey: reviewKeys.approvalGate(variables.submissionId)
+          }),
+          queryClient.invalidateQueries({
+            queryKey: reviewKeys.timeline(variables.submissionId)
           })
         ]);
       }
@@ -242,6 +268,9 @@ export function useReviewMutations(selectedSubmissionId: number | null) {
           }),
           queryClient.invalidateQueries({
             queryKey: reviewKeys.approvalGate(variables.submissionId)
+          }),
+          queryClient.invalidateQueries({
+            queryKey: reviewKeys.timeline(variables.submissionId)
           })
         ]);
       }

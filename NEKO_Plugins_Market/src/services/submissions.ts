@@ -1,6 +1,8 @@
 import { post, request } from "./http/client";
 import type { PaginatedResponse } from "./types";
 import type { SubmissionReviewProgress } from "@/lib/review-progress";
+import type { ReviewFindingDiff } from "@/services/reviewFindingDiff";
+import type { ReviewTimelineItem } from "@/services/reviewTimeline";
 
 export interface SubmissionDraftCreateRequest {
   repo_url: string;
@@ -190,6 +192,12 @@ export const submissionsApi = {
     return request<PluginSubmissionDetail>(`/review/submissions/${submissionId}`);
   },
 
+  timeline(submissionId: number, limit = 200) {
+    return request<ReviewTimelineItem[]>(
+      `/review/submissions/${submissionId}/timeline?limit=${limit}`
+    );
+  },
+
   createRevision(submissionId: number, data: SubmissionRevisionRequest) {
     return post<PluginSubmissionDetail>(`/review/submissions/${submissionId}/revision`, data);
   },
@@ -197,6 +205,12 @@ export const submissionsApi = {
   evidence(submissionId: number, snapshotId: number) {
     return request<SubmissionReviewEvidenceCollection>(
       `/review/submissions/${submissionId}/snapshots/${snapshotId}/evidence`
+    );
+  },
+
+  findingDiff(submissionId: number, snapshotId: number) {
+    return request<ReviewFindingDiff>(
+      `/review/submissions/${submissionId}/snapshots/${snapshotId}/finding-diff`
     );
   },
 

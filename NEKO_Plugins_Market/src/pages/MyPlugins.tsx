@@ -8,7 +8,6 @@ import {
   Clock,
   Eye,
   ExternalLink,
-  GitBranch,
   Github,
   MessageSquare,
   Package,
@@ -41,6 +40,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { ReviewFindingDiffPanel } from '@/components/review/ReviewFindingDiffPanel';
+import { ReviewTimeline } from '@/components/review/ReviewTimeline';
+import type { ReviewFindingDiff } from '@/services/reviewFindingDiff';
+import type { ReviewTimelineItem } from '@/services/reviewTimeline';
 import {
   submissionsApi,
   type PluginSubmission,
@@ -175,6 +178,11 @@ export function MyPlugins() {
   const [revisionSubmitting, setRevisionSubmitting] = useState(false);
   const [automatedFindings, setAutomatedFindings] = useState<SubmissionReviewFinding[]>([]);
   const [automatedChecks, setAutomatedChecks] = useState<SubmissionReviewCheck[]>([]);
+  const [findingDiff, setFindingDiff] = useState<ReviewFindingDiff | null>(null);
+  const [findingDiffError, setFindingDiffError] = useState(false);
+  const [reviewTimeline, setReviewTimeline] = useState<ReviewTimelineItem[]>([]);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineError, setTimelineError] = useState(false);
   const [reviewRefreshing, setReviewRefreshing] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
@@ -251,9 +259,11 @@ export function MyPlugins() {
     reportFailures = true,
     isCurrent: () => boolean = () => true
   ) => {
-    const [matrixResult, evidenceResult] = await Promise.allSettled([
+    setFindingDiffError(false);
+    const [matrixResult, evidenceResult, findingDiffResult] = await Promise.allSettled([
       submissionsApi.checkMatrix(submissionId, snapshotId),
       submissionsApi.evidence(submissionId, snapshotId),
+      submissionsApi.findingDiff(submissionId, snapshotId),
     ]);
     if (!isCurrent()) return;
     if (matrixResult.status === 'fulfilled') {
@@ -284,6 +294,54 @@ export function MyPlugins() {
         },
       });
     }
+    if (findingDiffResult.status === 'fulfilled') {
+      setFindingDiff(findingDiffResult.value);
+    } else {
+      setFindingDiff(null);
+      setFindingDiffError(true);
+      if (reportFailures) {
+        reportError(findingDiffResult.reason, {
+          title: 'Revision 检查变化加载失败',
+          userMessage: '当前检查结果可用，但暂时无法比较前后 Revision。',
+          context: {
+            module: 'myPlugins',
+            action: 'submissionFindingDiff',
+            submissionId,
+            snapshotId,
+          },
+        });
+      }
+    }
+  }, []);
+
+  const loadReviewTimeline = useCallback(async (
+    submissionId: number,
+    reportFailures = true,
+    isCurrent: () => boolean = () => true
+  ) => {
+    setTimelineLoading(true);
+    setTimelineError(false);
+    try {
+      const timeline = await submissionsApi.timeline(submissionId);
+      if (!isCurrent()) return;
+      setReviewTimeline(timeline);
+    } catch (error) {
+      if (!isCurrent()) return;
+      setTimelineError(true);
+      if (reportFailures) {
+        reportError(error, {
+          title: '审核时间线加载失败',
+          userMessage: '申请详情已载入，但暂时无法显示完整处理记录。',
+          context: {
+            module: 'myPlugins',
+            action: 'submissionTimeline',
+            submissionId,
+          },
+        });
+      }
+    } finally {
+      if (isCurrent()) setTimelineLoading(false);
+    }
   }, []);
 
   const openSubmissionDetail = useCallback(async (submissionId: number) => {
@@ -296,19 +354,27 @@ export function MyPlugins() {
     setSubmissionDetail(null);
     setAutomatedFindings([]);
     setAutomatedChecks([]);
+    setFindingDiff(null);
+    setFindingDiffError(false);
+    setReviewTimeline([]);
+    setTimelineLoading(true);
+    setTimelineError(false);
 
     try {
       const detail = await submissionsApi.detail(submissionId);
       if (!isCurrent()) return;
       setSubmissionDetail(detail);
-      if (detail.current_snapshot_id) {
-        await loadAutomatedReview(
-          submissionId,
-          detail.current_snapshot_id,
-          true,
-          isCurrent
-        );
-      }
+      await Promise.all([
+        loadReviewTimeline(submissionId, true, isCurrent),
+        detail.current_snapshot_id
+          ? loadAutomatedReview(
+              submissionId,
+              detail.current_snapshot_id,
+              true,
+              isCurrent
+            )
+          : Promise.resolve(),
+      ]);
       if (!isCurrent()) return;
       setRevisionForm({
         description: detail.current_snapshot?.description ?? '',
@@ -323,6 +389,7 @@ export function MyPlugins() {
       setRevisionMoreOpen(false);
     } catch (error) {
       if (!isCurrent()) return;
+      setTimelineLoading(false);
       setDetailError(getErrorMessage(error, '申请详情加载失败'));
       reportError(error, {
         title: '申请详情加载失败',
@@ -335,7 +402,7 @@ export function MyPlugins() {
     } finally {
       if (isCurrent()) setDetailLoading(false);
     }
-  }, [loadAutomatedReview]);
+  }, [loadAutomatedReview, loadReviewTimeline]);
 
   useEffect(() => {
     if (
@@ -365,15 +432,20 @@ export function MyPlugins() {
         item.id === detail.id ? detail : item
       )));
       if (detail.current_snapshot_id) {
-        await loadAutomatedReview(
-          submissionId,
-          detail.current_snapshot_id,
-          reportFailures,
-          isCurrent
-        );
+        await Promise.all([
+          loadAutomatedReview(
+            submissionId,
+            detail.current_snapshot_id,
+            reportFailures,
+            isCurrent
+          ),
+          loadReviewTimeline(submissionId, reportFailures, isCurrent),
+        ]);
       } else {
         setAutomatedChecks([]);
         setAutomatedFindings([]);
+        setFindingDiff(null);
+        await loadReviewTimeline(submissionId, reportFailures, isCurrent);
       }
     } catch (error) {
       if (reportFailures && isCurrent()) {
@@ -390,7 +462,7 @@ export function MyPlugins() {
     } finally {
       if (isCurrent()) setReviewRefreshing(false);
     }
-  }, [loadAutomatedReview]);
+  }, [loadAutomatedReview, loadReviewTimeline]);
 
   const hasActiveAutomatedCheck = submissionDetail?.review_progress?.phase === 'checking'
     || automatedChecks.some((check) => (
@@ -483,12 +555,17 @@ export function MyPlugins() {
       setAutomatedFindings([]);
       setAutomatedChecks([]);
       if (detail.current_snapshot_id) {
-        await loadAutomatedReview(
-          detail.id,
-          detail.current_snapshot_id,
-          false,
-          isCurrent
-        );
+        await Promise.all([
+          loadAutomatedReview(
+            detail.id,
+            detail.current_snapshot_id,
+            false,
+            isCurrent
+          ),
+          loadReviewTimeline(detail.id, false, isCurrent),
+        ]);
+      } else {
+        await loadReviewTimeline(detail.id, false, isCurrent);
       }
       if (!isCurrent()) return;
       setRevisionOpen(false);
@@ -530,6 +607,8 @@ export function MyPlugins() {
       )));
       if (!isCurrent()) return;
       setSubmissionDetail(detail);
+      await loadReviewTimeline(detail.id, false, isCurrent);
+      if (!isCurrent()) return;
       setWithdrawOpen(false);
     } catch (error) {
       setDetailError(getErrorMessage(error, '撤回申请失败'));
@@ -726,6 +805,10 @@ export function MyPlugins() {
             setSubmissionDetail(null);
             setAutomatedChecks([]);
             setAutomatedFindings([]);
+            setFindingDiff(null);
+            setReviewTimeline([]);
+            setTimelineLoading(false);
+            setTimelineError(false);
             setDetailError('');
           }
         }}
@@ -864,6 +947,10 @@ export function MyPlugins() {
                     </div>
                   )}
                 </section>
+              )}
+
+              {(findingDiffError || (findingDiff && findingDiff.checks.length > 0)) && (
+                <ReviewFindingDiffPanel diff={findingDiff} isError={findingDiffError} />
               )}
 
               {automatedFindings.length > 0 && (
@@ -1148,54 +1235,11 @@ export function MyPlugins() {
                 )}
               </section>
 
-              <section className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
-                <h3 className="mb-3 font-semibold text-white">处理记录</h3>
-                {submissionDetail?.snapshots.length ? (
-                  <div className="mb-5 rounded-lg border border-slate-800 bg-[#151527] p-3">
-                    <h4 className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-300">
-                      <GitBranch className="h-4 w-4 text-primary" />
-                      Revision 历史
-                    </h4>
-                    <div className="space-y-3">
-                      {[...submissionDetail.snapshots].reverse().map((snapshot) => {
-                        const isCurrent = snapshot.id === submissionDetail.current_snapshot_id;
-                        return (
-                          <div key={snapshot.id} className="flex flex-col gap-1 border-l border-slate-700 pl-3 text-sm">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-medium text-slate-200">Revision {snapshot.revision_number}</span>
-                              {isCurrent && (
-                                <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
-                                  当前
-                                </Badge>
-                              )}
-                              <span className="text-xs text-slate-500">{formatDate(snapshot.created_at)}</span>
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              {snapshot.submitted_ref || '未填写 ref'}
-                              {snapshot.resolved_commit ? ` · ${snapshot.resolved_commit.slice(0, 12)}` : ''}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
-                {!submissionDetail?.events.length ? (
-                  <div className="text-sm text-slate-500">暂无记录</div>
-                ) : (
-                  <div className="space-y-3">
-                    {submissionDetail.events.map((event) => (
-                      <div key={event.id} className="flex items-start gap-3 text-sm">
-                        <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                        <div>
-                          <div className="text-slate-300">{event.event_type}</div>
-                          <div className="text-xs text-slate-500">{formatDate(event.created_at)}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+              <ReviewTimeline
+                items={reviewTimeline}
+                isLoading={timelineLoading}
+                isError={timelineError}
+              />
 
               {submissionDetail?.plugin_id && submissionDetail.decision === 'approved' && (
                 <div className="flex justify-end">

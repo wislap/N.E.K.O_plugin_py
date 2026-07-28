@@ -1,7 +1,9 @@
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.notification import Notification
 from app.models.system_setting import SystemSetting
 from app.services.notification_service import NotificationService
 from app.services.system_setting_service import system_setting_service
@@ -50,6 +52,95 @@ async def test_in_app_notification_workflow_remains_available(
 
     all_read = await client.post("/api/v1/notifications/read-all", headers=headers)
     assert all_read.status_code == 200
+
+
+async def test_user_can_dismiss_a_notification_without_deleting_its_audit_record(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    user = await create_test_user(
+        db_session,
+        "notification_dismiss_owner",
+        "notification-dismiss-owner@example.com",
+    )
+    other = await create_test_user(
+        db_session,
+        "notification_dismiss_other",
+        "notification-dismiss-other@example.com",
+    )
+    notification = NotificationService.add(
+        db_session,
+        user_id=user.id,
+        type="review.action_required",
+        title="插件申请需要处理",
+        target_url="/account/plugins",
+    )
+    await db_session.commit()
+    await db_session.refresh(notification)
+
+    forbidden = await client.post(
+        f"/api/v1/notifications/{notification.id}/dismiss",
+        headers=authorization(other.username),
+    )
+    assert forbidden.status_code == 404
+
+    dismissed = await client.post(
+        f"/api/v1/notifications/{notification.id}/dismiss",
+        headers=authorization(user.username),
+    )
+    assert dismissed.status_code == 200
+    assert dismissed.json()["is_read"] is True
+    assert dismissed.json()["read_at"] is not None
+    assert dismissed.json()["dismissed_at"] is not None
+
+    visible = await client.get(
+        "/api/v1/notifications",
+        headers=authorization(user.username),
+    )
+    unread = await client.get(
+        "/api/v1/notifications/unread-count",
+        headers=authorization(user.username),
+    )
+    assert visible.json() == []
+    assert unread.json() == {"count": 0}
+
+    persisted = await db_session.get(Notification, notification.id)
+    assert persisted is not None
+    assert persisted.dismissed_at is not None
+
+
+async def test_notification_dedupe_key_reuses_the_existing_audit_record(
+    db_session: AsyncSession,
+):
+    user = await create_test_user(
+        db_session,
+        "notification_dedupe_owner",
+        "notification-dedupe-owner@example.com",
+    )
+
+    first = await NotificationService.add_once(
+        db_session,
+        user_id=user.id,
+        type="review.started",
+        title="插件申请已开始审核",
+        target_url="/account/plugins",
+        dedupe_key="review:42:case:7:started",
+    )
+    second = await NotificationService.add_once(
+        db_session,
+        user_id=user.id,
+        type="review.started",
+        title="插件申请已开始审核",
+        target_url="/account/plugins",
+        dedupe_key="review:42:case:7:started",
+    )
+    await db_session.commit()
+
+    count = await db_session.scalar(
+        select(func.count(Notification.id)).where(Notification.user_id == user.id)
+    )
+    assert first.id == second.id
+    assert count == 1
 
 
 async def test_market_mail_endpoints_are_removed(

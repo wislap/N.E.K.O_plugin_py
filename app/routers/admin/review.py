@@ -21,18 +21,22 @@ from app.schemas.review_evidence import (
     ReviewEvidenceWaiver,
     ReviewEvidenceWaiverCreate,
 )
+from app.schemas.review_finding_diff import ReviewFindingDiff
 from app.schemas.review_approval import ReviewApprovalGate
 from app.schemas.review_job import ReviewJob
 from app.schemas.review_maintenance import ReviewMaintenanceStats
 from app.schemas.review_operations import ReviewOperations
 from app.schemas.review_check import ReviewCheckMatrix
+from app.schemas.review_timeline import ReviewTimelineItem
 from app.services.review_approval_policy import review_approval_policy
 from app.services.review_evidence_service import review_evidence_service
+from app.services.review_finding_diff_service import review_finding_diff_service
 from app.services.review_evidence_waiver_service import review_evidence_waiver_service
 from app.services.review_job_service import review_job_service
 from app.services.review_maintenance_service import review_maintenance_service
 from app.services.review_operations_service import review_operations_service
 from app.services.review_check_matrix import review_check_matrix_service
+from app.services.review_timeline_service import review_timeline_service
 from app.services.submission_review_service import SubmissionFilters, SubmissionReviewService
 
 router = APIRouter(prefix="/review", tags=["admin-review"])
@@ -138,6 +142,25 @@ async def get_admin_submission_detail(
 
 
 @router.get(
+    "/submissions/{submission_id}/timeline",
+    response_model=list[ReviewTimelineItem],
+)
+async def get_admin_submission_timeline(
+    submission_id: int,
+    limit: int = Query(200, ge=1, le=200),
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    submission = await _require_submission(db, submission_id)
+    return await review_timeline_service.list_for_submission(
+        db,
+        submission=submission,
+        include_internal_details=True,
+        limit=limit,
+    )
+
+
+@router.get(
     "/submissions/{submission_id}/approval-gate",
     response_model=ReviewApprovalGate,
 )
@@ -219,6 +242,26 @@ async def get_snapshot_review_evidence(
         commit_sha=snapshot.resolved_commit,
         runs=runs,
     )
+
+
+@router.get(
+    "/submissions/{submission_id}/snapshots/{snapshot_id}/finding-diff",
+    response_model=ReviewFindingDiff,
+)
+async def get_snapshot_review_finding_diff(
+    submission_id: int,
+    snapshot_id: int,
+    current_user: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    comparison = await review_finding_diff_service.compare(
+        db,
+        submission_id=submission_id,
+        snapshot_id=snapshot_id,
+    )
+    if comparison is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    return comparison
 
 
 @router.post(

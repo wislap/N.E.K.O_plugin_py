@@ -14,6 +14,10 @@ export const notificationsApi = {
     return post<Notification>(`/notifications/${notificationId}/read`);
   },
 
+  dismiss(notificationId: number) {
+    return post<Notification>(`/notifications/${notificationId}/dismiss`);
+  },
+
   markAllRead() {
     return post<{ message: string; success: boolean }>("/notifications/read-all");
   }

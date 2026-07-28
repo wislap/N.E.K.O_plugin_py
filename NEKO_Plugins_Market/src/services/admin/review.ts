@@ -1,5 +1,7 @@
 import { del, post, request } from "@/services/http/client";
 import type { PaginatedResponse } from "@/services/types";
+import type { ReviewFindingDiff } from "@/services/reviewFindingDiff";
+import type { ReviewTimelineItem } from "@/services/reviewTimeline";
 import type {
   ReviewComment,
   ReviewCommentPayload,
@@ -50,6 +52,12 @@ export function getReviewSubmission(submissionId: number) {
   return request<ReviewSubmissionDetail>(`/admin/review/submissions/${submissionId}`);
 }
 
+export function getReviewTimeline(submissionId: number, limit = 200) {
+  return request<ReviewTimelineItem[]>(
+    `/admin/review/submissions/${submissionId}/timeline?limit=${limit}`
+  );
+}
+
 export function getReviewApprovalGate(submissionId: number) {
   return request<ReviewApprovalGate>(
     `/admin/review/submissions/${submissionId}/approval-gate`
@@ -59,6 +67,12 @@ export function getReviewApprovalGate(submissionId: number) {
 export function getReviewEvidence(submissionId: number, snapshotId: number) {
   return request<ReviewEvidenceCollection>(
     `/admin/review/submissions/${submissionId}/snapshots/${snapshotId}/evidence`
+  );
+}
+
+export function getReviewFindingDiff(submissionId: number, snapshotId: number) {
+  return request<ReviewFindingDiff>(
+    `/admin/review/submissions/${submissionId}/snapshots/${snapshotId}/finding-diff`
   );
 }
 

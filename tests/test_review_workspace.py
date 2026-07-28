@@ -2,10 +2,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Plugin, PluginStatus
+from app.models.notification import Notification
 from app.models.plugin_submission import ReviewCommentSeverity
 from app.models.review_evidence import ReviewEvidenceStatus
 from app.services.review_evidence_service import ReviewEvidenceFindingInput
@@ -83,6 +84,114 @@ async def record_deterministic_result(
         external_run_id=external_run_id,
         findings=findings,
     )
+
+
+async def test_review_handoffs_notify_only_the_concrete_responsible_user(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(db_session, "handoff_owner", "handoff-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "handoff_reviewer",
+        "handoff-reviewer@example.com",
+    )
+    observer = await create_test_user(
+        db_session,
+        "handoff_observer",
+        "handoff-observer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    await grant_permission(db_session, observer, "plugin:review")
+    owner_token = await login(client, "handoff_owner")
+    reviewer_token = await login(client, "handoff_reviewer")
+    submitted = await create_submitted_review(
+        client,
+        owner_token,
+        slug="handoff-demo",
+    )
+
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(reviewer_token),
+        json={"note": "开始审核"},
+    )
+    assert started.status_code == 200
+    case_id = started.json()["current_review_case_id"]
+
+    comment_response = await client.post(
+        f"/api/v1/admin/review/cases/{case_id}/comments",
+        headers=auth(reviewer_token),
+        json={
+            "severity": "major",
+            "target_area": "code",
+            "body": "请修复阻塞问题。",
+        },
+    )
+    assert comment_response.status_code == 201
+    comment_id = comment_response.json()["id"]
+    assert (
+        await client.post(
+            f"/api/v1/admin/review/comments/{comment_id}/resolve",
+            headers=auth(reviewer_token),
+        )
+    ).status_code == 200
+    assert (
+        await client.post(
+            f"/api/v1/admin/review/comments/{comment_id}/reopen",
+            headers=auth(reviewer_token),
+        )
+    ).status_code == 200
+
+    revision = await client.post(
+        f"/api/v1/review/submissions/{submitted['id']}/revision",
+        headers=auth(owner_token),
+        json={"note": "已按意见修订"},
+    )
+    assert revision.status_code == 200
+    restarted = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(reviewer_token),
+        json={"note": "复审新版本"},
+    )
+    assert restarted.status_code == 200
+    new_case_id = restarted.json()["current_review_case_id"]
+    rejected = await client.post(
+        f"/api/v1/admin/review/cases/{new_case_id}/reject",
+        headers=auth(reviewer_token),
+        json={"summary": "仍不符合要求"},
+    )
+    assert rejected.status_code == 200
+
+    owner_notifications = list(
+        (
+            await db_session.execute(
+                select(Notification)
+                .where(Notification.user_id == owner.id)
+                .order_by(Notification.id)
+            )
+        ).scalars()
+    )
+    assert [item.title for item in owner_notifications] == [
+        "插件申请已开始审核",
+        "插件申请需要修改",
+        "插件申请需要修改",
+        "插件申请已开始审核",
+        "插件申请未通过",
+    ]
+    reviewer_notifications = list(
+        (
+            await db_session.execute(
+                select(Notification).where(Notification.user_id == reviewer.id)
+            )
+        ).scalars()
+    )
+    assert reviewer_notifications == []
+    assert all(item.type == "review_handoff" for item in owner_notifications)
+    observer_notification_count = await db_session.scalar(
+        select(func.count(Notification.id)).where(Notification.user_id == observer.id)
+    )
+    assert observer_notification_count == 0
 
 
 async def test_review_workspace_contract_blocks_critical_then_approves(
@@ -584,7 +693,7 @@ async def test_revoked_ruff_waiver_cannot_authorize_a_stale_approval_gate(
     client: AsyncClient,
     db_session: AsyncSession,
 ):
-    await create_test_user(
+    owner = await create_test_user(
         db_session,
         "stale_waiver_owner",
         "stale-waiver-owner@example.com",
@@ -655,6 +764,15 @@ async def test_revoked_ruff_waiver_cannot_authorize_a_stale_approval_gate(
         headers=auth(reviewer_token),
     )
     assert revoked.status_code == 200
+    notification_titles = list(
+        (
+            await db_session.scalars(
+                select(Notification.title).where(Notification.user_id == owner.id)
+            )
+        ).all()
+    )
+    assert "插件检查结果已获豁免" in notification_titles
+    assert "插件检查豁免已撤销" in notification_titles
 
     with pytest.raises(ValueError, match="豁免已被撤销"):
         await review_approval_policy.lock_active_waiver_for_approval(
