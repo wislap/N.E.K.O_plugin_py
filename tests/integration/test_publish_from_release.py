@@ -19,11 +19,13 @@ from tests.conftest import (
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.mark.parametrize("workflow_event", ["push", "workflow_dispatch"])
 async def test_publish_from_release_success(
     client: AsyncClient,
     db_session: AsyncSession,
     mock_github_release,
     make_plugin,
+    workflow_event: str,
 ):
     """作者发版成功 → 201 + GitHub digest 与 Action evidence 字段。"""
     author = await create_test_user(db_session, "alice", "alice@example.com")
@@ -34,7 +36,11 @@ async def test_publish_from_release_success(
 
     asset_bytes = build_zip_with_metadata(b"x" * 32, payload_hash="a" * 64)
     release_url, expected_sha = mock_github_release(
-        asset_bytes=asset_bytes, tag="v1.0.0", owner="alice", repo="myplugin"
+        asset_bytes=asset_bytes,
+        tag="v1.0.0",
+        owner="alice",
+        repo="myplugin",
+        workflow_event=workflow_event,
     )
 
     resp = await client.post(
@@ -53,6 +59,40 @@ async def test_publish_from_release_success(
     assert body["payload_hash"] == "a" * 64
     assert body["release_tag"] == "1.0.0"  # 后端去前导 v
     assert body["verification_status"] == "passed"
+
+
+@pytest.mark.parametrize("workflow_event", ["push", "workflow_dispatch"])
+async def test_publish_from_release_rejects_branch_workflow_run(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mock_github_release,
+    make_plugin,
+    workflow_event: str,
+):
+    author = await create_test_user(db_session, "alice", "alice@example.com")
+    plugin = await make_plugin(
+        author=author, repo_url="https://github.com/alice/myplugin"
+    )
+    token = await login(client, "alice")
+    release_url, _ = mock_github_release(
+        asset_bytes=build_zip_with_metadata(b"x" * 32),
+        tag="v1.0.0",
+        owner="alice",
+        repo="myplugin",
+        workflow_event=workflow_event,
+        workflow_head_branch="main",
+        evidence_ref_type="branch",
+        evidence_ref_name="main",
+    )
+
+    response = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"release_url": release_url, "channel": "stable"},
+    )
+
+    assert response.status_code == 502
+    assert response.json()["code"] == "release_publish_failed"
 
 
 async def test_publish_from_release_forbidden_for_non_author(

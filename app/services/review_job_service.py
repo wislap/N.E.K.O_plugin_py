@@ -1,7 +1,8 @@
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -146,6 +147,7 @@ class ReviewJobService:
         now: datetime,
         lease_duration: timedelta,
         max_attempts: int = settings.REVIEW_JOB_MAX_ATTEMPTS,
+        supported_check_ids: Collection[str] | None = None,
     ) -> ReviewJob | None:
         owner = worker_id.strip()
         if not owner or len(owner) > 120:
@@ -158,18 +160,29 @@ class ReviewJobService:
             raise ValueError("review job max attempts must be positive")
         if max_attempts > MAX_REVIEW_JOB_ATTEMPTS:
             raise ValueError("review job max attempts exceeds the safety limit")
+        supported = (
+            tuple(sorted({check_id.strip() for check_id in supported_check_ids if check_id.strip()}))
+            if supported_check_ids is not None
+            else None
+        )
+        if supported_check_ids is not None and not supported:
+            return None
+        check_scope = ReviewJob.check_id.in_(supported) if supported else true()
 
         claimed_at = now.astimezone(UTC).replace(tzinfo=None)
         expires_at = (now.astimezone(UTC) + lease_duration).replace(tzinfo=None)
-        exhausted = or_(
-            and_(
-                ReviewJob.status == ReviewJobStatus.QUEUED,
-                ReviewJob.attempt_count >= max_attempts,
-            ),
-            and_(
-                ReviewJob.status == ReviewJobStatus.RUNNING,
-                ReviewJob.lease_expires_at <= claimed_at,
-                ReviewJob.attempt_count >= max_attempts,
+        exhausted = and_(
+            check_scope,
+            or_(
+                and_(
+                    ReviewJob.status == ReviewJobStatus.QUEUED,
+                    ReviewJob.attempt_count >= max_attempts,
+                ),
+                and_(
+                    ReviewJob.status == ReviewJobStatus.RUNNING,
+                    ReviewJob.lease_expires_at <= claimed_at,
+                    ReviewJob.attempt_count >= max_attempts,
+                ),
             ),
         )
         exhausted_jobs = list(
@@ -203,19 +216,22 @@ class ReviewJobService:
                 job_id=exhausted_job_id,
             )
         await db.commit()
-        claimable = or_(
-            and_(
-                ReviewJob.status == ReviewJobStatus.QUEUED,
-                ReviewJob.attempt_count < max_attempts,
-                or_(
-                    ReviewJob.next_attempt_at.is_(None),
-                    ReviewJob.next_attempt_at <= claimed_at,
+        claimable = and_(
+            check_scope,
+            or_(
+                and_(
+                    ReviewJob.status == ReviewJobStatus.QUEUED,
+                    ReviewJob.attempt_count < max_attempts,
+                    or_(
+                        ReviewJob.next_attempt_at.is_(None),
+                        ReviewJob.next_attempt_at <= claimed_at,
+                    ),
                 ),
-            ),
-            and_(
-                ReviewJob.status == ReviewJobStatus.RUNNING,
-                ReviewJob.lease_expires_at <= claimed_at,
-                ReviewJob.attempt_count < max_attempts,
+                and_(
+                    ReviewJob.status == ReviewJobStatus.RUNNING,
+                    ReviewJob.lease_expires_at <= claimed_at,
+                    ReviewJob.attempt_count < max_attempts,
+                ),
             ),
         )
         candidates = list(

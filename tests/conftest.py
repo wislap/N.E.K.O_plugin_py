@@ -240,6 +240,10 @@ def mock_github_release():
             repo: str,
             target_commitish: str = "0123456789abcdef0123456789abcdef01234567",
             asset_name: str | None = None,
+            workflow_event: str = "push",
+            workflow_head_branch: str | None = None,
+            evidence_ref_type: str = "tag",
+            evidence_ref_name: str | None = None,
         ) -> tuple[str, str]:
             asset_name = asset_name or f"{repo}.neko-plugin"
             html_url = f"https://github.com/{owner}/{repo}/releases/tag/{tag}"
@@ -266,6 +270,8 @@ def mock_github_release():
                 {
                     "schema_version": 1,
                     "mode": "release",
+                    "ref_type": evidence_ref_type,
+                    "ref_name": evidence_ref_name or tag,
                     "plugin_id": asset_name.removesuffix(".neko-plugin").removesuffix(".neko-bundle"),
                     "version": tag.removeprefix("v").removeprefix("V"),
                     "source_commit": target_commitish,
@@ -327,7 +333,8 @@ def mock_github_release():
                     json={
                         "status": "completed",
                         "conclusion": "success",
-                        "event": "push",
+                        "event": workflow_event,
+                        "head_branch": workflow_head_branch or tag,
                         "path": ".github/workflows/release.yml",
                         "head_sha": target_commitish,
                         "referenced_workflows": [

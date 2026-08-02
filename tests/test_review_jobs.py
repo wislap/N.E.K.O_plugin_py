@@ -827,7 +827,7 @@ async def test_worker_does_not_persist_an_intermediate_retryable_error_report(
     assert await ReviewEvidenceService().list_for_snapshot(db_session, snapshot_id) == []
 
 
-async def test_worker_fails_an_unsupported_check_without_running_ruff(
+async def test_worker_does_not_claim_an_unsupported_check(
     client: AsyncClient,
     db_session: AsyncSession,
 ):
@@ -861,11 +861,12 @@ async def test_worker_fails_an_unsupported_check_without_running_ruff(
         runner=runner,
         clock=lambda: datetime(2026, 7, 19, 12, 30, tzinfo=UTC),
     )
-    failed = await worker.run_once(db_session, worker_id="ruff-only-worker")
+    claimed = await worker.run_once(db_session, worker_id="github-action-worker")
 
-    assert failed is not None
-    assert failed.status is ReviewJobStatus.FAILED
-    assert failed.failure_message == "unsupported review check runner: plugin.contract"
+    assert claimed is None
+    await db_session.refresh(job)
+    assert job.status is ReviewJobStatus.QUEUED
+    assert job.attempt_count == 0
     assert runner.targets == []
 
 

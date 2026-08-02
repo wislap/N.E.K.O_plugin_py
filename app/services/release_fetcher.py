@@ -184,6 +184,7 @@ class ReleaseFetcher:
                 owner=rel_owner,
                 repo=rel_repo,
                 evidence=evidence,
+                release_tag=str(release_data.get("tag_name") or ""),
             )
 
         release_tag_clean = re.sub(r"^[vV]", "", str(release_data.get("tag_name") or ""))
@@ -309,6 +310,8 @@ class ReleaseFetcher:
         if (
             evidence.get("schema_version") != 1
             or evidence.get("mode") != "release"
+            or evidence.get("ref_type") != "tag"
+            or str(evidence.get("ref_name") or "") != release_tag
             or not isinstance(evidence.get("workflow_run_id"), int)
             or not isinstance(package, dict)
         ):
@@ -351,6 +354,7 @@ class ReleaseFetcher:
         owner: str,
         repo: str,
         evidence: dict,
+        release_tag: str,
     ) -> None:
         run_id = evidence["workflow_run_id"]
         url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/actions/runs/{run_id}"
@@ -366,6 +370,7 @@ class ReleaseFetcher:
                 "无法核验生成 release 的 GitHub Actions run",
             )
         run = response.json()
+        event = run.get("event")
         referenced = run.get("referenced_workflows") or []
         verifier = next(
             (
@@ -381,7 +386,11 @@ class ReleaseFetcher:
         if (
             run.get("status") != "completed"
             or run.get("conclusion") != "success"
-            or run.get("event") != "push"
+            or event not in {"push", "workflow_dispatch"}
+            or (
+                event == "workflow_dispatch"
+                and str(run.get("head_branch") or "") != release_tag
+            )
             or not str(run.get("path") or "").startswith(
                 ".github/workflows/release.yml"
             )

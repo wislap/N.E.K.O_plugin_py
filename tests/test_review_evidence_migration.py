@@ -1,10 +1,10 @@
 import importlib.util
-from io import StringIO
 import os
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+from io import StringIO
+from pathlib import Path
 
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -56,6 +56,30 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
             )
             """
         )
+        connection.executemany(
+            """
+            insert into plugin_review_jobs (
+                id, snapshot_id, requested_by, evidence_run_id, status,
+                attempt_count, lease_token, lease_owner, lease_expires_at,
+                failure_message, created_at, updated_at, started_at, completed_at
+            ) values (
+                ?, ?, 998, null, ?, 1, ?, ?, ?, null,
+                '2026-07-19 00:00:00', '2026-07-19 00:00:00', ?, null
+            )
+            """,
+            (
+                (103, 1000, "QUEUED", None, None, None, None),
+                (
+                    104,
+                    1001,
+                    "RUNNING",
+                    "legacy-lease",
+                    "legacy-worker",
+                    "2026-07-20 00:00:00",
+                    "2026-07-19 00:00:00",
+                ),
+            ),
+        )
         connection.commit()
 
     subprocess.run(
@@ -89,6 +113,16 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
         migrated_evidence_check = connection.execute(
             "select check_id from plugin_review_evidence_runs where id = 101"
         ).fetchone()
+        retired_active_jobs = connection.execute(
+            """
+            select id, check_id, status, lease_token, lease_owner,
+                   lease_expires_at, next_attempt_at, failure_message,
+                   completed_at
+            from plugin_review_jobs
+            where id in (103, 104)
+            order by id
+            """
+        ).fetchall()
     assert {
         "plugin_review_evidence_runs",
         "plugin_review_evidence_findings",
@@ -101,6 +135,51 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
     assert "check_id" in evidence_columns
     assert migrated_job_check == ("python.ruff",)
     assert migrated_evidence_check == ("python.ruff",)
+    assert [row[:-1] for row in retired_active_jobs] == [
+        (
+            103,
+            "python.ruff",
+            "FAILED",
+            None,
+            None,
+            None,
+            None,
+            "superseded by GitHub Actions plugin verification",
+        ),
+        (
+            104,
+            "python.ruff",
+            "FAILED",
+            None,
+            None,
+            None,
+            None,
+            "superseded by GitHub Actions plugin verification",
+        ),
+    ]
+    assert all(row[-1] is not None for row in retired_active_jobs)
+
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "downgrade", "20260728_0002"],
+        cwd=repository,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    with sqlite3.connect(database) as connection:
+        restored_jobs = connection.execute(
+            """
+            select id, status, failure_message, completed_at
+            from plugin_review_jobs
+            where id in (103, 104)
+            order by id
+            """
+        ).fetchall()
+    assert restored_jobs == [
+        (103, "QUEUED", None, None),
+        (104, "QUEUED", None, None),
+    ]
 
     subprocess.run(
         [sys.executable, "-m", "alembic", "downgrade", "20260705_0001"],

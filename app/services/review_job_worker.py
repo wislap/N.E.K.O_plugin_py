@@ -80,6 +80,7 @@ class ReviewJobWorker:
             now=self.clock(),
             lease_duration=self.lease_duration,
             max_attempts=self.max_attempts,
+            supported_check_ids=self.runners.keys(),
         )
         if job is None:
             return None
