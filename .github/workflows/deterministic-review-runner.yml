@@ -1,4 +1,4 @@
-name: Deterministic review runner contract
+name: Plugin GitHub Action verification contract
 
 on:
   pull_request:
@@ -8,6 +8,7 @@ on:
       - "alembic/versions/20260719_0002_review_job_orchestration.py"
       - "alembic/versions/20260719_0004_review_check_matrix.py"
       - "alembic/versions/20260719_0005_review_worker_presence.py"
+      - "alembic/versions/20260802_0001_github_action_verification.py"
       - "app/models/review_evidence.py"
       - "app/models/review_job.py"
       - "app/models/review_check.py"
@@ -16,8 +17,8 @@ on:
       - "app/schemas/review_job.py"
       - "app/schemas/review_check.py"
       - "app/schemas/review_operations.py"
-      - "app/services/deterministic_review_job.py"
-      - "app/services/deterministic_review_runner.py"
+      - "app/services/github_plugin_verification.py"
+      - "app/services/review_runner.py"
       - "app/services/review_evidence_service.py"
       - "app/services/review_check_catalog.py"
       - "app/services/review_check_matrix.py"
@@ -26,13 +27,10 @@ on:
       - "app/services/review_worker_presence_service.py"
       - "app/services/review_job_service.py"
       - "app/services/review_job_worker.py"
-      - "config/review/ruff.toml"
       - "Dockerfile.review-worker.prod"
       - "docker-compose.prod.yml"
-      - "scripts/run_deterministic_review.py"
       - "scripts/run_review_worker.py"
-      - "tests/test_deterministic_review_job.py"
-      - "tests/test_deterministic_review_runner.py"
+      - "tests/test_github_plugin_verification.py"
       - "tests/test_review_evidence.py"
       - "tests/test_review_evidence_migration.py"
       - "tests/test_review_jobs.py"
@@ -49,6 +47,7 @@ on:
       - "alembic/versions/20260719_0002_review_job_orchestration.py"
       - "alembic/versions/20260719_0004_review_check_matrix.py"
       - "alembic/versions/20260719_0005_review_worker_presence.py"
+      - "alembic/versions/20260802_0001_github_action_verification.py"
       - "app/models/review_evidence.py"
       - "app/models/review_job.py"
       - "app/models/review_check.py"
@@ -57,8 +56,8 @@ on:
       - "app/schemas/review_job.py"
       - "app/schemas/review_check.py"
       - "app/schemas/review_operations.py"
-      - "app/services/deterministic_review_job.py"
-      - "app/services/deterministic_review_runner.py"
+      - "app/services/github_plugin_verification.py"
+      - "app/services/review_runner.py"
       - "app/services/review_evidence_service.py"
       - "app/services/review_check_catalog.py"
       - "app/services/review_check_matrix.py"
@@ -67,13 +66,10 @@ on:
       - "app/services/review_worker_presence_service.py"
       - "app/services/review_job_service.py"
       - "app/services/review_job_worker.py"
-      - "config/review/ruff.toml"
       - "Dockerfile.review-worker.prod"
       - "docker-compose.prod.yml"
-      - "scripts/run_deterministic_review.py"
       - "scripts/run_review_worker.py"
-      - "tests/test_deterministic_review_job.py"
-      - "tests/test_deterministic_review_runner.py"
+      - "tests/test_github_plugin_verification.py"
       - "tests/test_review_evidence.py"
       - "tests/test_review_evidence_migration.py"
       - "tests/test_review_jobs.py"
@@ -107,11 +103,10 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --frozen --dev
 
-      - name: Verify runner and evidence contracts
+      - name: Verify GitHub Action evidence contracts
         run: >-
           uv run pytest -q
-          tests/test_deterministic_review_runner.py
-          tests/test_deterministic_review_job.py
+          tests/test_github_plugin_verification.py
           tests/test_review_evidence.py
           tests/test_review_evidence_migration.py
           tests/test_review_jobs.py
@@ -129,54 +124,4 @@ jobs:
             --entrypoint sh \
             --env ENVIRONMENT=development \
             neko-market-review-worker-ci \
-            -c 'git --version && docker --version && python -c "from app.services.review_job_worker import ReviewJobWorker; print(ReviewJobWorker.__name__)"'
-
-      - name: Verify the pinned Ruff sandbox image
-        env:
-          RUFF_IMAGE: ghcr.io/astral-sh/ruff@sha256:d45e9732163e5397a2140f104ec4e67d822a151114927183bf44a9b7a0bb5f12
-        run: |
-          set -euo pipefail
-          fixture="${RUNNER_TEMP}/ruff-contract"
-          mkdir -p "${fixture}/.venv"
-          printf '# ruff: noqa\nimport os\n' > "${fixture}/.venv/hidden.py"
-          printf '.venv/\n' > "${fixture}/.gitignore"
-          printf '[tool.ruff.lint]\nignore = ["F401"]\n' > "${fixture}/pyproject.toml"
-          chmod -R a+rX "${fixture}"
-
-          set +e
-          docker run --rm \
-            --network=none \
-            --read-only \
-            --cap-drop=ALL \
-            --security-opt=no-new-privileges:true \
-            --pids-limit=64 \
-            --memory=512m \
-            --cpus=1 \
-            --user=65534:65534 \
-            --tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m \
-            --mount="type=bind,src=${fixture},dst=/workspace,readonly" \
-            --workdir=/workspace \
-            "${RUFF_IMAGE}" check --isolated \
-              --target-version=py311 \
-              --line-length=120 \
-              --select=E4,E7,E9,F,I \
-              --exclude=.git \
-              --no-respect-gitignore \
-              --ignore-noqa \
-              --output-format=json --no-cache . \
-            > "${RUNNER_TEMP}/ruff-report.json"
-          status=$?
-          set -e
-
-          test "${status}" -eq 1
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          report = json.loads(
-              (Path(os.environ["RUNNER_TEMP"]) / "ruff-report.json").read_text()
-          )
-          assert len(report) == 1
-          assert report[0]["code"] == "F401"
-          PY
+            -c 'python -c "from app.services.review_job_worker import ReviewJobWorker; print(ReviewJobWorker.__name__)"'
