@@ -173,6 +173,337 @@ def test_provider_marks_github_server_errors_as_retryable():
     assert result.failure_reason == "GitHub Actions verification is temporarily unavailable"
 
 
+def test_provider_reports_missing_standard_workflow_without_retrying():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/actions/runs"):
+            return httpx.Response(200, json={"workflow_runs": []})
+        assert request.url.path.endswith("/actions/workflows/verify.yml")
+        return httpx.Response(404)
+
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(handler)
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.FAILED
+    assert result.retryable is False
+    assert result.diagnostic_code == "workflow_missing"
+    assert result.failure_reason == "仓库缺少标准 .github/workflows/verify.yml"
+
+
+def test_provider_reports_an_active_run_as_retryable_with_its_url():
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                json={
+                    "workflow_runs": [
+                        {
+                            "id": 777,
+                            "path": ".github/workflows/verify.yml@main",
+                            "event": "push",
+                            "status": "in_progress",
+                            "conclusion": None,
+                            "head_sha": COMMIT,
+                            "html_url": "https://github.com/alice/demo/actions/runs/777",
+                            "updated_at": "2026-08-02T12:32:00Z",
+                        }
+                    ]
+                },
+            )
+        )
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.PENDING
+    assert result.retryable is True
+    assert result.run_id == 777
+    assert result.details_url.endswith("/actions/runs/777")
+    assert result.diagnostic_code == "workflow_running"
+    assert result.failure_reason == "GitHub Actions 正在运行"
+
+
+def test_provider_does_not_let_an_older_success_hide_a_newer_active_run():
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                json={
+                    "workflow_runs": [
+                        {
+                            "id": 778,
+                            "path": ".github/workflows/verify.yml@main",
+                            "event": "workflow_dispatch",
+                            "status": "in_progress",
+                            "conclusion": None,
+                            "head_sha": COMMIT,
+                            "html_url": "https://github.com/alice/demo/actions/runs/778",
+                            "updated_at": "2026-08-02T12:33:00Z",
+                        },
+                        {
+                            "id": 777,
+                            "path": ".github/workflows/verify.yml@main",
+                            "event": "push",
+                            "status": "completed",
+                            "conclusion": "success",
+                            "head_sha": COMMIT,
+                            "html_url": "https://github.com/alice/demo/actions/runs/777",
+                            "updated_at": "2026-08-02T12:32:00Z",
+                        },
+                    ]
+                },
+            )
+        )
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.PENDING
+    assert result.run_id == 778
+    assert result.diagnostic_code == "workflow_running"
+
+
+def test_provider_does_not_let_an_older_success_hide_a_newer_failure():
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                json={
+                    "workflow_runs": [
+                        {
+                            "id": 779,
+                            "path": ".github/workflows/verify.yml@main",
+                            "event": "workflow_dispatch",
+                            "status": "completed",
+                            "conclusion": "failure",
+                            "head_sha": COMMIT,
+                            "html_url": "https://github.com/alice/demo/actions/runs/779",
+                            "updated_at": "2026-08-02T12:34:00Z",
+                        },
+                        {
+                            "id": 777,
+                            "path": ".github/workflows/verify.yml@main",
+                            "event": "push",
+                            "status": "completed",
+                            "conclusion": "success",
+                            "head_sha": COMMIT,
+                            "html_url": "https://github.com/alice/demo/actions/runs/777",
+                            "updated_at": "2026-08-02T12:32:00Z",
+                        },
+                    ]
+                },
+            )
+        )
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.FAILED
+    assert result.run_id == 779
+    assert result.failure_reason == "GitHub Actions verification concluded: failure"
+
+
+def test_provider_waits_when_standard_workflow_has_not_run_for_commit():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/actions/runs"):
+            return httpx.Response(200, json={"workflow_runs": []})
+        return httpx.Response(200, json={"state": "active"})
+
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(handler)
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.PENDING
+    assert result.retryable is True
+    assert result.diagnostic_code == "workflow_not_run"
+    assert result.failure_reason == "标准验证 workflow 尚未为当前 commit 运行"
+
+
+def test_provider_reports_a_disabled_standard_workflow_without_retrying():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/actions/runs"):
+            return httpx.Response(200, json={"workflow_runs": []})
+        return httpx.Response(200, json={"state": "disabled_manually"})
+
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(handler)
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.FAILED
+    assert result.retryable is False
+    assert result.diagnostic_code == "workflow_disabled"
+    assert result.failure_reason == "标准验证 workflow 已被禁用"
+
+
+def test_provider_uses_github_rate_limit_reset_for_retry_time():
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                403,
+                headers={
+                    "X-RateLimit-Remaining": "0",
+                    "X-RateLimit-Reset": "1785686400",
+                },
+            )
+        )
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.ERROR
+    assert result.retryable is True
+    assert result.diagnostic_code == "github_rate_limited"
+    assert result.failure_reason == "GitHub API 请求额度已用尽"
+    assert result.retry_at == datetime(2026, 8, 2, 16, 0, tzinfo=UTC)
+
+
+def test_provider_keeps_retrying_when_github_rate_limit_reset_is_invalid():
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                403,
+                headers={
+                    "X-RateLimit-Remaining": "0",
+                    "X-RateLimit-Reset": "not-a-timestamp",
+                },
+            )
+        )
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.ERROR
+    assert result.retryable is True
+    assert result.diagnostic_code == "github_rate_limited"
+    assert result.retry_at is None
+
+
+def test_provider_uses_retry_after_for_github_secondary_rate_limits():
+    now = datetime(2026, 8, 2, 15, 0, tzinfo=UTC)
+    result = GitHubPluginVerificationProvider(
+        clock=lambda: now,
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                403,
+                headers={"Retry-After": "120"},
+                json={"message": "You have exceeded a secondary rate limit."},
+            )
+        ),
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.ERROR
+    assert result.retryable is True
+    assert result.diagnostic_code == "github_rate_limited"
+    assert result.retry_at == datetime(2026, 8, 2, 15, 2, tzinfo=UTC)
+
+
+def test_provider_prefers_retry_after_when_both_rate_limit_headers_exist():
+    now = datetime(2026, 8, 2, 15, 0, tzinfo=UTC)
+    result = GitHubPluginVerificationProvider(
+        clock=lambda: now,
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                403,
+                headers={
+                    "Retry-After": "120",
+                    "X-RateLimit-Remaining": "0",
+                    "X-RateLimit-Reset": "1785686400",
+                },
+            )
+        ),
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.retry_at == datetime(2026, 8, 2, 15, 2, tzinfo=UTC)
+
+
+def test_provider_does_not_retry_rejected_github_requests():
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(lambda request: httpx.Response(422))
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.FAILED
+    assert result.retryable is False
+    assert result.diagnostic_code == "github_request_rejected"
+    assert result.failure_reason == "GitHub 拒绝了验证请求，请检查仓库访问权限"
+
+
+def test_provider_does_not_mistake_a_permission_error_for_rate_limiting():
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                403,
+                json={"message": "Resource not accessible by integration"},
+            )
+        )
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.FAILED
+    assert result.retryable is False
+    assert result.diagnostic_code == "github_request_rejected"
+
+
 def test_review_runner_turns_a_successful_run_into_plugin_verification_evidence():
     class PassingProvider:
         def verify(self, target):

@@ -184,6 +184,7 @@ export function MyPlugins() {
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [timelineError, setTimelineError] = useState(false);
   const [reviewRefreshing, setReviewRefreshing] = useState(false);
+  const [reviewRetryingCheck, setReviewRetryingCheck] = useState<string | null>(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const autoOpenedSubmissionId = useRef<number | null>(null);
@@ -464,6 +465,34 @@ export function MyPlugins() {
     || automatedChecks.some((check) => (
       check.execution_state === 'queued' || check.execution_state === 'running'
     ));
+
+  const retryAutomatedCheck = useCallback(async (
+    submissionId: number,
+    snapshotId: number,
+    checkId: string
+  ) => {
+    setReviewRetryingCheck(checkId);
+    setDetailError('');
+    try {
+      const matrix = await submissionsApi.enqueueCheck(submissionId, snapshotId, checkId);
+      setAutomatedChecks(matrix.checks);
+      await refreshSelectedReview(submissionId, false);
+    } catch (error) {
+      setDetailError(getErrorMessage(error, '重新检查失败'));
+      reportError(error, {
+        title: '重新检查失败',
+        context: {
+          module: 'myPlugins',
+          action: 'retrySubmissionCheck',
+          submissionId,
+          snapshotId,
+          checkId,
+        },
+      });
+    } finally {
+      setReviewRetryingCheck(null);
+    }
+  }, [refreshSelectedReview]);
 
   useEffect(() => {
     if (!selectedDetailId || !hasActiveAutomatedCheck) return;
@@ -901,13 +930,21 @@ export function MyPlugins() {
                   </div>
                   {automatedChecks.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-slate-800 p-4 text-sm text-slate-400">
-                      当前快照尚无自动检查状态。管理员触发检查后，这里会显示排队、运行和最终结论。
+                      当前快照尚无自动检查状态。你可以重新检查，随后这里会显示排队、运行和最终结论。
                     </div>
                   ) : (
                     <div className="space-y-3">
                       {automatedChecks.map((check) => {
                         const presentation = presentAuthorReviewCheck(check);
-                        const completedAt = formatDateTime(check.completed_at);
+                        const lastCheckedAt = formatDateTime(
+                          check.last_checked_at ?? check.completed_at
+                        );
+                        const canRetry = Boolean(
+                          submissionDetail
+                          && detailSnapshot
+                          && ['submitted', 'in_review'].includes(submissionDetail.status)
+                          && check.execution_state === 'idle'
+                        );
                         return (
                           <div
                             key={check.check_id}
@@ -923,6 +960,17 @@ export function MyPlugins() {
                                 <p className="mt-2 text-sm leading-6 text-slate-300">
                                   {presentation.summary}
                                 </p>
+                                {check.details_url && (
+                                  <a
+                                    href={check.details_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="mt-2 inline-flex items-center gap-1 text-xs text-blue-300 hover:text-blue-200"
+                                  >
+                                    查看 GitHub Actions 运行
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                )}
                               </div>
                               <div className="flex flex-wrap gap-2 text-xs">
                                 <Badge variant="outline">{presentation.executionLabel}</Badge>
@@ -932,9 +980,29 @@ export function MyPlugins() {
                                 )}
                               </div>
                             </div>
-                            {completedAt && (
-                              <p className="mt-2 text-xs text-slate-500">完成于 {completedAt}</p>
-                            )}
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                              {lastCheckedAt ? (
+                                <p className="text-xs text-slate-500">最后检查于 {lastCheckedAt}</p>
+                              ) : <span />}
+                              {submissionDetail && detailSnapshot && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={!canRetry || reviewRetryingCheck !== null}
+                                  onClick={() => void retryAutomatedCheck(
+                                    submissionDetail.id,
+                                    detailSnapshot.id,
+                                    check.check_id
+                                  )}
+                                >
+                                  <RefreshCw className={`mr-2 h-3.5 w-3.5 ${
+                                    reviewRetryingCheck === check.check_id ? 'animate-spin' : ''
+                                  }`} />
+                                  重新检查
+                                </Button>
+                              )}
+                            </div>
                           </div>
                         );
                       })}

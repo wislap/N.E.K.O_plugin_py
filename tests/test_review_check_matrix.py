@@ -105,6 +105,10 @@ async def test_check_matrix_exposes_required_github_verification_before_and_afte
                 "completed_at": None,
                 "waiver": None,
                 "failure_message": None,
+                "diagnostic_code": None,
+                "diagnostic_message": None,
+                "details_url": None,
+                "last_checked_at": None,
             }
         ],
     }

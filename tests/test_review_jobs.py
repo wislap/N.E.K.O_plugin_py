@@ -147,6 +147,46 @@ async def test_reviewer_can_enqueue_one_active_job_for_an_immutable_snapshot(
     assert [job["id"] for job in listed.json()] == [first.json()["id"]]
 
 
+async def test_author_can_enqueue_or_reuse_verification_for_current_snapshot(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "author_retry_owner",
+        "author-retry-owner@example.com",
+    )
+    await create_test_user(
+        db_session,
+        "author_retry_other",
+        "author-retry-other@example.com",
+    )
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner=owner.username,
+        slug="author_retry",
+        commit_sha="6" * 40,
+    )
+    url = (
+        f"/api/v1/review/submissions/{submission_id}/snapshots/{snapshot_id}"
+        "/checks/plugin.verify/jobs"
+    )
+
+    forbidden = await client.post(url, headers=auth("author_retry_other"))
+    first = await client.post(url, headers=auth(owner.username))
+    replay = await client.post(url, headers=auth(owner.username))
+
+    assert forbidden.status_code == 403
+    assert first.status_code == 202
+    assert first.json()["commit_sha"] == "6" * 40
+    assert first.json()["checks"][0]["execution_state"] == "queued"
+    assert replay.status_code == 202
+    assert replay.json()["checks"][0]["execution_state"] == "queued"
+    jobs = await ReviewJobService().list_for_snapshot(db_session, snapshot_id)
+    assert len(jobs) == 1
+    assert jobs[0].requested_by == owner.id
+
+
 async def test_final_check_failure_notifies_author_and_infrastructure_failure_notifies_assigned_reviewer(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -689,6 +729,55 @@ async def test_worker_retries_a_transient_runner_failure_after_a_finite_delay(
     assert second_attempt.id == retrying.id
     assert second_attempt.attempt_count == 2
     assert second_attempt.next_attempt_at is None
+
+
+async def test_worker_uses_provider_retry_time_and_persists_safe_diagnostics(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "rate_owner", "rate-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "rate_reviewer",
+        "rate-reviewer@example.com",
+    )
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="rate_owner",
+        slug="rate_plugin",
+        commit_sha="9" * 40,
+    )
+    db_session.add(
+        ReviewJob(
+            snapshot_id=snapshot_id,
+            requested_by=reviewer.id,
+            status=ReviewJobStatus.QUEUED,
+        )
+    )
+    await db_session.commit()
+
+    now = datetime(2026, 8, 2, 15, 0, tzinfo=UTC)
+    retry_at = datetime(2026, 8, 2, 16, 0, tzinfo=UTC)
+    worker = ReviewJobWorker(
+        runner=FakeRunner(
+            TransientRunnerError(
+                "GitHub API 请求额度已用尽",
+                diagnostic_code="github_rate_limited",
+                details_url="https://github.com/alice/demo/actions/runs/777",
+                retry_at=retry_at,
+            )
+        ),
+        clock=lambda: now,
+        retry_delay=timedelta(seconds=60),
+    )
+
+    retrying = await worker.run_once(db_session, worker_id="rate-limit-worker")
+
+    assert retrying is not None
+    assert retrying.status is ReviewJobStatus.QUEUED
+    assert retrying.next_attempt_at == retry_at.replace(tzinfo=None)
+    assert retrying.diagnostic_code == "github_rate_limited"
+    assert retrying.details_url == "https://github.com/alice/demo/actions/runs/777"
 
 
 async def test_worker_stops_retrying_after_the_configured_attempt_limit(

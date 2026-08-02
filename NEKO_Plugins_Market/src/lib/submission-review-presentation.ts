@@ -26,6 +26,8 @@ interface SubmissionReviewCheckPresentationInput {
   attempt_count?: number;
   max_attempts?: number;
   next_retry_at?: string | null;
+  diagnostic_code?: string | null;
+  diagnostic_message?: string | null;
 }
 
 const actorLabels: Record<SubmissionReviewProgress["next_actor"], string> = {
@@ -140,7 +142,7 @@ export function presentAuthorReviewCheck(check: SubmissionReviewCheckPresentatio
     executionLabel,
     conclusionLabel,
     tone,
-    summary: retrySummary ?? (check.execution_state === "queued" || check.execution_state === "running"
+    summary: retrySummary ?? check.diagnostic_message ?? (check.execution_state === "queued" || check.execution_state === "running"
       ? "平台正在检查当前 commit，你暂时无需操作。"
       : check.conclusion === "failed"
         ? `发现 ${check.finding_count} 项问题，请查看下方明细并提交修复后的 commit。`

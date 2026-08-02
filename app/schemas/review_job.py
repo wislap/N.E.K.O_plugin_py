@@ -19,6 +19,8 @@ class ReviewJob(BaseModel):
     lease_expires_at: datetime | None
     next_attempt_at: datetime | None
     failure_message: str | None
+    diagnostic_code: str | None
+    details_url: str | None
     created_at: datetime
     updated_at: datetime
     started_at: datetime | None

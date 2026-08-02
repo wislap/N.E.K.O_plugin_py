@@ -102,6 +102,10 @@ export interface SubmissionReviewCheck {
   max_attempts?: number;
   next_retry_at?: string | null;
   completed_at?: string | null;
+  diagnostic_code?: string | null;
+  diagnostic_message?: string | null;
+  details_url?: string | null;
+  last_checked_at?: string | null;
 }
 
 export interface SubmissionReviewCheckMatrix {
@@ -215,6 +219,13 @@ export const submissionsApi = {
   checkMatrix(submissionId: number, snapshotId: number) {
     return request<SubmissionReviewCheckMatrix>(
       `/review/submissions/${submissionId}/snapshots/${snapshotId}/check-matrix`
+    );
+  },
+
+  enqueueCheck(submissionId: number, snapshotId: number, checkId: string) {
+    return post<SubmissionReviewCheckMatrix>(
+      `/review/submissions/${submissionId}/snapshots/${snapshotId}/checks/${encodeURIComponent(checkId)}/jobs`,
+      {}
     );
   },
 

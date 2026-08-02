@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -161,6 +163,59 @@ async def test_author_can_read_only_their_own_current_snapshot_checks_and_eviden
     assert "fingerprint" not in evidence.json()["runs"][0]["findings"][0]
     assert forbidden_matrix.status_code == 403
     assert forbidden_evidence.status_code == 403
+
+
+async def test_author_check_matrix_exposes_safe_github_action_diagnostics(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "diagnostic_owner",
+        "diagnostic-owner@example.com",
+    )
+    draft = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_diagnostic",
+        slug="diagnostic",
+    )
+    submitted = await submit_draft(
+        client,
+        owner=owner.username,
+        submission_id=draft["id"],
+    )
+    snapshot_id = submitted["current_snapshot_id"]
+    db_session.add(
+        ReviewJob(
+            snapshot_id=snapshot_id,
+            requested_by=owner.id,
+            status=ReviewJobStatus.FAILED,
+            attempt_count=1,
+            diagnostic_code="workflow_missing",
+            details_url="https://github.com/Project-N-E-K-O/demo/actions/runs/7",
+            failure_message=(
+                "RunnerError: 仓库缺少标准 .github/workflows/verify.yml"
+            ),
+            completed_at=datetime(2026, 8, 2, 15, 30),
+        )
+    )
+    await db_session.commit()
+
+    response = await client.get(
+        f"/api/v1/review/submissions/{submitted['id']}"
+        f"/snapshots/{snapshot_id}/check-matrix",
+        headers=auth(owner.username),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["commit_sha"] == "a" * 40
+    check = response.json()["checks"][0]
+    assert check["diagnostic_code"] == "workflow_missing"
+    assert check["diagnostic_message"] == "仓库缺少标准 .github/workflows/verify.yml"
+    assert check["details_url"].endswith("/actions/runs/7")
+    assert check["last_checked_at"] == "2026-08-02T15:30:00Z"
+    assert "failure_message" not in check
 
 
 async def test_submission_progress_identifies_author_system_and_reviewer_actions(

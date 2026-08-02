@@ -79,6 +79,19 @@ test("author check cards explain finite automatic retry progress", () => {
   assert.match(retrying.summary, /第 2\/3 次/);
 });
 
+test("author check cards show safe GitHub diagnostics instead of generic advice", () => {
+  const missing = presentAuthorReviewCheck({
+    execution_state: "idle",
+    conclusion: "error",
+    finding_count: 0,
+    diagnostic_code: "workflow_missing",
+    diagnostic_message: "仓库缺少标准 .github/workflows/verify.yml",
+  });
+
+  assert.equal(missing.summary, "仓库缺少标准 .github/workflows/verify.yml");
+  assert.doesNotMatch(missing.summary, /runner|workspace|token/i);
+});
+
 test("runner failure tells the author not to make blind code changes", () => {
   const presentation = presentSubmissionReviewProgress({
     phase: "system_attention",

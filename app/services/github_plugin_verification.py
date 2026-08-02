@@ -4,8 +4,9 @@ import enum
 import io
 import json
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 import httpx
@@ -45,6 +46,8 @@ class PluginVerificationResult:
     verifier_revision: str | None = None
     completed_at: datetime | None = None
     failure_reason: str | None = None
+    diagnostic_code: str | None = None
+    retry_at: datetime | None = None
     retryable: bool = False
 
 
@@ -62,9 +65,11 @@ class GitHubPluginVerificationProvider:
         *,
         token: str | None = None,
         transport: httpx.BaseTransport | None = None,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         self.token = token if token is not None else settings.GITHUB_TOKEN
         self.transport = transport
+        self.clock = clock or (lambda: datetime.now(UTC))
 
     def verify(self, target: PluginVerificationTarget) -> PluginVerificationResult:
         owner, repository = self._parse_repository(target.repository_url)
@@ -94,6 +99,31 @@ class GitHubPluginVerificationProvider:
                     plugin_id=target.plugin_id,
                     runs=runs,
                 )
+        except httpx.HTTPStatusError as error:
+            response = error.response
+            if self._is_rate_limited(response):
+                return PluginVerificationResult(
+                    state=PluginVerificationState.ERROR,
+                    commit_sha=commit_sha,
+                    failure_reason="GitHub API 请求额度已用尽",
+                    diagnostic_code="github_rate_limited",
+                    retry_at=self._rate_limit_retry_at(response),
+                    retryable=True,
+                )
+            if 400 <= response.status_code < 500:
+                return PluginVerificationResult(
+                    state=PluginVerificationState.FAILED,
+                    commit_sha=commit_sha,
+                    failure_reason="GitHub 拒绝了验证请求，请检查仓库访问权限",
+                    diagnostic_code="github_request_rejected",
+                )
+            return PluginVerificationResult(
+                state=PluginVerificationState.ERROR,
+                commit_sha=commit_sha,
+                failure_reason="GitHub Actions verification is temporarily unavailable",
+                diagnostic_code="github_unavailable",
+                retryable=True,
+            )
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
             return PluginVerificationResult(
                 state=PluginVerificationState.ERROR,
@@ -101,6 +131,7 @@ class GitHubPluginVerificationProvider:
                 failure_reason=(
                     "GitHub Actions verification is temporarily unavailable"
                 ),
+                diagnostic_code="github_unavailable",
                 retryable=True,
             )
 
@@ -119,49 +150,70 @@ class GitHubPluginVerificationProvider:
         relevant_runs = [
             candidate
             for candidate in runs
-            if str(candidate.get("path") or "").split("@", 1)[0]
+            if isinstance(candidate, dict)
+            and str(candidate.get("path") or "").split("@", 1)[0]
             == self.workflow_path
             and candidate.get("head_sha", "").lower() == commit_sha
             and candidate.get("event") in {"push", "workflow_dispatch"}
         ]
-        run = next(
-            (
-                candidate
-                for candidate in relevant_runs
-                if candidate.get("status") == "completed"
-                and candidate.get("conclusion") == "success"
-            ),
-            None,
+        run = max(
+            relevant_runs,
+            key=lambda candidate: int(candidate["id"]),
+            default=None,
         )
         if run is None:
-            failed_run = next(
-                (
-                    candidate
-                    for candidate in relevant_runs
-                    if candidate.get("status") == "completed"
-                    and candidate.get("conclusion") not in {None, "success"}
-                ),
-                None,
+            workflow_response = client.get(
+                f"/repos/{owner}/{repository}/actions/workflows/verify.yml"
             )
-            if failed_run is not None:
-                conclusion = str(failed_run.get("conclusion"))
+            if workflow_response.status_code == 404:
                 return PluginVerificationResult(
                     state=PluginVerificationState.FAILED,
                     commit_sha=commit_sha,
-                    run_id=int(failed_run["id"]),
-                    details_url=str(failed_run.get("html_url") or "") or None,
+                    diagnostic_code="workflow_missing",
                     failure_reason=(
-                        f"GitHub Actions verification concluded: {conclusion}"
+                        "仓库缺少标准 .github/workflows/verify.yml"
                     ),
-                    completed_at=self._completed_at(failed_run),
+                )
+            workflow_response.raise_for_status()
+            if workflow_response.json().get("state") != "active":
+                return PluginVerificationResult(
+                    state=PluginVerificationState.FAILED,
+                    commit_sha=commit_sha,
+                    diagnostic_code="workflow_disabled",
+                    failure_reason="标准验证 workflow 已被禁用",
                 )
             return PluginVerificationResult(
                 state=PluginVerificationState.PENDING,
                 commit_sha=commit_sha,
+                diagnostic_code="workflow_not_run",
+                failure_reason="标准验证 workflow 尚未为当前 commit 运行",
                 retryable=True,
             )
 
         run_id = int(run["id"])
+        details_url = str(run.get("html_url") or "") or None
+        if run.get("status") != "completed":
+            return PluginVerificationResult(
+                state=PluginVerificationState.PENDING,
+                commit_sha=commit_sha,
+                run_id=run_id,
+                details_url=details_url,
+                failure_reason="GitHub Actions 正在运行",
+                diagnostic_code="workflow_running",
+                retryable=True,
+            )
+        if run.get("conclusion") != "success":
+            conclusion = str(run.get("conclusion"))
+            return PluginVerificationResult(
+                state=PluginVerificationState.FAILED,
+                commit_sha=commit_sha,
+                run_id=run_id,
+                details_url=details_url,
+                failure_reason=(
+                    f"GitHub Actions verification concluded: {conclusion}"
+                ),
+                completed_at=self._completed_at(run),
+            )
         run_response = client.get(
             f"/repos/{owner}/{repository}/actions/runs/{run_id}"
         )
@@ -318,6 +370,40 @@ class GitHubPluginVerificationProvider:
         return headers
 
     @staticmethod
+    def _is_rate_limited(response: httpx.Response) -> bool:
+        if response.status_code == 429:
+            return True
+        if response.status_code != 403:
+            return False
+        if (
+            response.headers.get("X-RateLimit-Remaining") == "0"
+            or response.headers.get("Retry-After") is not None
+        ):
+            return True
+        try:
+            message = str(response.json().get("message") or "").lower()
+        except (TypeError, ValueError):
+            return False
+        return "secondary rate limit" in message or "abuse detection" in message
+
+    def _rate_limit_retry_at(self, response: httpx.Response) -> datetime | None:
+        retry_after = response.headers.get("Retry-After")
+        if retry_after:
+            try:
+                seconds = int(retry_after)
+                if seconds >= 0:
+                    return self.clock() + timedelta(seconds=seconds)
+            except (ValueError, OverflowError):
+                pass
+        reset = response.headers.get("X-RateLimit-Reset")
+        if reset:
+            try:
+                return datetime.fromtimestamp(int(reset), tz=UTC)
+            except (ValueError, OverflowError, OSError):
+                pass
+        return None
+
+    @staticmethod
     def _parse_repository(repository_url: str) -> tuple[str, str]:
         parsed = urlparse(repository_url)
         if parsed.scheme != "https" or parsed.netloc.lower() != "github.com":
@@ -351,9 +437,25 @@ class GitHubActionReviewRunner:
         if result.state in {PluginVerificationState.PENDING, PluginVerificationState.ERROR}:
             if result.retryable:
                 raise TransientRunnerError(
-                    result.failure_reason or "GitHub verification has not completed"
+                    result.failure_reason or "GitHub verification has not completed",
+                    diagnostic_code=getattr(result, "diagnostic_code", None),
+                    details_url=getattr(result, "details_url", None),
+                    retry_at=getattr(result, "retry_at", None),
                 )
-            raise RunnerError(result.failure_reason or "GitHub verification failed")
+            raise RunnerError(
+                result.failure_reason or "GitHub verification failed",
+                diagnostic_code=getattr(result, "diagnostic_code", None),
+                details_url=getattr(result, "details_url", None),
+            )
+        if (
+            result.state is PluginVerificationState.FAILED
+            and (result.run_id is None or result.completed_at is None)
+        ):
+            raise RunnerError(
+                result.failure_reason or "GitHub verification failed",
+                diagnostic_code=getattr(result, "diagnostic_code", None),
+                details_url=getattr(result, "details_url", None),
+            )
         if result.run_id is None or result.completed_at is None:
             raise RunnerError("GitHub verification result is incomplete")
         if result.state is PluginVerificationState.PASSED:

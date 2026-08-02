@@ -147,6 +147,14 @@ class ReviewJobWorker:
             )
         except TransientRunnerError as error:
             message = f"{type(error).__name__}: {error}"[:2000]
+            now = self.clock()
+            retry_delay = self.retry_delay
+            if error.retry_at is not None:
+                retry_delay = max(retry_delay, error.retry_at - now)
+                retry_delay = min(
+                    retry_delay,
+                    timedelta(seconds=MAX_REVIEW_JOB_RETRY_DELAY_SECONDS),
+                )
             try:
                 if attempt_count < self.max_attempts:
                     return await self.job_service.schedule_retry(
@@ -154,15 +162,20 @@ class ReviewJobWorker:
                         job_id=job_id,
                         lease_token=lease_token,
                         message=message,
-                        now=self.clock(),
-                        retry_delay=self.retry_delay,
+                        now=now,
+                        retry_delay=retry_delay,
                         max_attempts=self.max_attempts,
+                        diagnostic_code=error.diagnostic_code,
+                        details_url=error.details_url,
                     )
                 return await self._fail(
                     db,
                     job_id=job_id,
                     lease_token=lease_token,
                     message=message,
+                    now=now,
+                    diagnostic_code=error.diagnostic_code,
+                    details_url=error.details_url,
                 )
             except ReviewJobLeaseLost:
                 return None
@@ -172,6 +185,8 @@ class ReviewJobWorker:
                 job_id=job_id,
                 lease_token=lease_token,
                 message=f"{type(error).__name__}: {error}"[:2000],
+                diagnostic_code=getattr(error, "diagnostic_code", None),
+                details_url=getattr(error, "details_url", None),
             )
 
         if (
@@ -210,6 +225,9 @@ class ReviewJobWorker:
         job_id: int,
         lease_token: str,
         message: str,
+        now: datetime | None = None,
+        diagnostic_code: str | None = None,
+        details_url: str | None = None,
     ) -> ReviewJob | None:
         try:
             return await self.job_service.fail(
@@ -217,7 +235,9 @@ class ReviewJobWorker:
                 job_id=job_id,
                 lease_token=lease_token,
                 message=message,
-                now=self.clock(),
+                now=now or self.clock(),
+                diagnostic_code=diagnostic_code,
+                details_url=details_url,
             )
         except ReviewJobLeaseLost:
             return None

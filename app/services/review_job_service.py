@@ -277,6 +277,8 @@ class ReviewJobService:
         now: datetime,
         retry_delay: timedelta,
         max_attempts: int = settings.REVIEW_JOB_MAX_ATTEMPTS,
+        diagnostic_code: str | None = None,
+        details_url: str | None = None,
     ) -> ReviewJob:
         failure_message = message.strip()
         if not failure_message or len(failure_message) > 2000:
@@ -289,6 +291,7 @@ class ReviewJobService:
             raise ValueError("review job max attempts must be positive")
         if max_attempts > MAX_REVIEW_JOB_ATTEMPTS:
             raise ValueError("review job max attempts exceeds the safety limit")
+        self._validate_diagnostics(diagnostic_code, details_url)
         scheduled_at = self._database_time(now)
         next_attempt_at = self._database_time(now + retry_delay)
         result = await db.execute(
@@ -307,6 +310,8 @@ class ReviewJobService:
                 lease_expires_at=None,
                 next_attempt_at=next_attempt_at,
                 failure_message=failure_message,
+                diagnostic_code=diagnostic_code,
+                details_url=details_url,
                 completed_at=None,
                 updated_at=scheduled_at,
             )
@@ -325,10 +330,13 @@ class ReviewJobService:
         lease_token: str,
         message: str,
         now: datetime,
+        diagnostic_code: str | None = None,
+        details_url: str | None = None,
     ) -> ReviewJob:
         failure_message = message.strip()
         if not failure_message or len(failure_message) > 2000:
             raise ValueError("review job failure message is missing or too long")
+        self._validate_diagnostics(diagnostic_code, details_url)
         job = await self._get(db, job_id)
         completed_at = self._database_time(now)
         result = await db.execute(
@@ -346,6 +354,8 @@ class ReviewJobService:
                 lease_expires_at=None,
                 next_attempt_at=None,
                 failure_message=failure_message,
+                diagnostic_code=diagnostic_code,
+                details_url=details_url,
                 completed_at=completed_at,
                 updated_at=completed_at,
             )
@@ -401,6 +411,8 @@ class ReviewJobService:
                     lease_expires_at=None,
                     next_attempt_at=None,
                     failure_message=None,
+                    diagnostic_code=None,
+                    details_url=evidence.details_url,
                     completed_at=completed_at,
                     updated_at=completed_at,
                 )
@@ -435,6 +447,18 @@ class ReviewJobService:
         if value.tzinfo is None:
             raise ValueError("review job timestamp must include a timezone")
         return value.astimezone(UTC).replace(tzinfo=None)
+
+    @staticmethod
+    def _validate_diagnostics(
+        diagnostic_code: str | None,
+        details_url: str | None,
+    ) -> None:
+        if diagnostic_code is not None and (
+            not diagnostic_code.strip() or len(diagnostic_code) > 80
+        ):
+            raise ValueError("review job diagnostic code is missing or too long")
+        if details_url is not None and len(details_url) > 500:
+            raise ValueError("review job details URL is too long")
 
 
 review_job_service = ReviewJobService()

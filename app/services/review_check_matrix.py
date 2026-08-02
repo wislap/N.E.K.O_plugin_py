@@ -27,6 +27,18 @@ from app.services.review_check_catalog import (
     review_check_catalog,
 )
 
+DIAGNOSTIC_MESSAGES = {
+    "workflow_missing": "仓库缺少标准 .github/workflows/verify.yml",
+    "workflow_disabled": "标准验证 workflow 已被禁用",
+    "workflow_not_run": "标准验证 workflow 尚未为当前 commit 运行",
+    "workflow_running": "GitHub Actions 正在运行",
+    "workflow_failed": "GitHub Actions 验证未通过，请打开运行详情查看日志",
+    "github_rate_limited": "GitHub API 请求额度已用尽，系统会在额度恢复后重试",
+    "github_request_rejected": "GitHub 拒绝了验证请求，请检查仓库访问权限",
+    "github_unavailable": "GitHub API 暂时不可用，系统正在重试",
+    "verification_error": "自动检查执行异常，请稍后重试",
+}
+
 
 @dataclass(frozen=True)
 class _CheckCandidate:
@@ -265,6 +277,21 @@ class ReviewCheckMatrixService:
                 conclusion = ReviewCheckConclusion.WAIVED
             else:
                 conclusion = ReviewCheckConclusion.FAILED
+        diagnostic_code = (
+            candidate.job.diagnostic_code if candidate.job is not None else None
+        )
+        if diagnostic_code is None and conclusion == ReviewCheckConclusion.FAILED:
+            diagnostic_code = "workflow_failed"
+        if diagnostic_code is None and conclusion == ReviewCheckConclusion.ERROR:
+            diagnostic_code = "verification_error"
+        details_url = (
+            candidate.job.details_url if candidate.job is not None else None
+        ) or (evidence.details_url if evidence is not None else None)
+        last_checked_at = None
+        if candidate.job is not None and candidate.job.attempt_count > 0:
+            last_checked_at = candidate.job.completed_at or candidate.job.updated_at
+        elif evidence is not None:
+            last_checked_at = evidence.completed_at
         return ReviewCheckRow(
             check_id=definition.check_id,
             label=definition.label,
@@ -292,6 +319,10 @@ class ReviewCheckMatrixService:
             completed_at=evidence.completed_at if evidence else None,
             waiver=waiver,
             failure_message=candidate.failure_message,
+            diagnostic_code=diagnostic_code,
+            diagnostic_message=DIAGNOSTIC_MESSAGES.get(diagnostic_code),
+            details_url=details_url,
+            last_checked_at=last_checked_at,
         )
 
 

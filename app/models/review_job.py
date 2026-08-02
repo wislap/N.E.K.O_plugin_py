@@ -71,6 +71,8 @@ class ReviewJob(Base):
     lease_expires_at = Column(DateTime, nullable=True, index=True)
     next_attempt_at = Column(DateTime, nullable=True, index=True)
     failure_message = Column(Text, nullable=True)
+    diagnostic_code = Column(String(80), nullable=True)
+    details_url = Column(String(500), nullable=True)
     created_at = Column(DateTime, nullable=False, default=utc_now)
     updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
     started_at = Column(DateTime, nullable=True)

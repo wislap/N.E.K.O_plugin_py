@@ -14,17 +14,18 @@ from app.schemas.plugin_submission import (
     SubmissionRevisionCreate,
     SubmitRequest,
 )
+from app.schemas.review_finding_diff import ReviewFindingDiff
+from app.schemas.review_timeline import ReviewTimelineItem
 from app.schemas.submission_review_visibility import (
     AuthorReviewCheck,
     AuthorReviewCheckMatrix,
     AuthorReviewEvidenceCollection,
     AuthorReviewEvidenceRun,
 )
-from app.schemas.review_finding_diff import ReviewFindingDiff
-from app.schemas.review_timeline import ReviewTimelineItem
 from app.services.review_check_matrix import review_check_matrix_service
 from app.services.review_evidence_service import review_evidence_service
 from app.services.review_finding_diff_service import review_finding_diff_service
+from app.services.review_job_service import review_job_service
 from app.services.review_timeline_service import review_timeline_service
 from app.services.submission_review_service import (
     OpenSubmissionExistsError,
@@ -145,6 +146,49 @@ async def get_owned_snapshot_review_check_matrix(
     )
     if snapshot is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    matrix = await review_check_matrix_service.evaluate(db, snapshot=snapshot)
+    return AuthorReviewCheckMatrix(
+        snapshot_id=matrix.snapshot_id,
+        commit_sha=matrix.commit_sha,
+        checks=[AuthorReviewCheck.model_validate(check) for check in matrix.checks],
+    )
+
+
+@router.post(
+    "/{submission_id}/snapshots/{snapshot_id}/checks/{check_id}/jobs",
+    response_model=AuthorReviewCheckMatrix,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def enqueue_owned_snapshot_review_check(
+    submission_id: int,
+    snapshot_id: int,
+    check_id: str,
+    current_user: User = Depends(require_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    submission = await _require_owned_submission(db, submission_id, current_user)
+    if submission.author_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只有作者可以重新检查")
+    if submission.current_snapshot_id != snapshot_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="只能重新检查当前投稿快照")
+    if submission.status not in {SubmissionStatus.SUBMITTED, SubmissionStatus.IN_REVIEW}:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="当前投稿状态不能重新检查")
+    snapshot = await review_evidence_service.get_submission_snapshot(
+        db,
+        submission_id=submission_id,
+        snapshot_id=snapshot_id,
+    )
+    if snapshot is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+    try:
+        await review_job_service.enqueue(
+            db,
+            snapshot=snapshot,
+            requested_by=current_user.id,
+            check_id=check_id,
+        )
+    except ValueError as error:
+        raise _bad_request(error)
     matrix = await review_check_matrix_service.evaluate(db, snapshot=snapshot)
     return AuthorReviewCheckMatrix(
         snapshot_id=matrix.snapshot_id,
