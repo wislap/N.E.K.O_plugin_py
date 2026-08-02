@@ -23,8 +23,7 @@ browser
 
 review-worker
   -> /data/plugin_market.db (shared market_data volume)
-  -> isolated host checkout directory
-  -> Docker socket -> digest-pinned, network-disabled Ruff container
+  -> GitHub Actions API (run metadata + bounded evidence artifact)
   -> plugin_review_workers heartbeat (stable REVIEW_WORKER_ID)
 ```
 
@@ -49,13 +48,11 @@ cp .env.production.example .env.production
 - Set `ACCOUNT_SUMMARY_INTERNAL_TOKEN` to Auth's
   `market_account_summary_token`; do not reuse an Auth Domain or authorization
   token.
-- Set `MARKET_REVIEW_WORKSPACE_ROOT` to a dedicated absolute host path. Only
-  the review worker mounts this path and the Docker socket; Web containers do
-  not receive either mount.
+- Set `GITHUB_TOKEN` to avoid API rate limits and allow reading Actions metadata.
 - Keep `REVIEW_WORKER_ID` stable across restarts. Assign a unique value to each
   instance before horizontally scaling the worker service.
 - Set `REVIEW_AUTO_ENQUEUE_ON_SUBMIT=true` and
-  `REVIEW_AUTO_ENQUEUE_ON_REVISION=true` to queue deterministic checks for
+  `REVIEW_AUTO_ENQUEUE_ON_REVISION=true` to queue GitHub Actions verification for
   initial submissions and code-bearing revisions. These switches do not
   disable the administrator's manual run/retry action.
 
@@ -69,21 +66,14 @@ FRONTEND_BASE_URL=https://market.example.com
 ALLOWED_HOSTS=["https://market.example.com"]
 DATABASE_URL=sqlite+aiosqlite:////data/plugin_market.db
 DEV_AUTO_CREATE_TABLES=false
-MARKET_REVIEW_WORKSPACE_ROOT=/srv/neko-plugin-market/review-workspaces
+GITHUB_TOKEN=github_pat_or_token
 REVIEW_AUTO_ENQUEUE_ON_SUBMIT=true
 REVIEW_AUTO_ENQUEUE_ON_REVISION=true
-REVIEW_JOB_MAX_ATTEMPTS=3
-REVIEW_JOB_RETRY_DELAY_SECONDS=30
+REVIEW_JOB_MAX_ATTEMPTS=10
+REVIEW_JOB_RETRY_DELAY_SECONDS=60
 REVIEW_KEEP_RUNS_PER_SNAPSHOT=3
 REVIEW_JOB_RETENTION_DAYS=30
 REVIEW_EVIDENCE_RETENTION_DAYS=90
-```
-
-Create the checkout root before starting Compose:
-
-```bash
-sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" \
-  /srv/neko-plugin-market/review-workspaces
 ```
 
 For a local smoke test without binding privileged ports, keep
@@ -103,10 +93,9 @@ scripts/prod_compose.sh up
 ```
 
 The `migrate` service runs `alembic upgrade head` before the backend and review
-worker start. The worker shares `market_data`, but it has no published port and
-does not run inside the Web process. Docker socket access remains confined to
-the worker; each Ruff child container is read-only, network-disabled,
-capability-free, and resource-limited.
+worker start. The worker shares `market_data`, has no published port, and does
+not run inside the Web process. It does not mount a checkout directory or the
+Docker socket and never executes plugin code.
 
 ## Review maintenance
 
@@ -121,38 +110,10 @@ docker compose --env-file .env.production -f docker-compose.prod.yml run --rm \
   backend python scripts/cleanup_review_history.py --apply
 ```
 
-The latest configured number of runs per snapshot, every waived run, and every
-run belonging to an approved current snapshot are retained. Active jobs are
-never removed. The review worker also removes only its own workspaces and child
-containers after they are at least 24 hours old.
-
-Run bounded Docker build-cache collection weekly from the host. It never
-removes images, volumes, or containers, keeps at least 4 GB of build cache, and
-never runs `docker system prune -a`:
-
-```bash
-python3 scripts/prune_market_docker.py
-python3 scripts/prune_market_docker.py --apply
-```
-
-The first command is a dry run. Install the checked-in user-level systemd unit
-to apply both bounded cleanup operations weekly (the unit assumes the release
-symlink is `%h/current`):
-
-```bash
-install -d -m 0700 ~/.config/systemd/user
-install -m 0600 deploy/systemd/neko-market-review-maintenance.* \
-  ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now neko-market-review-maintenance.timer
-systemctl --user list-timers neko-market-review-maintenance.timer
-```
-
-Administrators can view record counts and cleanup eligibility in the review
-workspace, but cleanup has no HTTP mutation endpoint. The Docker builder prune
-is daemon-global; use a dedicated Market builder if the host later runs other
-projects with valuable build caches. Image removal stays an explicit release
-operation after rollback tags have been verified.
+The latest configured number of runs per snapshot, every waived historical run,
+and every run belonging to an approved current snapshot are retained. Active
+jobs are never removed. Administrators can view record counts and cleanup
+eligibility in the review workspace; cleanup has no HTTP mutation endpoint.
 
 ## Backup
 
@@ -225,9 +186,8 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d
 - Keep `ENVIRONMENT=production`; development auto-create is intentionally off.
 - Do not use `docker-compose.yml` for production. It runs dev servers and mounts
   source code into containers.
-- Treat the review worker as a privileged operational boundary: Docker socket
-  access is equivalent to host control. Never add that mount to backend,
-  frontend, Caddy, or an untrusted plugin container.
+- Keep the review worker token scoped to the GitHub metadata it needs. Do not
+  add repository checkout or Docker-socket mounts to Market services.
 - SQLite is fine for this stage because the operational goal is portability and
   recoverability, not high write concurrency.
 - If the service later needs multiple backend replicas or heavier write load,

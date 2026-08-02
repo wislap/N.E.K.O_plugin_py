@@ -8,8 +8,8 @@ from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.time import utc_now
 from app.core.config import settings
+from app.core.time import utc_now
 from app.models.plugin import Plugin, PluginStatus
 from app.models.plugin_submission import (
     PluginReviewCase,
@@ -30,11 +30,11 @@ from app.schemas.plugin_submission import (
     ReviewCommentCreate,
     ReviewCommentUpdate,
     ReviewCounts,
+    ReviewProgress,
+    ReviewProgressAutomatedCheck,
     SubmissionDraftCreate,
     SubmissionDraftUpdate,
     SubmissionRevisionCreate,
-    ReviewProgress,
-    ReviewProgressAutomatedCheck,
 )
 from app.schemas.review_check import (
     ReviewCheckConclusion,
@@ -42,20 +42,26 @@ from app.schemas.review_check import (
     ReviewCheckMatrix,
     ReviewCheckRow,
 )
-from app.services.transactions import commit_or_rollback
 from app.services.repository_target_resolver import (
     GitHubRepositoryTargetResolver,
     VerifiedRepositoryTarget,
     repository_target_resolver,
 )
-from app.services.review_job_service import ReviewJobService
-from app.services.review_check_matrix import ReviewCheckMatrixService, review_check_matrix_service
-from app.services.review_approval_policy import ReviewApprovalPolicy, review_approval_policy
+from app.services.review_approval_policy import (
+    ReviewApprovalPolicy,
+    review_approval_policy,
+)
+from app.services.review_check_matrix import (
+    ReviewCheckMatrixService,
+    review_check_matrix_service,
+)
 from app.services.review_comment_summary import summarize_review_comments
+from app.services.review_job_service import ReviewJobService
 from app.services.review_notification_service import (
     ReviewNotificationService,
     review_notification_service,
 )
+from app.services.transactions import commit_or_rollback
 from app.utils.plugin_validator import PluginValidator, validate_plugin_repo
 
 
@@ -191,8 +197,6 @@ class SubmissionReviewService:
             submitted_ref=data.submitted_ref if data.submitted_ref is not None else base.submitted_ref,
             resolved_commit=data.resolved_commit if data.resolved_commit is not None else base.resolved_commit,
             commit_url=data.commit_url if data.commit_url is not None else base.commit_url,
-            actions_run_url=data.actions_run_url if data.actions_run_url is not None else base.actions_run_url,
-            artifact_url=data.artifact_url if data.artifact_url is not None else base.artifact_url,
             license_name=data.license_name if data.license_name is not None else base.license_name,
             metadata=data.metadata if data.metadata is not None else dict(base.snapshot_metadata or {}),
         )
@@ -240,8 +244,6 @@ class SubmissionReviewService:
             submitted_ref=data.submitted_ref if data.submitted_ref is not None else base.submitted_ref,
             resolved_commit=data.resolved_commit if data.resolved_commit is not None else base.resolved_commit,
             commit_url=data.commit_url if data.commit_url is not None else base.commit_url,
-            actions_run_url=data.actions_run_url if data.actions_run_url is not None else base.actions_run_url,
-            artifact_url=data.artifact_url if data.artifact_url is not None else base.artifact_url,
             license_name=data.license_name if data.license_name is not None else base.license_name,
             metadata=data.metadata if data.metadata is not None else dict(base.snapshot_metadata or {}),
         )
@@ -1100,8 +1102,8 @@ class SubmissionReviewService:
             submitted_ref=data.submitted_ref,
             resolved_commit=data.resolved_commit,
             commit_url=data.commit_url,
-            actions_run_url=data.actions_run_url,
-            artifact_url=data.artifact_url,
+            actions_run_url=None,
+            artifact_url=None,
             license_name=data.license_name,
             plugin_name=data.plugin_name,
             plugin_slug=data.plugin_slug,

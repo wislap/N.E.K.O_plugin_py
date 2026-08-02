@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-import io
-import zipfile
-
 import httpx
 import pytest
 import respx
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Version
-from sqlalchemy import select
-
 from tests.conftest import (
     build_zip_with_metadata,
     create_test_user,
@@ -29,7 +25,7 @@ async def test_publish_from_release_success(
     mock_github_release,
     make_plugin,
 ):
-    """作者发版成功 → 201 + 正确字段（含 sha256 由后端字节级计算）。"""
+    """作者发版成功 → 201 + GitHub digest 与 Action evidence 字段。"""
     author = await create_test_user(db_session, "alice", "alice@example.com")
     plugin = await make_plugin(
         author=author, repo_url="https://github.com/alice/myplugin"
@@ -53,7 +49,7 @@ async def test_publish_from_release_success(
     assert body["is_latest"] is True
     assert body["yanked_at"] is None
     assert body["package_sha256"] == expected_sha
-    assert body["package_url"].endswith("pkg.neko-plugin")
+    assert body["package_url"].endswith("myplugin.neko-plugin")
     assert body["payload_hash"] == "a" * 64
     assert body["release_tag"] == "1.0.0"  # 后端去前导 v
     assert body["verification_status"] == "passed"

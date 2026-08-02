@@ -11,21 +11,20 @@ from app.core.config import (
     settings,
 )
 from app.models.plugin_submission import PluginSubmissionSnapshot
-from app.models.review_check import RUFF_CHECK_ID
+from app.models.review_check import PLUGIN_VERIFY_CHECK_ID
 from app.models.review_job import ReviewJob, ReviewJobStatus
+from app.services.review_check_catalog import review_check_catalog
 from app.services.review_evidence_service import (
     FULL_GIT_COMMIT,
     ReviewEvidenceReport,
     ReviewEvidenceService,
     review_evidence_service,
 )
-from app.services.transactions import commit_or_rollback
-from app.services.review_check_catalog import review_check_catalog
 from app.services.review_notification_service import (
     ReviewNotificationService,
     review_notification_service,
 )
-
+from app.services.transactions import commit_or_rollback
 
 ACTIVE_JOB_STATUSES = (ReviewJobStatus.QUEUED, ReviewJobStatus.RUNNING)
 
@@ -50,7 +49,7 @@ class ReviewJobService:
         *,
         snapshot: PluginSubmissionSnapshot,
         requested_by: int,
-        check_id: str = RUFF_CHECK_ID,
+        check_id: str = PLUGIN_VERIFY_CHECK_ID,
     ) -> ReviewJob:
         try:
             async with commit_or_rollback(db):
@@ -73,7 +72,7 @@ class ReviewJobService:
         *,
         snapshot: PluginSubmissionSnapshot,
         requested_by: int,
-        check_id: str = RUFF_CHECK_ID,
+        check_id: str = PLUGIN_VERIFY_CHECK_ID,
     ) -> ReviewJob:
         """Stage an idempotent job inside the caller's transaction."""
         if not FULL_GIT_COMMIT.fullmatch((snapshot.resolved_commit or "").lower()):
@@ -114,7 +113,7 @@ class ReviewJobService:
         db: AsyncSession,
         snapshot_id: int,
         *,
-        check_id: str = RUFF_CHECK_ID,
+        check_id: str = PLUGIN_VERIFY_CHECK_ID,
     ) -> ReviewJob | None:
         result = await db.execute(
             select(ReviewJob)

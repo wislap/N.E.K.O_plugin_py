@@ -1,7 +1,7 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import List, Optional
 import secrets
+from typing import List, Optional
 
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MAX_REVIEW_JOB_ATTEMPTS = 10
 MAX_REVIEW_JOB_RETRY_DELAY_SECONDS = 86_400
@@ -51,8 +51,8 @@ class Settings(BaseSettings):
     GITHUB_TOKEN: Optional[str] = None
     REVIEW_AUTO_ENQUEUE_ON_SUBMIT: bool = False
     REVIEW_AUTO_ENQUEUE_ON_REVISION: bool = False
-    REVIEW_JOB_MAX_ATTEMPTS: int = 3
-    REVIEW_JOB_RETRY_DELAY_SECONDS: int = 30
+    REVIEW_JOB_MAX_ATTEMPTS: int = 10
+    REVIEW_JOB_RETRY_DELAY_SECONDS: int = 60
     REVIEW_KEEP_RUNS_PER_SNAPSHOT: int = 3
     REVIEW_JOB_RETENTION_DAYS: int = 30
     REVIEW_EVIDENCE_RETENTION_DAYS: int = 90

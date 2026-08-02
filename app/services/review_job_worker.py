@@ -10,27 +10,26 @@ from app.core.config import (
     settings,
 )
 from app.models.plugin_submission import PluginSubmissionSnapshot
+from app.models.review_check import PLUGIN_VERIFY_CHECK_ID
 from app.models.review_evidence import ReviewEvidenceStatus
-from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob
-from app.services.deterministic_review_job import CompletedReportRunner
-from app.services.deterministic_review_runner import (
-    ReviewTarget,
-    RunnerError,
-    TransientRunnerError,
-)
 from app.services.review_job_service import (
     ReviewJobLeaseLost,
     ReviewJobService,
     review_job_service,
 )
-
+from app.services.review_runner import (
+    CompletedReportRunner,
+    ReviewTarget,
+    RunnerError,
+    TransientRunnerError,
+)
 
 MIN_REVIEW_JOB_LEASE = timedelta(minutes=15)
 
 
 class ReviewJobWorker:
-    """Claim and execute deterministic review jobs outside the Market web process."""
+    """Claim and resolve provider-backed review jobs outside the web process."""
 
     def __init__(
         self,
@@ -48,7 +47,7 @@ class ReviewJobWorker:
         if lease_duration < MIN_REVIEW_JOB_LEASE:
             raise ValueError("review worker lease duration must be at least 15 minutes")
         if (runner is None) == (runners is None):
-            raise ValueError("configure either the Ruff runner or an explicit runner map")
+            raise ValueError("configure either the default runner or an explicit runner map")
         if max_attempts < 1:
             raise ValueError("review worker max attempts must be positive")
         if max_attempts > MAX_REVIEW_JOB_ATTEMPTS:
@@ -61,7 +60,7 @@ class ReviewJobWorker:
             self.runners = dict(runners)
         else:
             assert runner is not None
-            self.runners = {RUFF_CHECK_ID: runner}
+            self.runners = {PLUGIN_VERIFY_CHECK_ID: runner}
         self.job_service = job_service
         self.clock = clock or (lambda: datetime.now(UTC))
         self.lease_duration = lease_duration
@@ -138,6 +137,7 @@ class ReviewJobWorker:
                 snapshot_id=snapshot.id,
                 repo_url=snapshot.repo_url,
                 commit_sha=snapshot.resolved_commit,
+                plugin_id=snapshot.plugin_slug,
             )
             report = await asyncio.to_thread(
                 runner.run,
@@ -183,7 +183,7 @@ class ReviewJobWorker:
                     db,
                     job_id=job_id,
                     lease_token=lease_token,
-                    message="deterministic review runner failed temporarily",
+                    message="plugin verification provider failed temporarily",
                     now=self.clock(),
                     retry_delay=self.retry_delay,
                     max_attempts=self.max_attempts,

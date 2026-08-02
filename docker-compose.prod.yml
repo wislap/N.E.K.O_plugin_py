@@ -48,14 +48,10 @@ services:
       - .env.production
     environment:
       REVIEW_WORKER_ID: ${REVIEW_WORKER_ID:-review-worker-1}
-      REVIEW_JOB_MAX_ATTEMPTS: ${REVIEW_JOB_MAX_ATTEMPTS:-3}
-      REVIEW_JOB_RETRY_DELAY_SECONDS: ${REVIEW_JOB_RETRY_DELAY_SECONDS:-30}
-      REVIEW_WORKSPACE_ROOT: /var/lib/neko-review-workspaces
-      REVIEW_DOCKER_WORKSPACE_ROOT: ${MARKET_REVIEW_WORKSPACE_ROOT:?MARKET_REVIEW_WORKSPACE_ROOT is required}
+      REVIEW_JOB_MAX_ATTEMPTS: ${REVIEW_JOB_MAX_ATTEMPTS:-10}
+      REVIEW_JOB_RETRY_DELAY_SECONDS: ${REVIEW_JOB_RETRY_DELAY_SECONDS:-60}
     volumes:
       - market_data:/data
-      - ${MARKET_REVIEW_WORKSPACE_ROOT:?MARKET_REVIEW_WORKSPACE_ROOT is required}:/var/lib/neko-review-workspaces
-      - ${MARKET_DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock
     depends_on:
       migrate:
         condition: service_completed_successfully

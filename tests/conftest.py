@@ -4,9 +4,9 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest_asyncio
-from httpx import AsyncClient
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials
+from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
@@ -15,9 +15,6 @@ os.environ.setdefault("ENVIRONMENT", "development")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.database import Base, get_db
-from app.main import app
-from app.models import User
-from app.routers import submissions as submissions_router
 from app.core.security import (
     get_current_desktop_user,
     get_current_user,
@@ -26,6 +23,9 @@ from app.core.security import (
     security,
 )
 from app.core.time import utc_now
+from app.main import app
+from app.models import User
+from app.routers import submissions as submissions_router
 from app.services.repository_target_resolver import VerifiedRepositoryTarget
 
 
@@ -178,6 +178,8 @@ async def grant_permission(
 
 import hashlib
 import io
+import json
+import tomllib
 import zipfile
 from typing import Any
 
@@ -237,12 +239,48 @@ def mock_github_release():
             owner: str,
             repo: str,
             target_commitish: str = "0123456789abcdef0123456789abcdef01234567",
-            asset_name: str = "pkg.neko-plugin",
+            asset_name: str | None = None,
         ) -> tuple[str, str]:
+            asset_name = asset_name or f"{repo}.neko-plugin"
             html_url = f"https://github.com/{owner}/{repo}/releases/tag/{tag}"
             asset_url = (
                 f"https://github.com/{owner}/{repo}/releases/download/{tag}/{asset_name}"
             )
+            evidence_url = (
+                f"https://github.com/{owner}/{repo}/releases/download/{tag}/market-evidence.json"
+            )
+            package_sha = hashlib.sha256(asset_bytes).hexdigest()
+            verifier_commit = "f" * 40
+            payload_hash = None
+            try:
+                with zipfile.ZipFile(io.BytesIO(asset_bytes)) as archive:
+                    metadata = tomllib.loads(
+                        archive.read("metadata.toml").decode("utf-8")
+                    )
+                    candidate = metadata.get("payload", {}).get("hash")
+                    if isinstance(candidate, str):
+                        payload_hash = candidate
+            except (KeyError, UnicodeDecodeError, zipfile.BadZipFile, tomllib.TOMLDecodeError):
+                pass
+            evidence = json.dumps(
+                {
+                    "schema_version": 1,
+                    "mode": "release",
+                    "plugin_id": asset_name.removesuffix(".neko-plugin").removesuffix(".neko-bundle"),
+                    "version": tag.removeprefix("v").removeprefix("V"),
+                    "source_commit": target_commitish,
+                    "workflow_run_id": 12345,
+                    "neko_repository": "Project-N-E-K-O/N.E.K.O",
+                    "neko_commit": verifier_commit,
+                    "package": {
+                        "name": asset_name,
+                        "sha256": package_sha,
+                        "size": len(asset_bytes),
+                        "payload_hash": payload_hash,
+                    },
+                },
+                sort_keys=True,
+            ).encode()
             release_payload: dict[str, Any] = {
                 "tag_name": tag,
                 "html_url": html_url,
@@ -252,6 +290,12 @@ def mock_github_release():
                         "name": asset_name,
                         "browser_download_url": asset_url,
                         "size": len(asset_bytes),
+                        "digest": f"sha256:{package_sha}",
+                    },
+                    {
+                        "name": "market-evidence.json",
+                        "browser_download_url": evidence_url,
+                        "size": len(evidence),
                     }
                 ],
             }
@@ -268,7 +312,37 @@ def mock_github_release():
                     headers={"Content-Type": "application/octet-stream"},
                 )
             )
-            return html_url, hashlib.sha256(asset_bytes).hexdigest()
+            router.get(evidence_url).mock(
+                return_value=httpx.Response(
+                    200,
+                    content=evidence,
+                    headers={"Content-Type": "application/json"},
+                )
+            )
+            router.get(
+                f"https://api.github.com/repos/{owner}/{repo}/actions/runs/12345"
+            ).mock(
+                return_value=httpx.Response(
+                    200,
+                    json={
+                        "status": "completed",
+                        "conclusion": "success",
+                        "event": "push",
+                        "path": ".github/workflows/release.yml",
+                        "head_sha": target_commitish,
+                        "referenced_workflows": [
+                            {
+                                "path": (
+                                    "Project-N-E-K-O/N.E.K.O/.github/workflows/"
+                                    "plugin-market-release.yml@main"
+                                ),
+                                "sha": verifier_commit,
+                            }
+                        ],
+                    },
+                )
+            )
+            return html_url, package_sha
 
         yield _factory
 
@@ -291,7 +365,7 @@ async def make_plugin(db_session: AsyncSession):
         idx = counter["i"]
         plugin = Plugin(
             name=name or f"plugin-{idx}",
-            slug=slug or f"plugin-slug-{idx}",
+            slug=slug or repo_url.rstrip("/").split("/")[-1],
             author_id=author.id,
             author_name=author.username,
             repo_url=repo_url,

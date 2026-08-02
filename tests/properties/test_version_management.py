@@ -1,6 +1,6 @@
 """Property-based tests for market-version-management.
 
-实现 P0：发版后下载链路 sha256 严格一致（spec 灵魂条款）。
+实现 P0：GitHub asset digest、Action evidence 与发布记录 sha256 严格一致。
 
 其他 properties 的覆盖说明：
 - **P1**（is_latest 唯一性）由数据库 partial unique index
@@ -16,8 +16,7 @@
   覆盖；真正的多 worker 并发场景由 partial unique index 强约束兜底，
   本仓库使用单 worker + SQLite，PBT 测试架构（共享 db_session + asyncio.gather）
   无法可靠复现真并发，故未在此处实现。
-- **P4**（metadata.toml 解析鲁棒性）由 `_parse_metadata_toml` 内 try/except
-  兜底覆盖；未来如需 PBT 化可在此追加。
+- **P4**（metadata.toml 解析鲁棒性）由标准 release Action 生成 evidence 时兜底。
 """
 
 from __future__ import annotations
@@ -26,8 +25,9 @@ import hashlib
 import re
 
 import pytest
-from hypothesis import HealthCheck, given, settings, strategies as st
 from httpx import AsyncClient
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import (
@@ -61,10 +61,10 @@ async def test_p0_package_sha256_matches_asset_bytes(
     mock_github_release,
     make_plugin,
 ):
-    """**Property P0: 发版后下载链路 sha256 严格一致**
+    """**Property P0: GitHub digest、Action evidence 与发布记录一致**
 
     对任意 payload 字节流：
-    1. 后端写入的 `package_sha256` == sha256(asset_bytes).hexdigest().lower()
+    1. 后端写入的 `package_sha256` == GitHub digest == Action evidence sha256
     2. `package_sha256` 是 64 字符 lowercase hex
     3. asset 字节流前 4 字节是 ZIP magic（隐式：build_zip_with_metadata 出 ZIP）
 
@@ -92,6 +92,7 @@ async def test_p0_package_sha256_matches_asset_bytes(
         tag="v1.0.0",
         owner=username,
         repo=repo,
+        asset_name=f"{plugin.slug}.neko-plugin",
     )
 
     resp = await client.post(

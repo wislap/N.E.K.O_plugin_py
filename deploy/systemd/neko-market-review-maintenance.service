@@ -1,8 +1,0 @@
-[Unit]
-Description=N.E.K.O Market bounded review and Docker maintenance
-
-[Service]
-Type=oneshot
-WorkingDirectory=%h/current
-ExecStart=/usr/bin/docker compose --project-name neko-plugin-market --env-file %h/current/.env.production -f %h/current/docker-compose.prod.yml run --rm --no-deps backend python scripts/cleanup_review_history.py --apply
-ExecStart=/usr/bin/python3 %h/current/scripts/prune_market_docker.py --apply

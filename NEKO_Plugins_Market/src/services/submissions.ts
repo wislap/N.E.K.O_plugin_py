@@ -27,8 +27,6 @@ export interface SubmissionRevisionRequest {
   submitted_ref?: string | null;
   resolved_commit?: string | null;
   commit_url?: string | null;
-  actions_run_url?: string | null;
-  artifact_url?: string | null;
   license_name?: string | null;
   metadata?: Record<string, unknown>;
   note?: string | null;

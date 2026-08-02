@@ -6,21 +6,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import Notification
+from app.models.review_check import PLUGIN_VERIFY_CHECK_ID, RUFF_CHECK_ID
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
-from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob, ReviewJobStatus
-from app.services.deterministic_review_runner import (
+from app.services.review_check_catalog import ReviewCheckCatalog, ReviewCheckDefinition
+from app.services.review_evidence_service import (
+    ReviewEvidenceReport,
+    ReviewEvidenceService,
+)
+from app.services.review_job_service import ReviewJobService
+from app.services.review_job_worker import ReviewJobWorker
+from app.services.review_runner import (
     ReviewTarget,
     RunnerError,
     TransientRunnerError,
 )
-from app.services.review_check_catalog import ReviewCheckCatalog, ReviewCheckDefinition
-from app.services.review_evidence_service import ReviewEvidenceReport
-from app.services.review_evidence_service import ReviewEvidenceService
-from app.services.review_job_service import ReviewJobService
-from app.services.review_job_worker import ReviewJobWorker
 from tests.conftest import create_test_user, grant_permission
-
 
 pytestmark = pytest.mark.asyncio
 
@@ -30,7 +31,7 @@ class FakeRunner:
         self,
         error: Exception | None = None,
         status: ReviewEvidenceStatus = ReviewEvidenceStatus.PASSED,
-        check_id: str = RUFF_CHECK_ID,
+        check_id: str = PLUGIN_VERIFY_CHECK_ID,
         retryable: bool = False,
     ):
         self.error = error

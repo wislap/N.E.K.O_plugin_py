@@ -7,8 +7,8 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin_submission import PluginSubmissionSnapshot
+from app.models.review_check import PLUGIN_VERIFY_CHECK_ID
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
-from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob
 from app.services.review_approval_policy import ReviewApprovalPolicy
 from app.services.review_check_catalog import ReviewCheckCatalog, ReviewCheckDefinition
@@ -21,7 +21,6 @@ from app.services.review_job_service import ReviewJobService
 from app.services.submission_review_service import SubmissionReviewService
 from tests.conftest import create_test_user, grant_permission
 from tests.review_test_helpers import record_deterministic_review_evidence
-
 
 pytestmark = pytest.mark.asyncio
 
@@ -59,7 +58,7 @@ async def create_submitted_snapshot(
     return submission["id"], submission["current_snapshot_id"]
 
 
-async def test_check_matrix_exposes_required_ruff_before_and_after_enqueue(
+async def test_check_matrix_exposes_required_github_verification_before_and_after_enqueue(
     client: AsyncClient,
     db_session: AsyncSession,
 ):
@@ -87,19 +86,19 @@ async def test_check_matrix_exposes_required_ruff_before_and_after_enqueue(
         "commit_sha": "a" * 40,
         "checks": [
             {
-                "check_id": "python.ruff",
-                "label": "Python / Ruff",
-                "category": "quality",
+                "check_id": "plugin.verify",
+                "label": "Plugin verification",
+                "category": "verification",
                 "required": True,
                 "blocking": True,
-                "waivable": True,
+                "waivable": False,
                 "waiver_eligible": False,
                 "execution_state": "idle",
                 "conclusion": None,
                 "finding_count": 0,
                 "job_id": None,
                 "attempt_count": 0,
-                "max_attempts": 3,
+                "max_attempts": 10,
                 "next_retry_at": None,
                 "evidence_run_id": None,
                 "config_version": None,
@@ -112,11 +111,11 @@ async def test_check_matrix_exposes_required_ruff_before_and_after_enqueue(
 
     enqueued = await client.post(
         f"/api/v1/admin/review/submissions/{submission_id}"
-        f"/snapshots/{snapshot_id}/checks/python.ruff/jobs",
+        f"/snapshots/{snapshot_id}/checks/plugin.verify/jobs",
         headers=auth("matrix_reviewer"),
     )
     assert enqueued.status_code == 202
-    assert enqueued.json()["check_id"] == "python.ruff"
+    assert enqueued.json()["check_id"] == "plugin.verify"
     retry_at = datetime(2026, 7, 19, 9, 30)
     queued_job = await db_session.get(ReviewJob, enqueued.json()["id"])
     assert queued_job is not None
@@ -130,7 +129,7 @@ async def test_check_matrix_exposes_required_ruff_before_and_after_enqueue(
     assert queued.json()["checks"][0]["conclusion"] is None
     assert queued.json()["checks"][0]["job_id"] == enqueued.json()["id"]
     assert queued.json()["checks"][0]["attempt_count"] == 1
-    assert queued.json()["checks"][0]["max_attempts"] == 3
+    assert queued.json()["checks"][0]["max_attempts"] == 10
     assert queued.json()["checks"][0]["next_retry_at"] == retry_at.isoformat() + "Z"
 
 
@@ -192,7 +191,7 @@ async def test_rerun_keeps_the_previous_conclusion_while_the_new_job_is_queued(
 
     enqueued = await client.post(
         f"/api/v1/admin/review/submissions/{submission_id}"
-        f"/snapshots/{snapshot_id}/checks/python.ruff/jobs",
+        f"/snapshots/{snapshot_id}/checks/plugin.verify/jobs",
         headers=auth("rerun_reviewer"),
     )
     assert enqueued.status_code == 202
@@ -211,11 +210,11 @@ async def test_rerun_keeps_the_previous_conclusion_while_the_new_job_is_queued(
     assert gate.json()["status"] == "waiting"
     assert gate.json()["automated_check"]["state"] == "queued"
     assert [issue["code"] for issue in gate.json()["blockers"]] == [
-        "deterministic_check_pending"
+        "required_check_pending:plugin.verify"
     ]
 
 
-async def test_approval_waits_for_every_required_check_not_only_ruff(
+async def test_approval_waits_for_every_required_check_not_only_plugin_verification(
     client: AsyncClient,
     db_session: AsyncSession,
 ):
@@ -238,12 +237,12 @@ async def test_approval_waits_for_every_required_check_not_only_ruff(
     catalog = ReviewCheckCatalog(
         (
             ReviewCheckDefinition(
-                check_id=RUFF_CHECK_ID,
-                label="Python / Ruff",
-                category="quality",
-                required=True,
-                blocking=True,
-                waivable=True,
+                    check_id=PLUGIN_VERIFY_CHECK_ID,
+                    label="Plugin verification",
+                    category="verification",
+                    required=True,
+                    blocking=True,
+                    waivable=False,
             ),
             ReviewCheckDefinition(
                 check_id="plugin.contract",
@@ -267,7 +266,7 @@ async def test_approval_waits_for_every_required_check_not_only_ruff(
         (check.check_id, check.execution_state, check.conclusion)
         for check in gate.checks
     ] == [
-        ("python.ruff", "idle", "passed"),
+            ("plugin.verify", "idle", "passed"),
         ("plugin.contract", "idle", None),
     ]
     assert [blocker.code for blocker in gate.blockers] == [

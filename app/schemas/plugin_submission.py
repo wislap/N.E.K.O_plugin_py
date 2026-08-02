@@ -26,8 +26,6 @@ class SubmissionDraftCreate(BaseModel):
     submitted_ref: str | None = Field(None, max_length=120)
     resolved_commit: str | None = Field(None, max_length=64)
     commit_url: str | None = Field(None, max_length=500)
-    actions_run_url: str | None = Field(None, max_length=500)
-    artifact_url: str | None = Field(None, max_length=500)
     license_name: str | None = Field(None, max_length=100)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -43,8 +41,6 @@ class SubmissionDraftUpdate(BaseModel):
     submitted_ref: str | None = Field(None, max_length=120)
     resolved_commit: str | None = Field(None, max_length=64)
     commit_url: str | None = Field(None, max_length=500)
-    actions_run_url: str | None = Field(None, max_length=500)
-    artifact_url: str | None = Field(None, max_length=500)
     license_name: str | None = Field(None, max_length=100)
     metadata: dict[str, Any] | None = None
 

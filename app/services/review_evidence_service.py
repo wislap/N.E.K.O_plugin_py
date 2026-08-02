@@ -12,13 +12,13 @@ from sqlalchemy.orm import selectinload
 
 from app.core.git import FULL_GIT_COMMIT
 from app.models.plugin_submission import PluginSubmissionSnapshot, ReviewCommentSeverity
+from app.models.review_check import PLUGIN_VERIFY_CHECK_ID
 from app.models.review_evidence import (
     ReviewEvidenceFinding,
     ReviewEvidenceRun,
     ReviewEvidenceSource,
     ReviewEvidenceStatus,
 )
-from app.models.review_check import RUFF_CHECK_ID
 from app.services.review_check_catalog import ReviewCheckCatalog, review_check_catalog
 
 MAX_FINDINGS_PER_REPORT = 500
@@ -47,7 +47,7 @@ class ReviewEvidenceReport:
     completed_at: datetime
     findings: tuple[ReviewEvidenceFindingInput, ...] = ()
     details_url: str | None = None
-    check_id: str = RUFF_CHECK_ID
+    check_id: str = PLUGIN_VERIFY_CHECK_ID
     # Ephemeral worker orchestration hint. It is intentionally excluded from
     # canonicalization, report digests, and persisted evidence.
     retryable: bool = False

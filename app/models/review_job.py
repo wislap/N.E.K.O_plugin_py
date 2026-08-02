@@ -1,11 +1,21 @@
 import enum
 
-from sqlalchemy import Column, DateTime, Enum, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
 from app.core.time import utc_now
-from app.models.review_check import RUFF_CHECK_ID
+from app.models.review_check import PLUGIN_VERIFY_CHECK_ID
 
 
 class ReviewJobStatus(str, enum.Enum):
@@ -39,8 +49,8 @@ class ReviewJob(Base):
     check_id = Column(
         String(120),
         nullable=False,
-        default=RUFF_CHECK_ID,
-        server_default=RUFF_CHECK_ID,
+        default=PLUGIN_VERIFY_CHECK_ID,
+        server_default=PLUGIN_VERIFY_CHECK_ID,
         index=True,
     )
     evidence_run_id = Column(

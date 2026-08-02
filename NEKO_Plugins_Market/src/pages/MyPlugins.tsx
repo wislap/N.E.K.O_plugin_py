@@ -192,8 +192,6 @@ export function MyPlugins() {
     description: '',
     submitted_ref: '',
     resolved_commit: '',
-    actions_run_url: '',
-    artifact_url: '',
     license_name: '',
     note: ''
   });
@@ -380,8 +378,6 @@ export function MyPlugins() {
         description: detail.current_snapshot?.description ?? '',
         submitted_ref: detail.current_snapshot?.submitted_ref ?? '',
         resolved_commit: detail.current_snapshot?.resolved_commit ?? '',
-        actions_run_url: detail.current_snapshot?.actions_run_url ?? '',
-        artifact_url: detail.current_snapshot?.artifact_url ?? '',
         license_name: detail.current_snapshot?.license_name ?? '',
         note: ''
       });
@@ -544,8 +540,6 @@ export function MyPlugins() {
         description: revisionForm.description.trim() || null,
         submitted_ref: revisionForm.submitted_ref.trim() || null,
         resolved_commit: revisionForm.resolved_commit.trim() || null,
-        actions_run_url: revisionForm.actions_run_url.trim() || null,
-        artifact_url: revisionForm.artifact_url.trim() || null,
         license_name: revisionForm.license_name.trim() || null,
         note: revisionForm.note.trim() || null
       });
@@ -1124,26 +1118,6 @@ export function MyPlugins() {
                               className="min-h-24 border-slate-700 bg-[#0F0F1A] text-slate-200"
                             />
                           </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="revision-actions" className="text-slate-300">GitHub Actions</Label>
-                          <Input
-                            id="revision-actions"
-                            value={revisionForm.actions_run_url}
-                            onChange={(event) => updateRevisionField('actions_run_url', event.target.value)}
-                            placeholder="https://github.com/.../actions/runs/..."
-                            className="border-slate-700 bg-[#0F0F1A] text-slate-200"
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="revision-artifact" className="text-slate-300">构建产物</Label>
-                          <Input
-                            id="revision-artifact"
-                            value={revisionForm.artifact_url}
-                            onChange={(event) => updateRevisionField('artifact_url', event.target.value)}
-                            placeholder="Release 或 artifact URL"
-                            className="border-slate-700 bg-[#0F0F1A] text-slate-200"
-                          />
-                        </div>
                         <div className="space-y-2">
                           <Label htmlFor="revision-license" className="text-slate-300">开源协议</Label>
                           <Input
