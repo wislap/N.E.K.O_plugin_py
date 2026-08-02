@@ -240,6 +240,8 @@ export interface ReviewJob {
   status: ReviewJobStatus;
   attempt_count: number;
   failure_message?: string | null;
+  diagnostic_code?: string | null;
+  details_url?: string | null;
   created_at: string;
   updated_at: string;
   started_at?: string | null;
@@ -266,6 +268,10 @@ export interface ReviewCheckRow {
   attempt_count?: number;
   max_attempts?: number;
   next_retry_at?: string | null;
+  diagnostic_code?: string | null;
+  diagnostic_message?: string | null;
+  details_url?: string | null;
+  last_checked_at?: string | null;
 }
 
 export interface ReviewCheckMatrix {

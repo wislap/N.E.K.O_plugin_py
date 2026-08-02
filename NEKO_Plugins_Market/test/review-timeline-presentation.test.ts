@@ -27,12 +27,35 @@ function timelineItem(patch: Partial<ReviewTimelineItem>): ReviewTimelineItem {
 
 test("投稿者时间线把检查结论翻译为明确行动提示", () => {
   assert.deepEqual(presentReviewTimelineItem(timelineItem({})), {
-    title: "自动检查未通过",
+    title: "历史 Ruff 检查未通过",
     description: "发现 26 项检查问题",
     actorLabel: "系统",
     nextActorLabel: "下一步由投稿者处理",
     tone: "danger",
   });
+});
+
+test("当前插件验证时间线明确来自 GitHub Actions", () => {
+  const presentation = presentReviewTimelineItem(timelineItem({
+    check_id: "plugin.verify",
+    outcome: "passed",
+    finding_count: 0,
+    next_actor: "reviewer",
+  }));
+
+  assert.equal(presentation.title, "GitHub Actions 验证通过");
+  assert.equal(presentation.nextActorLabel, "下一步由审核员处理");
+});
+
+test("历史 Ruff 豁免在时间线中保持可辨认", () => {
+  const presentation = presentReviewTimelineItem(timelineItem({
+    kind: "waiver_created",
+    check_id: "python.ruff",
+    outcome: null,
+    finding_count: null,
+  }));
+
+  assert.equal(presentation.title, "历史 Ruff 检查结果已豁免");
 });
 
 test("审核时间线显示精确到秒的发生时间", () => {

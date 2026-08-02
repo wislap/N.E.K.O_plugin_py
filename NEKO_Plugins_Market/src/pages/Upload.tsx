@@ -440,13 +440,13 @@ git push origin main`}
                 <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
                   2
                 </span>
-                <span>Market 自动检查当前 commit，并明确提示下一责任人</span>
+                <span>插件仓库为当前 commit 运行 Verify CI，Market 只读取并校验证据</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
                   3
                 </span>
-                <span>自动检查通过后，审核员接手人工审核并给出结论</span>
+                <span>GitHub Actions 验证通过后，审核员接手人工审核并给出结论</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">

@@ -7,7 +7,7 @@ type AutomatedCheckForWaiver = {
   waiver_eligible?: boolean;
 };
 
-export function canWaiveRuffResult(check: AutomatedCheckForWaiver) {
+export function canWaiveAutomatedCheckResult(check: AutomatedCheckForWaiver) {
   return check.waiver_eligible === true
     && check.state === "failed"
     && typeof check.evidence_run_id === "number"
@@ -16,7 +16,7 @@ export function canWaiveRuffResult(check: AutomatedCheckForWaiver) {
 
 export function reviewApprovalStatusLabel(status: ReviewApprovalStatus) {
   if (status === "ready") return "可以通过";
-  if (status === "waiting") return "等待自动检查";
+  if (status === "waiting") return "等待 GitHub Actions 验证";
   if (status === "attention") return "检查异常，需处理";
   return "暂不可通过";
 }

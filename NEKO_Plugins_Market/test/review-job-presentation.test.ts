@@ -14,12 +14,12 @@ function job(status: ReviewJob["status"], attemptCount = 1): ReviewJob {
 
 test("automatic review action reflects the latest job lifecycle", () => {
   assert.deepEqual(reviewJobAction([]), {
-    label: "运行自动审核",
+    label: "读取验证状态",
     disabled: false,
     statusLabel: "尚未运行"
   });
   assert.equal(reviewJobAction([job("queued")]).disabled, true);
   assert.equal(reviewJobAction([job("running", 2)]).statusLabel, "正在执行 · 第 2 次尝试");
-  assert.equal(reviewJobAction([job("completed")]).label, "重新运行自动审核");
+  assert.equal(reviewJobAction([job("completed")]).label, "重新读取验证状态");
   assert.equal(reviewJobAction([job("failed")]).disabled, false);
 });

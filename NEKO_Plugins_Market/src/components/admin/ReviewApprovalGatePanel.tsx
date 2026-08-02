@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ShieldAlert, ShieldOff } from "lucide-react";
 import {
-  canWaiveRuffResult,
+  canWaiveAutomatedCheckResult,
   reviewApprovalStatusClass,
   reviewApprovalStatusLabel
 } from "@/admin/reviewApprovalPresentation";
@@ -39,7 +39,7 @@ export function ReviewApprovalGatePanel({
   const [reason, setReason] = useState("");
   const automatedCheck = gate?.automated_check;
   const waiver = automatedCheck?.waiver;
-  const canWaive = automatedCheck ? canWaiveRuffResult(automatedCheck) : false;
+  const canWaive = automatedCheck ? canWaiveAutomatedCheckResult(automatedCheck) : false;
 
   const submitWaiver = async () => {
     if (!automatedCheck?.evidence_run_id) return;
@@ -86,7 +86,7 @@ export function ReviewApprovalGatePanel({
         ))}
         {waiver && (
           <div className="space-y-2 rounded-md border border-orange-500/30 bg-orange-500/10 p-3 text-orange-100">
-            <div className="font-medium">已豁免本次 Ruff 结果</div>
+            <div className="font-medium">已豁免本次自动检查结果</div>
             <div className="text-xs text-orange-200/80">
               审核员 #{waiver.actor_id} · {new Date(waiver.created_at).toLocaleString()}
             </div>
@@ -113,12 +113,12 @@ export function ReviewApprovalGatePanel({
             onClick={() => setDialogOpen(true)}
           >
             <ShieldOff className="mr-2 h-4 w-4" />
-            豁免本次 Ruff 结果
+            豁免本次自动检查结果
           </Button>
         )}
         {gate?.can_approve && gate.warnings.length === 0 && (
           <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-emerald-200">
-            当前快照已通过确定性检查，且没有阻塞性的人工审核意见。
+            当前快照的 GitHub Actions 验证已通过，且没有阻塞性的人工审核意见。
           </div>
         )}
         </CardContent>
@@ -127,15 +127,15 @@ export function ReviewApprovalGatePanel({
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>豁免本次 Ruff 结果</DialogTitle>
+            <DialogTitle>豁免本次自动检查结果</DialogTitle>
             <DialogDescription>
-              Ruff findings 会继续保留并显示。豁免只对当前检查结果有效；重新运行或提交新 commit 后自动失效。
+              检查发现会继续保留并显示。豁免只对当前历史检查结果有效；重新验证或提交新 commit 后自动失效。
             </DialogDescription>
           </DialogHeader>
           <Textarea
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="说明为什么这些 Ruff 问题不阻塞本次发布（至少 10 个字符）"
+            placeholder="说明为什么这些检查发现不阻塞本次发布（至少 10 个字符）"
             rows={5}
             maxLength={2000}
           />

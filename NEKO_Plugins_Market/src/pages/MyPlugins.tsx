@@ -57,8 +57,9 @@ import { listContainer, softReveal } from '@/lib/animations';
 import { isDebugAuthEnabled } from '@/lib/debug';
 import { getErrorMessage, reportError } from '@/lib/error-reporting';
 import {
+  githubActionsUrl,
   latestSubmissionFindings,
-  presentAuthorReviewCheck,
+  presentVerificationCheck,
   presentSubmissionReviewProgress,
 } from '@/lib/submission-review-presentation';
 
@@ -138,7 +139,7 @@ function formatDateTime(value?: string | null) {
 }
 
 function automatedCheckToneClass(
-  tone: ReturnType<typeof presentAuthorReviewCheck>['tone']
+  tone: ReturnType<typeof presentVerificationCheck>['tone']
 ) {
   if (tone === 'success') return 'border-emerald-500/20 bg-emerald-500/5';
   if (tone === 'warning') return 'border-amber-500/20 bg-amber-500/5';
@@ -184,7 +185,7 @@ export function MyPlugins() {
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [timelineError, setTimelineError] = useState(false);
   const [reviewRefreshing, setReviewRefreshing] = useState(false);
-  const [reviewRetryingCheck, setReviewRetryingCheck] = useState<string | null>(null);
+  const [verificationRequestingCheck, setVerificationRequestingCheck] = useState<string | null>(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const autoOpenedSubmissionId = useRef<number | null>(null);
@@ -269,8 +270,8 @@ export function MyPlugins() {
       setAutomatedChecks(matrixResult.value.checks);
     } else if (reportFailures) {
       reportError(matrixResult.reason, {
-        title: '自动检查状态加载失败',
-        userMessage: '申请状态已载入，但暂时无法显示自动检查状态。',
+        title: 'GitHub 验证状态加载失败',
+        userMessage: '申请状态已载入，但暂时无法显示 GitHub Actions 验证状态。',
         context: {
           module: 'myPlugins',
           action: 'submissionCheckMatrix',
@@ -283,7 +284,7 @@ export function MyPlugins() {
       setAutomatedFindings(latestSubmissionFindings(evidenceResult.value.runs));
     } else if (reportFailures) {
       reportError(evidenceResult.reason, {
-        title: '自动检查明细加载失败',
+        title: '验证证据明细加载失败',
         userMessage: '申请状态已载入，但暂时无法显示具体检查项。',
         context: {
           module: 'myPlugins',
@@ -446,9 +447,9 @@ export function MyPlugins() {
       }
     } catch (error) {
       if (reportFailures && isCurrent()) {
-        setDetailError(getErrorMessage(error, '自动检查状态刷新失败'));
+        setDetailError(getErrorMessage(error, 'GitHub 验证状态刷新失败'));
         reportError(error, {
-          title: '自动检查状态刷新失败',
+          title: 'GitHub 验证状态刷新失败',
           context: {
             module: 'myPlugins',
             action: 'refreshSubmissionReview',
@@ -466,31 +467,31 @@ export function MyPlugins() {
       check.execution_state === 'queued' || check.execution_state === 'running'
     ));
 
-  const retryAutomatedCheck = useCallback(async (
+  const requestVerificationRead = useCallback(async (
     submissionId: number,
     snapshotId: number,
     checkId: string
   ) => {
-    setReviewRetryingCheck(checkId);
+    setVerificationRequestingCheck(checkId);
     setDetailError('');
     try {
       const matrix = await submissionsApi.enqueueCheck(submissionId, snapshotId, checkId);
       setAutomatedChecks(matrix.checks);
       await refreshSelectedReview(submissionId, false);
     } catch (error) {
-      setDetailError(getErrorMessage(error, '重新检查失败'));
+      setDetailError(getErrorMessage(error, '读取 GitHub 验证状态失败'));
       reportError(error, {
-        title: '重新检查失败',
+        title: '读取 GitHub 验证状态失败',
         context: {
           module: 'myPlugins',
-          action: 'retrySubmissionCheck',
+          action: 'requestSubmissionVerificationRead',
           submissionId,
           snapshotId,
           checkId,
         },
       });
     } finally {
-      setReviewRetryingCheck(null);
+      setVerificationRequestingCheck(null);
     }
   }, [refreshSelectedReview]);
 
@@ -531,6 +532,7 @@ export function MyPlugins() {
     ? presentSubmissionReviewProgress({
         ...submissionDetail.review_progress,
         findings: automatedFindings,
+        diagnostic_code: automatedChecks.find((check) => check.check_id === 'plugin.verify')?.diagnostic_code,
       })
     : null;
   const statusGuide = (() => {
@@ -741,7 +743,7 @@ export function MyPlugins() {
                       </p>
                       {progress && submission.status !== 'closed' && (
                         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                          <span className="font-medium text-slate-200">{submission.review_progress?.title}</span>
+                          <span className="font-medium text-slate-200">{progress.title}</span>
                           <span className="rounded-full border border-primary/20 bg-primary/5 px-2 py-0.5 text-xs text-primary">
                             {progress.actorLabel}
                           </span>
@@ -870,10 +872,10 @@ export function MyPlugins() {
                       </Badge>
                     </div>
                     <h3 className="text-base font-semibold text-white">
-                      {submissionDetail?.review_progress?.title ?? statusGuide.title}
+                      {progressPresentation?.title ?? statusGuide.title}
                     </h3>
                     <p className="mt-1 text-sm leading-6 text-slate-300">
-                      {submissionDetail?.review_progress?.description ?? statusGuide.description}
+                      {progressPresentation?.description ?? statusGuide.description}
                     </p>
                     {progressPresentation && (
                       <>
@@ -907,9 +909,10 @@ export function MyPlugins() {
                 <section className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
                   <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h3 className="font-semibold text-white">自动检查</h3>
+                      <h3 className="font-semibold text-white">插件仓库验证</h3>
                       <p className="mt-1 text-sm text-slate-400">
-                        当前 commit {detailSnapshot.resolved_commit?.slice(0, 12) || '尚未锁定'}
+                        Market 读取当前 commit {detailSnapshot.resolved_commit?.slice(0, 12) || '尚未锁定'}
+                        {' '}的 GitHub Actions 证据；不会拉取仓库、触发插件 Workflow 或代为运行 Ruff。
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -923,22 +926,42 @@ export function MyPlugins() {
                           onClick={() => void refreshSelectedReview(submissionDetail.id)}
                         >
                           <RefreshCw className={`mr-2 h-4 w-4 ${reviewRefreshing ? 'animate-spin' : ''}`} />
-                          刷新结果
+                          刷新页面状态
                         </Button>
                       )}
                     </div>
                   </div>
                   {automatedChecks.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-slate-800 p-4 text-sm text-slate-400">
-                      当前快照尚无自动检查状态。你可以重新检查，随后这里会显示排队、运行和最终结论。
+                      <p>当前快照尚无验证状态。请先确认插件仓库 Verify CI 已运行且对应当前 commit，再让 Market 读取结果。</p>
+                      {submissionDetail && ['submitted', 'in_review'].includes(submissionDetail.status) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="mt-3"
+                          disabled={verificationRequestingCheck !== null}
+                          onClick={() => void requestVerificationRead(
+                            submissionDetail.id,
+                            detailSnapshot.id,
+                            'plugin.verify'
+                          )}
+                        >
+                          <RefreshCw className={`mr-2 h-3.5 w-3.5 ${
+                            verificationRequestingCheck ? 'animate-spin' : ''
+                          }`} />
+                          读取 GitHub 验证状态
+                        </Button>
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-3">
                       {automatedChecks.map((check) => {
-                        const presentation = presentAuthorReviewCheck(check);
+                        const presentation = presentVerificationCheck(check);
                         const lastCheckedAt = formatDateTime(
                           check.last_checked_at ?? check.completed_at
                         );
+                        const repositoryActionsUrl = githubActionsUrl(detailSnapshot.repo_url);
                         const canRetry = Boolean(
                           submissionDetail
                           && detailSnapshot
@@ -953,12 +976,18 @@ export function MyPlugins() {
                             <div className="flex flex-wrap items-start justify-between gap-3">
                               <div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-medium text-white">{check.label}</span>
+                                  <span className="font-medium text-white">{presentation.label}</span>
                                   {check.required && <Badge variant="outline">必需</Badge>}
                                   {check.blocking && <Badge variant="outline">阻断</Badge>}
                                 </div>
                                 <p className="mt-2 text-sm leading-6 text-slate-300">
                                   {presentation.summary}
+                                </p>
+                                <p className="mt-2 text-xs font-medium text-slate-200">
+                                  {presentation.nextActorLabel}
+                                </p>
+                                <p className="mt-1 text-xs leading-5 text-slate-400">
+                                  {presentation.guidance}
                                 </p>
                                 {check.details_url && (
                                   <a
@@ -967,7 +996,18 @@ export function MyPlugins() {
                                     rel="noreferrer"
                                     className="mt-2 inline-flex items-center gap-1 text-xs text-blue-300 hover:text-blue-200"
                                   >
-                                    查看 GitHub Actions 运行
+                                    查看插件仓库 Actions 运行
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                )}
+                                {!check.details_url && repositoryActionsUrl && (
+                                  <a
+                                    href={repositoryActionsUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="mt-2 inline-flex items-center gap-1 text-xs text-blue-300 hover:text-blue-200"
+                                  >
+                                    打开插件仓库 Actions
                                     <ExternalLink className="h-3 w-3" />
                                   </a>
                                 )}
@@ -982,24 +1022,27 @@ export function MyPlugins() {
                             </div>
                             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                               {lastCheckedAt ? (
-                                <p className="text-xs text-slate-500">最后检查于 {lastCheckedAt}</p>
+                                <p className="text-xs text-slate-500">上次读取于 {lastCheckedAt}</p>
                               ) : <span />}
                               {submissionDetail && detailSnapshot && (
                                 <Button
                                   type="button"
                                   size="sm"
                                   variant="outline"
-                                  disabled={!canRetry || reviewRetryingCheck !== null}
-                                  onClick={() => void retryAutomatedCheck(
+                                  disabled={!canRetry || verificationRequestingCheck !== null}
+                                  title={canRetry
+                                    ? '让 Market 重新读取当前 commit 的 GitHub Actions 验证证据'
+                                    : '仅当前审核中的空闲验证可以重新读取'}
+                                  onClick={() => void requestVerificationRead(
                                     submissionDetail.id,
                                     detailSnapshot.id,
                                     check.check_id
                                   )}
                                 >
                                   <RefreshCw className={`mr-2 h-3.5 w-3.5 ${
-                                    reviewRetryingCheck === check.check_id ? 'animate-spin' : ''
+                                    verificationRequestingCheck === check.check_id ? 'animate-spin' : ''
                                   }`} />
-                                  重新检查
+                                  {presentation.refreshLabel}
                                 </Button>
                               )}
                             </div>
@@ -1020,7 +1063,7 @@ export function MyPlugins() {
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <h3 className="flex items-center gap-2 font-semibold text-white">
                       <TriangleAlert className="h-4 w-4 text-amber-300" />
-                      自动检查项
+                      验证发现
                     </h3>
                     <span className="text-xs text-amber-200">{automatedFindings.length} 项</span>
                   </div>
@@ -1315,7 +1358,7 @@ export function MyPlugins() {
           <AlertDialogHeader>
             <AlertDialogTitle>确认撤回这条申请？</AlertDialogTitle>
             <AlertDialogDescription className="text-slate-400">
-              撤回后申请会关闭，已有快照、自动检查和审核记录仍会保留用于审计；如要继续投稿，需要重新创建申请。
+              撤回后申请会关闭，已有快照、GitHub Actions 验证和审核记录仍会保留用于审计；如要继续投稿，需要重新创建申请。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

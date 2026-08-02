@@ -410,7 +410,7 @@ export default function ReviewWorkspace() {
                           snapshotId: snapshot.id,
                           checkId: actionableSystemCheck.check_id
                         }),
-                        "系统检查已重新入队"
+                        "GitHub 验证状态读取任务已重新入队"
                       )}
                     >
                       <RefreshCw className="mr-2 h-4 w-4" />
@@ -457,11 +457,11 @@ export default function ReviewWorkspace() {
                 isMutating={mutations.waiveEvidence.isPending || mutations.revokeEvidenceWaiver.isPending}
                 onWaive={(evidenceRunId, reason) => runAction(
                   () => mutations.waiveEvidence.mutateAsync({ evidenceRunId, reason }),
-                  "已记录本次 Ruff 豁免"
+                  "已记录本次自动检查豁免"
                 )}
                 onRevoke={(evidenceRunId) => runAction(
                   () => mutations.revokeEvidenceWaiver.mutateAsync({ evidenceRunId }),
-                  "Ruff 豁免已撤销"
+                  "自动检查豁免已撤销"
                 )}
               />
 
@@ -482,7 +482,7 @@ export default function ReviewWorkspace() {
                       snapshotId: snapshot.id,
                       checkId
                     }),
-                    "检查任务已入队"
+                    "GitHub 验证状态读取任务已入队"
                   );
                 }}
               />

@@ -28,19 +28,26 @@ const nextActorLabels: Record<ReviewTimelineNextActor, string> = {
 };
 
 function checkCompletedPresentation(item: ReviewTimelineItem): ReviewTimelinePresentation {
+  const checkLabel = reviewTimelineCheckLabel(item);
   const findingDescription = typeof item.finding_count === "number"
     ? `发现 ${item.finding_count} 项检查问题`
     : null;
   if (item.outcome === "passed") {
-    return basePresentation(item, "自动检查通过", findingDescription, "success");
+    return basePresentation(item, `${checkLabel}通过`, findingDescription, "success");
   }
   if (item.outcome === "failed") {
-    return basePresentation(item, "自动检查未通过", findingDescription, "danger");
+    return basePresentation(item, `${checkLabel}未通过`, findingDescription, "danger");
   }
   if (item.outcome === "error") {
-    return basePresentation(item, "自动检查运行异常", item.detail ?? "检查没有产生可信结论", "warning");
+    return basePresentation(item, `${checkLabel}异常`, item.detail ?? "检查没有产生可信结论", "warning");
   }
-  return basePresentation(item, "自动检查完成", findingDescription, "info");
+  return basePresentation(item, `${checkLabel}完成`, findingDescription, "info");
+}
+
+function reviewTimelineCheckLabel(item: ReviewTimelineItem) {
+  if (item.check_id === "plugin.verify") return "GitHub Actions 验证";
+  if (item.check_id === "python.ruff") return "历史 Ruff 检查";
+  return "自动验证";
 }
 
 function basePresentation(
@@ -74,13 +81,13 @@ export function presentReviewTimelineItem(item: ReviewTimelineItem): ReviewTimel
     case "submitted":
       return basePresentation(item, "提交插件申请", "申请已进入审核队列", "info");
     case "check_queued":
-      return basePresentation(item, "自动检查已排队", null, "info");
+      return basePresentation(item, `${reviewTimelineCheckLabel(item)}已排队`, null, "info");
     case "check_started":
-      return basePresentation(item, "自动检查开始运行", null, "info");
+      return basePresentation(item, `${reviewTimelineCheckLabel(item)}开始读取`, null, "info");
     case "check_completed":
       return checkCompletedPresentation(item);
     case "check_failed":
-      return basePresentation(item, "自动检查任务失败", item.detail ?? "系统未能完成检查", "warning");
+      return basePresentation(item, `${reviewTimelineCheckLabel(item)}读取失败`, item.detail ?? "Market 未能读取验证状态", "warning");
     case "review_started":
       return basePresentation(item, "审核员接手人工审核", null, "info");
     case "commented":
@@ -92,9 +99,9 @@ export function presentReviewTimelineItem(item: ReviewTimelineItem): ReviewTimel
     case "comment_reopened":
       return basePresentation(item, "重新打开审核意见", null, "warning");
     case "waiver_created":
-      return basePresentation(item, "审核员豁免本次检查结果", item.detail ?? null, "warning");
+      return basePresentation(item, `${reviewTimelineCheckLabel(item)}结果已豁免`, item.detail ?? null, "warning");
     case "waiver_revoked":
-      return basePresentation(item, "撤销检查结果豁免", null, "warning");
+      return basePresentation(item, `${reviewTimelineCheckLabel(item)}结果豁免已撤销`, null, "warning");
     case "approved":
       return basePresentation(item, "插件申请已通过", item.detail ?? null, "success");
     case "rejected":
