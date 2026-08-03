@@ -40,6 +40,9 @@ export function ReviewApprovalGatePanel({
   const automatedCheck = gate?.automated_check;
   const waiver = automatedCheck?.waiver;
   const canWaive = automatedCheck ? canWaiveAutomatedCheckResult(automatedCheck) : false;
+  const verificationDegraded = gate?.warnings.some((warning) => (
+    warning.code.startsWith("verification_degraded:")
+  )) ?? false;
 
   const submitWaiver = async () => {
     if (!automatedCheck?.evidence_run_id) return;
@@ -61,7 +64,7 @@ export function ReviewApprovalGatePanel({
           </span>
           {gate && (
             <Badge variant="outline" className={reviewApprovalStatusClass(gate.status)}>
-              {reviewApprovalStatusLabel(gate.status)}
+              {reviewApprovalStatusLabel(gate.status, verificationDegraded)}
             </Badge>
           )}
         </CardTitle>

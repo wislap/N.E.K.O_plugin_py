@@ -85,6 +85,8 @@ export interface LatestVersion {
   package_url: string;
   package_sha256: string;
   payload_hash: string | null;
+  verification_status: VerificationStatus | string;
+  verification_summary?: string | null;
   created_at: string;
 }
 

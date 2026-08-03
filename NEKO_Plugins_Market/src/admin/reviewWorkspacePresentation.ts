@@ -68,6 +68,7 @@ function presentProgress(
   const diagnostic = progress.phase === "checking"
     || progress.phase === "author_action"
     || progress.phase === "system_attention"
+    || progress.phase === "degraded_review"
     ? diagnosticProgress(checks)
     : null;
   if (diagnostic) return diagnostic;
@@ -95,9 +96,9 @@ function presentProgress(
   if (progress.phase === "system_attention") {
     if (progress.automated_check?.conclusion == null) {
       return {
-        title: "等待读取 GitHub Actions 验证",
-        description: "当前快照尚无可信 GitHub Actions 验证结论；请确认插件仓库 Verify CI 已为当前 commit 运行，再读取验证状态。",
-        nextActorLabel: "下一步：确认仓库 Verify CI 后读取状态",
+        title: "等待读取仓库验证状态",
+        description: "标准 Verify CI 是可选增强；请读取当前 commit 的验证状态，无运行结果时将降级为人工审核。",
+        nextActorLabel: "下一步：读取当前 commit 验证状态",
         tone: "neutral",
         actionLabel: "读取验证状态",
         findingLabel: finding,
@@ -118,6 +119,16 @@ function presentProgress(
       description: "当前 commit 的 GitHub Actions 验证已通过，可以进入人工审核。",
       nextActorLabel: "下一步：可接手人工审核",
       tone: "success",
+      actionLabel: null,
+      findingLabel: finding,
+    };
+  }
+  if (progress.phase === "degraded_review") {
+    return {
+      title: "未自动验证 · 人工审核",
+      description: progress.description,
+      nextActorLabel: "下一步：审核员人工核对",
+      tone: "warning",
       actionLabel: null,
       findingLabel: finding,
     };
@@ -186,9 +197,9 @@ function fallbackProgress(checks: readonly MatrixCheckSummary[]): ReviewProgress
     };
   }
   return {
-    title: "等待 GitHub Actions 验证",
-    description: "当前快照尚无可信验证结论。请确认插件仓库 Verify CI 已运行。",
-    nextActorLabel: "下一步：确认仓库验证状态",
+    title: "等待读取仓库验证状态",
+    description: "标准 Verify CI 是可选增强；读取后无运行结果时将降级为人工审核。",
+    nextActorLabel: "下一步：读取当前 commit 验证状态",
     tone: "neutral",
     actionLabel: null,
     findingLabel: finding,

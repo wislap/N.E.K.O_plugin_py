@@ -38,6 +38,26 @@ const actorLabels: Record<SubmissionReviewProgress["next_actor"], string> = {
   none: "无需处理",
 };
 
+const degradedVerificationDiagnostics = new Set([
+  "workflow_missing",
+  "workflow_disabled",
+  "workflow_not_run",
+]);
+
+export function isDegradedPluginVerification(
+  check: Pick<
+    VerificationCheckPresentationInput,
+    "check_id" | "execution_state" | "diagnostic_code"
+  >,
+) {
+  return check.check_id === "plugin.verify"
+    && check.execution_state === "idle"
+    && Boolean(
+      check.diagnostic_code
+      && degradedVerificationDiagnostics.has(check.diagnostic_code),
+    );
+}
+
 export function presentSubmissionReviewProgress(
   progress: SubmissionReviewProgress & {
     finding_count?: number;
@@ -47,7 +67,8 @@ export function presentSubmissionReviewProgress(
 ) {
   const acceptsVerificationDiagnostic = progress.phase === "checking"
     || progress.phase === "author_action"
-    || progress.phase === "system_attention";
+    || progress.phase === "system_attention"
+    || progress.phase === "degraded_review";
   const awaitsInitialVerificationRead = progress.phase === "system_attention"
     && progress.automated_check?.execution_state === "idle"
     && progress.automated_check.conclusion == null;
@@ -63,7 +84,7 @@ export function presentSubmissionReviewProgress(
   const guidance = (() => {
     if (diagnostic) return diagnostic.guidance;
     if (awaitsInitialVerificationRead) {
-      return "请确认插件仓库 Verify CI 已运行且对应当前 commit，然后在下方点击读取验证状态。";
+      return "标准 Verify CI 是可选增强。请在下方读取当前 commit 的验证状态；若仓库未接入或没有运行结果，申请会降级为人工审核。";
     }
     if (progress.phase === "author_action") {
       return "请按下方检查项修复代码并 push 新 commit，然后在本申请中提交更新；不要重新创建申请。";
@@ -77,6 +98,9 @@ export function presentSubmissionReviewProgress(
     if (progress.phase === "awaiting_human") {
       return "GitHub Actions 验证已通过，正在等待审核员接手人工审核。";
     }
+    if (progress.phase === "degraded_review") {
+      return "当前申请没有标准 GitHub Actions 验证背书，将由审核员继续人工核对。";
+    }
     if (progress.phase === "human_review") {
       return progress.next_actor === "author"
         ? "请处理人工审核意见，完成后在本申请中提交更新。"
@@ -87,18 +111,18 @@ export function presentSubmissionReviewProgress(
 
   return {
     title: diagnostic?.reviewTitle
-      ?? (awaitsInitialVerificationRead ? "等待读取 GitHub Actions 验证" : progress.title),
+      ?? (awaitsInitialVerificationRead ? "等待读取仓库验证状态" : progress.title),
     description: diagnostic?.guidance
       ?? (awaitsInitialVerificationRead
-        ? "当前 commit 尚无可信 GitHub Actions 验证结论。"
+        ? "当前 commit 尚未读取验证状态；标准 GitHub Actions 不是投稿前提。"
         : progress.description),
     actorLabel: diagnostic?.progressActorLabel
       ?? (awaitsInitialVerificationRead
-        ? "需要你确认"
+        ? "等待状态读取"
         : progress.phase === "system_attention"
           ? "需要平台处理"
           : actorLabels[progress.next_actor]),
-    action: diagnostic?.requiresNewSnapshot || progress.phase === "author_action" || (
+    action: progress.phase === "author_action" || (
       progress.phase === "human_review" && progress.next_actor === "author"
     ) ? "submit_revision" as const : "none" as const,
     guidance,
@@ -156,32 +180,30 @@ type VerificationGuidance = {
   progressActorLabel: string;
   guidance: string;
   diagnosticTone: "info" | "warning" | "danger";
-  requiresNewSnapshot?: boolean;
   appendRetrySummary?: boolean;
 };
 
 const diagnosticGuidance: Record<string, VerificationGuidance> = {
   workflow_missing: {
-      reviewTitle: "等待作者配置 GitHub Actions",
-      nextActorLabel: "下一步：作者配置仓库 Workflow",
-      progressActorLabel: "需要你处理",
-      guidance: "请在插件仓库添加 .github/workflows/verify.yml，push 新 commit，并更新当前申请快照；等待该 commit 的 Verify CI 完成后，再读取验证状态。",
-      diagnosticTone: "danger",
-      requiresNewSnapshot: true,
+      reviewTitle: "未接入标准 GitHub Actions",
+      nextActorLabel: "下一步：审核员人工审核",
+      progressActorLabel: "等待审核员",
+      guidance: "标准 Verify CI 不是强制要求；当前申请将降级为人工审核，不具备 GitHub Actions 验证背书。作者后续仍可选择接入标准 Workflow。",
+      diagnosticTone: "warning",
   },
   workflow_disabled: {
-      reviewTitle: "等待作者启用 GitHub Actions",
-      nextActorLabel: "下一步：作者启用仓库 Workflow",
-      progressActorLabel: "需要你处理",
-      guidance: "请到插件仓库的 Actions 页面启用 Verify CI，运行完成后再读取验证结果。",
-      diagnosticTone: "danger",
+      reviewTitle: "标准 GitHub Actions 未启用",
+      nextActorLabel: "下一步：审核员人工审核",
+      progressActorLabel: "等待审核员",
+      guidance: "标准 Verify CI 不是强制要求；当前申请将降级为人工审核，不具备 GitHub Actions 验证背书。作者后续仍可选择启用标准 Workflow。",
+      diagnosticTone: "warning",
   },
   workflow_not_run: {
-      reviewTitle: "等待插件仓库运行 Verify CI",
-      nextActorLabel: "下一步：作者运行仓库 Verify CI",
-      progressActorLabel: "需要你处理",
-      guidance: "请为当前 commit 推送或手动运行 Verify CI；Market 只读取结果，不会代替仓库触发 Workflow。",
-      diagnosticTone: "danger",
+      reviewTitle: "当前 commit 未运行标准 GitHub Actions",
+      nextActorLabel: "下一步：审核员人工审核",
+      progressActorLabel: "等待审核员",
+      guidance: "标准 Verify CI 不是强制要求；读取等待结束后，当前申请将降级为人工审核，不具备 GitHub Actions 验证背书。作者仍可选择运行 Workflow 获得增强验证。",
+      diagnosticTone: "warning",
   },
   workflow_running: {
       reviewTitle: "插件仓库 Verify CI 运行中",
@@ -230,6 +252,18 @@ const diagnosticGuidance: Record<string, VerificationGuidance> = {
 };
 
 function verificationGuidance(check: VerificationCheckPresentationInput): VerificationGuidance {
+  if (
+    check.diagnostic_code === "workflow_not_run"
+    && (check.execution_state === "queued" || check.execution_state === "running")
+  ) {
+    return {
+      reviewTitle: "等待仓库验证状态",
+      nextActorLabel: "下一步：等待 Market 完成状态读取",
+      progressActorLabel: "系统处理中",
+      guidance: "Market 正在等待当前 commit 的可选 Verify CI 结果；读取周期结束后如果仍无结果，将自动降级为人工审核。",
+      diagnosticTone: "info",
+    };
+  }
   if (check.diagnostic_code && diagnosticGuidance[check.diagnostic_code]) {
     return diagnosticGuidance[check.diagnostic_code];
   }
@@ -270,6 +304,7 @@ function verificationGuidance(check: VerificationCheckPresentationInput): Verifi
 }
 
 export function presentVerificationCheck(check: VerificationCheckPresentationInput) {
+  const verificationDegraded = isDegradedPluginVerification(check);
   const attemptCount = check.attempt_count ?? 0;
   const maxAttempts = check.max_attempts ?? 0;
   const retrySummary = check.execution_state === "queued" && check.next_retry_at && attemptCount
@@ -277,12 +312,16 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
     : check.execution_state === "running" && attemptCount > 1
       ? `平台正在进行第 ${attemptCount}/${maxAttempts} 次自动重试，你暂时无需操作。`
       : null;
-  const executionLabel = check.execution_state === "queued"
+  const executionLabel = verificationDegraded
+    ? "状态已读取"
+    : check.execution_state === "queued"
     ? "排队中"
     : check.execution_state === "running"
       ? "运行中"
       : "空闲";
-  const conclusionLabel = check.conclusion === "passed"
+  const conclusionLabel = verificationDegraded
+    ? "未自动验证"
+    : check.conclusion === "passed"
     ? "通过"
     : check.conclusion === "failed"
       ? "未通过"
@@ -293,7 +332,9 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
           : check.conclusion === "stale"
             ? "结果已过期"
             : "尚无结论";
-  const tone = check.execution_state === "queued" || check.execution_state === "running"
+  const tone = verificationDegraded
+    ? "warning"
+    : check.execution_state === "queued" || check.execution_state === "running"
     ? "info"
     : check.conclusion === "passed"
       ? "success"
@@ -330,7 +371,7 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
             ? "当前 commit 已通过 GitHub Actions 验证。"
             : check.conclusion === "waived"
               ? "该结果已由审核员记录理由后豁免，原检查结果仍保留。"
-              : "尚无可信验证结论。请先确认插件仓库 Verify CI 已运行，且对应当前 commit，再点击读取验证状态。"),
+              : "尚未读取验证状态。标准 Verify CI 是可选增强；读取后若无结果，申请会降级为人工审核。"),
   } as const;
 }
 
@@ -355,6 +396,6 @@ export function duplicateSubmissionTarget(error: unknown) {
 }
 
 export const submissionPreparationCopy = {
-  beforeReview: "提交前运行 neko-plugin check --release，并确认 Verify CI 通过。",
+  beforeReview: "建议提交前在本地运行 neko-plugin check --release；标准 Verify CI 是可选增强，不是投稿前提，未接入时会降级为人工审核。",
   afterApproval: "审核通过后再推送 v* tag，由 release.yml 运行 --market-release，生成 .neko-plugin Release asset。",
 } as const;

@@ -22,6 +22,8 @@ class LatestVersionPublic(BaseModel):
     package_url: str
     package_sha256: str
     payload_hash: Optional[str] = None
+    verification_status: str
+    verification_summary: Optional[str] = None
     created_at: datetime
 
 

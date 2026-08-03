@@ -5,7 +5,10 @@ import {
   reviewCheckExecutionPresentation,
   reviewCheckRetryPresentation
 } from "@/admin/reviewCheckPresentation";
-import { presentVerificationCheck } from "@/lib/submission-review-presentation";
+import {
+  isDegradedPluginVerification,
+  presentVerificationCheck,
+} from "@/lib/submission-review-presentation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,10 +48,22 @@ export function ReviewCheckMatrixPanel({
         )}
         {matrix?.checks.map((check) => {
           const action = reviewCheckAction(check.execution_state, check.conclusion);
-          const execution = reviewCheckExecutionPresentation(check.execution_state);
-          const conclusion = reviewCheckConclusionPresentation(check.conclusion);
           const retry = reviewCheckRetryPresentation(check);
           const diagnostic = presentVerificationCheck(check);
+          const verificationDegraded = isDegradedPluginVerification(check);
+          const execution = verificationDegraded
+            ? {
+                label: "状态已读取",
+                className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
+              }
+            : reviewCheckExecutionPresentation(check.execution_state);
+          const conclusion = verificationDegraded
+            ? {
+                label: "未自动验证",
+                className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
+              }
+            : reviewCheckConclusionPresentation(check.conclusion);
+          const optionalVerification = check.check_id === "plugin.verify";
           const pending = pendingCheckId === check.check_id;
           return (
             <div key={check.check_id} className="grid gap-3 rounded-md border p-3 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center">
@@ -56,8 +71,16 @@ export function ReviewCheckMatrixPanel({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{diagnostic.label}</span>
                   <Badge variant="outline">{check.category}</Badge>
-                  {check.required && <Badge variant="outline">必需</Badge>}
-                  {check.blocking && <Badge variant="outline">参与门禁</Badge>}
+                  {verificationDegraded ? (
+                    <Badge variant="outline">已降级人工审核</Badge>
+                  ) : optionalVerification ? (
+                    <Badge variant="outline">可选增强</Badge>
+                  ) : (
+                    <>
+                      {check.required && <Badge variant="outline">必需</Badge>}
+                      {check.blocking && <Badge variant="outline">参与门禁</Badge>}
+                    </>
+                  )}
                   {check.waivable && <Badge variant="outline">可豁免</Badge>}
                 </div>
                 <div className="mt-2 text-xs text-muted-foreground">
@@ -85,7 +108,7 @@ export function ReviewCheckMatrixPanel({
                     </a>
                   )}
                 </div>
-                {retry && (
+                {retry && !verificationDegraded && (
                   <div className={`mt-2 text-xs font-medium ${
                     check.execution_state === "idle" && check.conclusion === "error"
                       ? "text-red-300"

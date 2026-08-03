@@ -9,7 +9,11 @@ import {
 
 test("approval readiness uses distinct language for waiting, blocked, and infrastructure attention", () => {
   assert.equal(reviewApprovalStatusLabel("ready"), "可以通过");
-  assert.equal(reviewApprovalStatusLabel("waiting"), "等待 GitHub Actions 验证");
+  assert.equal(
+    reviewApprovalStatusLabel("ready", true),
+    "可人工审核（未自动验证）",
+  );
+  assert.equal(reviewApprovalStatusLabel("waiting"), "等待读取仓库验证状态");
   assert.equal(reviewApprovalStatusLabel("blocked"), "暂不可通过");
   assert.equal(reviewApprovalStatusLabel("attention"), "检查异常，需处理");
   assert.match(reviewApprovalStatusClass("blocked"), /red/);

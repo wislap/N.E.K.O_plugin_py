@@ -49,6 +49,7 @@ from app.services.repository_target_resolver import (
 )
 from app.services.review_approval_policy import (
     ReviewApprovalPolicy,
+    is_degraded_plugin_verification,
     review_approval_policy,
 )
 from app.services.review_check_matrix import (
@@ -909,6 +910,18 @@ class SubmissionReviewService:
                 next_actor="system",
                 title="自动检查进行中",
                 description="系统正在检查当前快照，完成后会给出下一步。",
+                automated_check=summary,
+            )
+        if any(is_degraded_plugin_verification(row) for row in checks):
+            return ReviewProgress(
+                phase="degraded_review",
+                next_actor="reviewer",
+                title="已降级为人工审核",
+                description=(
+                    "插件仓库未提供当前 commit 的标准 Verify CI 结果；"
+                    "当前申请可以继续人工审核，"
+                    "但没有 GitHub Actions 验证背书。"
+                ),
                 automated_check=summary,
             )
         if any(

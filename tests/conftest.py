@@ -244,6 +244,8 @@ def mock_github_release():
             workflow_head_branch: str | None = None,
             evidence_ref_type: str = "tag",
             evidence_ref_name: str | None = None,
+            evidence_package_sha256: str | None = None,
+            include_evidence: bool = True,
         ) -> tuple[str, str]:
             asset_name = asset_name or f"{repo}.neko-plugin"
             html_url = f"https://github.com/{owner}/{repo}/releases/tag/{tag}"
@@ -280,30 +282,34 @@ def mock_github_release():
                     "neko_commit": verifier_commit,
                     "package": {
                         "name": asset_name,
-                        "sha256": package_sha,
+                        "sha256": evidence_package_sha256 or package_sha,
                         "size": len(asset_bytes),
                         "payload_hash": payload_hash,
                     },
                 },
                 sort_keys=True,
             ).encode()
-            release_payload: dict[str, Any] = {
-                "tag_name": tag,
-                "html_url": html_url,
-                "target_commitish": target_commitish,
-                "assets": [
-                    {
-                        "name": asset_name,
-                        "browser_download_url": asset_url,
-                        "size": len(asset_bytes),
-                        "digest": f"sha256:{package_sha}",
-                    },
+            assets = [
+                {
+                    "name": asset_name,
+                    "browser_download_url": asset_url,
+                    "size": len(asset_bytes),
+                    "digest": f"sha256:{package_sha}",
+                }
+            ]
+            if include_evidence:
+                assets.append(
                     {
                         "name": "market-evidence.json",
                         "browser_download_url": evidence_url,
                         "size": len(evidence),
                     }
-                ],
+                )
+            release_payload: dict[str, Any] = {
+                "tag_name": tag,
+                "html_url": html_url,
+                "target_commitish": target_commitish,
+                "assets": assets,
             }
             api_url = (
                 f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}"
@@ -318,37 +324,38 @@ def mock_github_release():
                     headers={"Content-Type": "application/octet-stream"},
                 )
             )
-            router.get(evidence_url).mock(
-                return_value=httpx.Response(
-                    200,
-                    content=evidence,
-                    headers={"Content-Type": "application/json"},
+            if include_evidence:
+                router.get(evidence_url).mock(
+                    return_value=httpx.Response(
+                        200,
+                        content=evidence,
+                        headers={"Content-Type": "application/json"},
+                    )
                 )
-            )
-            router.get(
-                f"https://api.github.com/repos/{owner}/{repo}/actions/runs/12345"
-            ).mock(
-                return_value=httpx.Response(
-                    200,
-                    json={
-                        "status": "completed",
-                        "conclusion": "success",
-                        "event": workflow_event,
-                        "head_branch": workflow_head_branch or tag,
-                        "path": ".github/workflows/release.yml",
-                        "head_sha": target_commitish,
-                        "referenced_workflows": [
-                            {
-                                "path": (
-                                    "Project-N-E-K-O/N.E.K.O/.github/workflows/"
-                                    "plugin-market-release.yml@main"
-                                ),
-                                "sha": verifier_commit,
-                            }
-                        ],
-                    },
+                router.get(
+                    f"https://api.github.com/repos/{owner}/{repo}/actions/runs/12345"
+                ).mock(
+                    return_value=httpx.Response(
+                        200,
+                        json={
+                            "status": "completed",
+                            "conclusion": "success",
+                            "event": workflow_event,
+                            "head_branch": workflow_head_branch or tag,
+                            "path": ".github/workflows/release.yml",
+                            "head_sha": target_commitish,
+                            "referenced_workflows": [
+                                {
+                                    "path": (
+                                        "Project-N-E-K-O/N.E.K.O/.github/workflows/"
+                                        "plugin-market-release.yml@main"
+                                    ),
+                                    "sha": verifier_commit,
+                                }
+                            ],
+                        },
+                    )
                 )
-            )
             return html_url, package_sha
 
         yield _factory

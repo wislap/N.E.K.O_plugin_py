@@ -14,9 +14,15 @@ export function canWaiveAutomatedCheckResult(check: AutomatedCheckForWaiver) {
     && check.waiver == null;
 }
 
-export function reviewApprovalStatusLabel(status: ReviewApprovalStatus) {
+export function reviewApprovalStatusLabel(
+  status: ReviewApprovalStatus,
+  verificationDegraded = false,
+) {
+  if (status === "ready" && verificationDegraded) {
+    return "可人工审核（未自动验证）";
+  }
   if (status === "ready") return "可以通过";
-  if (status === "waiting") return "等待 GitHub Actions 验证";
+  if (status === "waiting") return "等待读取仓库验证状态";
   if (status === "attention") return "检查异常，需处理";
   return "暂不可通过";
 }

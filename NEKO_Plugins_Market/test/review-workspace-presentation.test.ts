@@ -79,11 +79,11 @@ test("an idle system-attention application offers an evidence status read", () =
   });
 
   assert.equal(presentation.actionLabel, "读取验证状态");
-  assert.equal(presentation.title, "等待读取 GitHub Actions 验证");
-  assert.equal(presentation.nextActorLabel, "下一步：确认仓库 Verify CI 后读取状态");
+  assert.equal(presentation.title, "等待读取仓库验证状态");
+  assert.equal(presentation.nextActorLabel, "下一步：读取当前 commit 验证状态");
   assert.equal(
     presentation.description,
-    "当前快照尚无可信 GitHub Actions 验证结论；请确认插件仓库 Verify CI 已为当前 commit 运行，再读取验证状态。",
+    "标准 Verify CI 是可选增强；请读取当前 commit 的验证状态，无运行结果时将降级为人工审核。",
   );
 });
 
@@ -126,13 +126,13 @@ test("admin progress describes reading repository evidence instead of running ch
   assert.doesNotMatch(`${checking.description} ${passed.description}`, /系统正在检查|自动检查/);
 });
 
-test("workflow setup problems are assigned to the author instead of rerun by Market", () => {
+test("missing optional workflow degrades to manual review", () => {
   const presentation = reviewProgressPresentation({
     progress: {
-      phase: "system_attention",
+      phase: "degraded_review",
       next_actor: "reviewer",
-      title: "自动检查执行异常",
-      description: "平台检查未完成。",
+      title: "已降级为人工审核",
+      description: "插件仓库未启用标准 Verify CI。",
       automated_check: {
         execution_state: "idle",
         conclusion: "error",
@@ -149,10 +149,30 @@ test("workflow setup problems are assigned to the author instead of rerun by Mar
     }],
   });
 
-  assert.equal(presentation.title, "等待作者配置 GitHub Actions");
-  assert.equal(presentation.nextActorLabel, "下一步：作者配置仓库 Workflow");
-  assert.match(presentation.description, /添加.*verify\.yml/);
+  assert.equal(presentation.title, "未接入标准 GitHub Actions");
+  assert.equal(presentation.nextActorLabel, "下一步：审核员人工审核");
+  assert.match(presentation.description, /降级为人工审核/);
   assert.equal(presentation.actionLabel, null);
+});
+
+test("queue progress keeps degraded review visible before matrix details load", () => {
+  const presentation = reviewProgressPresentation({
+    progress: {
+      phase: "degraded_review",
+      next_actor: "reviewer",
+      title: "已降级为人工审核",
+      description: "插件仓库未启用标准 Verify CI；没有 GitHub Actions 验证背书。",
+      automated_check: {
+        execution_state: "idle",
+        conclusion: "error",
+        finding_count: 0,
+      },
+    },
+  });
+
+  assert.equal(presentation.title, "未自动验证 · 人工审核");
+  assert.equal(presentation.nextActorLabel, "下一步：审核员人工核对");
+  assert.match(presentation.description, /没有 GitHub Actions 验证背书/);
 });
 
 test("selected detail falls back to the existing check matrix while progress is unavailable", () => {

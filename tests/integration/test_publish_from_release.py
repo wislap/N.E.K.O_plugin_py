@@ -61,6 +61,76 @@ async def test_publish_from_release_success(
     assert body["verification_status"] == "passed"
 
 
+async def test_publish_from_legacy_release_without_action_evidence_is_unverified(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mock_github_release,
+    make_plugin,
+):
+    author = await create_test_user(db_session, "legacy", "legacy@example.com")
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/legacy/legacyplugin",
+    )
+    token = await login(client, author.username)
+    release_url, expected_sha = mock_github_release(
+        asset_bytes=build_zip_with_metadata(b"legacy payload"),
+        tag="v1.0.0",
+        owner="legacy",
+        repo="legacyplugin",
+        include_evidence=False,
+    )
+
+    response = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"release_url": release_url, "channel": "stable"},
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["package_sha256"] == expected_sha
+    assert body["verification_status"] == "unverified"
+    assert body["payload_hash"] is None
+    assert "未提供标准 GitHub Actions 发布证据" in body["verification_summary"]
+
+    plugin_response = await client.get(f"/api/v1/plugins/{plugin.id}")
+    assert plugin_response.status_code == 200
+    latest = plugin_response.json()["latest_version"]
+    assert latest["verification_status"] == "unverified"
+    assert "未提供标准 GitHub Actions 发布证据" in latest["verification_summary"]
+
+
+async def test_publish_does_not_fallback_when_present_action_evidence_is_invalid(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mock_github_release,
+    make_plugin,
+):
+    author = await create_test_user(db_session, "invalid", "invalid@example.com")
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/invalid/invalidplugin",
+    )
+    token = await login(client, author.username)
+    release_url, _ = mock_github_release(
+        asset_bytes=build_zip_with_metadata(b"invalid evidence"),
+        tag="v1.0.0",
+        owner="invalid",
+        repo="invalidplugin",
+        evidence_package_sha256="0" * 64,
+    )
+
+    response = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"release_url": release_url, "channel": "stable"},
+    )
+
+    assert response.status_code == 502
+    assert response.json()["code"] == "release_publish_failed"
+
+
 @pytest.mark.parametrize("workflow_event", ["push", "workflow_dispatch"])
 async def test_publish_from_release_rejects_branch_workflow_run(
     client: AsyncClient,

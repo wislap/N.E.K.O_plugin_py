@@ -198,7 +198,8 @@ class VersionService:
                     source_commit=resolved.source_commit or None,
                     source_repo_url=plugin.repo_url,
                     published_by=actor.id,
-                    verification_status="passed",
+                    verification_status=resolved.verification_status,
+                    verification_summary=resolved.verification_summary,
                 )
                 db.add(new_version)
                 await db.flush()

@@ -29,6 +29,21 @@ from app.services.review_check_matrix import (
 from app.services.review_comment_summary import summarize_review_comments
 
 
+DEGRADED_VERIFICATION_DIAGNOSTICS = frozenset({
+    "workflow_missing",
+    "workflow_disabled",
+    "workflow_not_run",
+})
+
+
+def is_degraded_plugin_verification(check: ReviewCheckRow) -> bool:
+    return (
+        check.check_id == PLUGIN_VERIFY_CHECK_ID
+        and check.execution_state == ReviewCheckExecutionState.IDLE
+        and check.diagnostic_code in DEGRADED_VERIFICATION_DIAGNOSTICS
+    )
+
+
 class ReviewApprovalPolicy:
     """Compute the single approval gate for a submission's current snapshot."""
 
@@ -62,7 +77,11 @@ class ReviewApprovalPolicy:
         for check in matrix.checks:
             check_issue = self._check_issue(check)
             if check_issue is not None:
-                if check.required and check.blocking:
+                if (
+                    check.required
+                    and check.blocking
+                    and not is_degraded_plugin_verification(check)
+                ):
                     blockers.append(check_issue)
                 else:
                     warnings.append(check_issue)
@@ -192,6 +211,15 @@ class ReviewApprovalPolicy:
 
     @staticmethod
     def _check_issue(check: ReviewCheckRow) -> ReviewGateIssue | None:
+        if is_degraded_plugin_verification(check):
+            return ReviewGateIssue(
+                code=f"verification_degraded:{check.check_id}",
+                message=(
+                    "插件仓库未提供当前 commit 的标准 Verify CI 结果，"
+                    "本申请已降级为人工审核；"
+                    "没有 GitHub Actions 验证背书"
+                ),
+            )
         if check.execution_state in {
             ReviewCheckExecutionState.QUEUED,
             ReviewCheckExecutionState.RUNNING,

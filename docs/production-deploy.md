@@ -27,6 +27,13 @@ review-worker
   -> plugin_review_workers heartbeat (stable REVIEW_WORKER_ID)
 ```
 
+The standard plugin workflow is an optional verification enhancement. The
+worker polls a bounded number of times for the exact commit; a missing or
+disabled workflow, or no run after the polling window, degrades the submission
+to visibly unverified manual review. A workflow that actually fails, invalid or
+stale evidence, and GitHub access failures remain blocking conditions. The
+worker never checks out plugin repositories or executes their code.
+
 ## First Deploy
 
 1. Create the production environment file:

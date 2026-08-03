@@ -9,6 +9,7 @@ from app.models import Plugin, PluginStatus
 from app.models.notification import Notification
 from app.models.plugin_submission import ReviewCommentSeverity
 from app.models.review_evidence import ReviewEvidenceStatus
+from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.services.review_evidence_service import ReviewEvidenceFindingInput
 from app.services.review_job_service import ReviewJobService
 from tests.conftest import create_test_user, grant_permission
@@ -379,6 +380,92 @@ async def test_failed_deterministic_check_blocks_approval_even_when_force_is_req
     )
     assert approve_response.status_code == 400
     assert "Plugin verification 未通过" in approve_response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "diagnostic_code",
+    ["workflow_missing", "workflow_disabled", "workflow_not_run"],
+)
+async def test_unavailable_standard_workflow_degrades_to_manual_review(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    diagnostic_code: str,
+):
+    suffix = diagnostic_code.removeprefix("workflow_")
+    owner = await create_test_user(
+        db_session,
+        f"degraded_{suffix}_owner",
+        f"degraded-{suffix}-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        f"degraded_{suffix}_reviewer",
+        f"degraded-{suffix}-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submitted = await create_submitted_review(
+        client,
+        await login(client, owner.username),
+        slug=f"degraded-{suffix}-workflow",
+    )
+    db_session.add(
+        ReviewJob(
+            snapshot_id=submitted["current_snapshot_id"],
+            requested_by=owner.id,
+            status=ReviewJobStatus.FAILED,
+            diagnostic_code=diagnostic_code,
+            failure_message=f"RunnerError: {diagnostic_code}",
+            completed_at=datetime(2026, 8, 3, 1, 0, tzinfo=UTC),
+        )
+    )
+    await db_session.commit()
+
+    gate_response = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/approval-gate",
+        headers=auth(await login(client, reviewer.username)),
+    )
+    assert gate_response.status_code == 200
+    gate = gate_response.json()
+    assert gate["status"] == "ready"
+    assert gate["can_approve"] is True
+    assert gate["blockers"] == []
+    assert [warning["code"] for warning in gate["warnings"]] == [
+        "verification_degraded:plugin.verify"
+    ]
+    assert "降级为人工审核" in gate["warnings"][0]["message"]
+
+    detail = await client.get(
+        f"/api/v1/admin/review/submissions/{submitted['id']}",
+        headers=auth(await login(client, reviewer.username)),
+    )
+    assert detail.status_code == 200
+    assert detail.json()["review_progress"] == {
+        "phase": "degraded_review",
+        "next_actor": "reviewer",
+        "title": "已降级为人工审核",
+        "description": "插件仓库未提供当前 commit 的标准 Verify CI 结果；当前申请可以继续人工审核，但没有 GitHub Actions 验证背书。",
+        "automated_check": {
+            "execution_state": "idle",
+            "conclusion": "error",
+            "finding_count": 0,
+        },
+    }
+
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(await login(client, reviewer.username)),
+        json={},
+    )
+    assert started.status_code == 200
+    case_id = started.json()["current_review_case_id"]
+
+    approved = await client.post(
+        f"/api/v1/admin/review/cases/{case_id}/approve",
+        headers=auth(await login(client, reviewer.username)),
+        json={"summary": "已完成人工审核；该仓库未接入标准 Verify CI。"},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["decision"] == "approved"
 
 
 async def test_reviewer_cannot_waive_the_required_plugin_verification(

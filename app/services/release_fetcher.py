@@ -1,8 +1,9 @@
 """Resolve GitHub Releases into immutable Market version facts.
 
-Market trusts GitHub's package asset digest and downloads only the bounded
-`market-evidence.json` produced by the standard release workflow. It never
-downloads the plugin package itself. Network failures retry once.
+Market trusts GitHub's package asset digest and, when present, validates the
+bounded `market-evidence.json` produced by the standard release workflow. A
+legacy release without evidence remains publishable as explicitly unverified.
+Market never downloads the plugin package itself. Network failures retry once.
 
 设计文档：
 `Plugin Market (Backend + Frontend)/.kiro/specs/market-version-management/design.md`
@@ -15,6 +16,7 @@ import asyncio
 import json
 import re
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -57,9 +59,11 @@ class ResolvedRelease:
     payload_hash: str | None  # metadata.toml [payload].hash，缺失/非法为 None
     release_tag: str  # 已去除前导 v/V，例如 "1.2.0"
     release_url_canonical: str  # release HTML 页 URL
-    source_commit: str  # 40 字符 lowercase hex commit sha
+    source_commit: str | None  # evidence/metadata 可确认时的 40 字符 commit sha
     asset_filename: str
     asset_bytes_size: int
+    verification_status: Literal["passed", "unverified"]
+    verification_summary: str
 
 
 def _parse_repo_path(url: str) -> tuple[str, str]:
@@ -150,7 +154,7 @@ class ReleaseFetcher:
         plugin_repo_url: str,
         expected_plugin_id: str,
     ) -> ResolvedRelease:
-        """Resolve a release from GitHub metadata and the small Action evidence asset.
+        """Resolve a release from GitHub metadata and optional Action evidence.
 
         The package itself is never downloaded by Market.
         """
@@ -169,23 +173,37 @@ class ReleaseFetcher:
             )
             asset = self._pick_asset(release_data)
             evidence_asset = self._pick_evidence_asset(release_data)
-            evidence = await self._download_evidence(
-                client,
-                asset_url=evidence_asset["browser_download_url"],
-            )
-            resolved_evidence = self._validate_release_evidence(
-                evidence,
-                asset=asset,
-                release_tag=str(release_data.get("tag_name") or ""),
-                expected_plugin_id=expected_plugin_id,
-            )
-            await self._validate_release_workflow_run(
-                client,
-                owner=rel_owner,
-                repo=rel_repo,
-                evidence=evidence,
-                release_tag=str(release_data.get("tag_name") or ""),
-            )
+            if evidence_asset is not None:
+                evidence = await self._download_evidence(
+                    client,
+                    asset_url=evidence_asset["browser_download_url"],
+                )
+                resolved_evidence = self._validate_release_evidence(
+                    evidence,
+                    asset=asset,
+                    release_tag=str(release_data.get("tag_name") or ""),
+                    expected_plugin_id=expected_plugin_id,
+                )
+                await self._validate_release_workflow_run(
+                    client,
+                    owner=rel_owner,
+                    repo=rel_repo,
+                    evidence=evidence,
+                    release_tag=str(release_data.get("tag_name") or ""),
+                )
+                verification_status = "passed"
+                verification_summary = "标准 GitHub Actions 发布证据已通过校验"
+            else:
+                resolved_evidence = self._resolve_legacy_release(
+                    release_data=release_data,
+                    asset=asset,
+                    expected_plugin_id=expected_plugin_id,
+                )
+                verification_status = "unverified"
+                verification_summary = (
+                    "未提供标准 GitHub Actions 发布证据；"
+                    "已按 GitHub Release 元数据降级发布"
+                )
 
         release_tag_clean = re.sub(r"^[vV]", "", str(release_data.get("tag_name") or ""))
         if not release_tag_clean:
@@ -204,6 +222,8 @@ class ReleaseFetcher:
             source_commit=resolved_evidence["source_commit"],
             asset_filename=str(asset.get("name") or ""),
             asset_bytes_size=int(asset.get("size") or 0),
+            verification_status=verification_status,
+            verification_summary=verification_summary,
         )
 
 
@@ -249,23 +269,58 @@ class ReleaseFetcher:
         )
 
     @staticmethod
-    def _pick_evidence_asset(release_data: dict) -> dict:
+    def _pick_evidence_asset(release_data: dict) -> dict | None:
         for asset in release_data.get("assets") or []:
-            if (
-                str(asset.get("name") or "") == "market-evidence.json"
-                and asset.get("browser_download_url")
-            ):
+            if str(asset.get("name") or "") == "market-evidence.json":
                 size = asset.get("size")
-                if not isinstance(size, int) or size < 1 or size > MAX_EVIDENCE_BYTES:
+                if (
+                    not asset.get("browser_download_url")
+                    or not isinstance(size, int)
+                    or size < 1
+                    or size > MAX_EVIDENCE_BYTES
+                ):
                     raise ReleaseFetchError(
                         "release_publish_failed",
                         "market-evidence.json 大小无效",
                     )
                 return asset
-        raise ReleaseFetchError(
-            "release_publish_failed",
-            "release 缺少 GitHub Actions 生成的 market-evidence.json",
+        return None
+
+    @staticmethod
+    def _resolve_legacy_release(
+        *,
+        release_data: dict,
+        asset: dict,
+        expected_plugin_id: str,
+    ) -> dict[str, str | None]:
+        asset_name = str(asset.get("name") or "")
+        asset_plugin_id = re.sub(
+            r"\.(?:neko-plugin|neko-bundle)$",
+            "",
+            asset_name,
         )
+        github_digest = str(asset.get("digest") or "").lower()
+        package_sha = github_digest.removeprefix("sha256:")
+        size = asset.get("size")
+        if (
+            asset_plugin_id != expected_plugin_id
+            or not _SHA64_RE.fullmatch(package_sha)
+            or package_sha == "0" * 64
+            or not isinstance(size, int)
+            or size < 1
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "旧版 release 资产缺少可信 GitHub digest 或与插件标识不匹配",
+            )
+        target_commitish = str(release_data.get("target_commitish") or "").lower()
+        return {
+            "package_sha256": package_sha,
+            "payload_hash": None,
+            "source_commit": (
+                target_commitish if _SHA40_RE.fullmatch(target_commitish) else None
+            ),
+        }
 
     async def _download_evidence(
         self,

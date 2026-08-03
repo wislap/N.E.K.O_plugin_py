@@ -165,6 +165,7 @@ class ReviewProgressPhase(str, enum.Enum):
     AUTHOR_ACTION = "author_action"
     SYSTEM_ATTENTION = "system_attention"
     AWAITING_HUMAN = "awaiting_human"
+    DEGRADED_REVIEW = "degraded_review"
     HUMAN_REVIEW = "human_review"
     CLOSED = "closed"
 

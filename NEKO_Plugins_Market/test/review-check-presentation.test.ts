@@ -77,7 +77,8 @@ test("reviewer check matrix explains GitHub diagnostics without runner internals
 
   assert.equal(presentation.label, "GitHub Actions 验证");
   assert.equal(presentation.summary, "标准验证 workflow 已被禁用");
-  assert.equal(presentation.nextActorLabel, "下一步：作者启用仓库 Workflow");
+  assert.equal(presentation.nextActorLabel, "下一步：审核员人工审核");
+  assert.match(presentation.guidance, /降级为人工审核/);
   assert.doesNotMatch(presentation.guidance, /runner|docker|workspace/i);
 });
 

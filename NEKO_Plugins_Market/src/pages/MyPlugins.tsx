@@ -58,6 +58,7 @@ import { isDebugAuthEnabled } from '@/lib/debug';
 import { getErrorMessage, reportError } from '@/lib/error-reporting';
 import {
   githubActionsUrl,
+  isDegradedPluginVerification,
   latestSubmissionFindings,
   presentVerificationCheck,
   presentSubmissionReviewProgress,
@@ -909,7 +910,7 @@ export function MyPlugins() {
                 <section className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
                   <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <h3 className="font-semibold text-white">插件仓库验证</h3>
+                      <h3 className="font-semibold text-white">插件仓库验证（可选增强）</h3>
                       <p className="mt-1 text-sm text-slate-400">
                         Market 读取当前 commit {detailSnapshot.resolved_commit?.slice(0, 12) || '尚未锁定'}
                         {' '}的 GitHub Actions 证据；不会拉取仓库、触发插件 Workflow 或代为运行 Ruff。
@@ -933,7 +934,7 @@ export function MyPlugins() {
                   </div>
                   {automatedChecks.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-slate-800 p-4 text-sm text-slate-400">
-                      <p>当前快照尚无验证状态。请先确认插件仓库 Verify CI 已运行且对应当前 commit，再让 Market 读取结果。</p>
+                      <p>当前快照尚无验证状态。可以让 Market 读取仓库状态；若未接入标准 Verify CI，本申请会明确降级为人工审核。</p>
                       {submissionDetail && ['submitted', 'in_review'].includes(submissionDetail.status) && (
                         <Button
                           type="button"
@@ -958,6 +959,8 @@ export function MyPlugins() {
                     <div className="space-y-3">
                       {automatedChecks.map((check) => {
                         const presentation = presentVerificationCheck(check);
+                        const verificationDegraded = isDegradedPluginVerification(check);
+                        const optionalVerification = check.check_id === 'plugin.verify';
                         const lastCheckedAt = formatDateTime(
                           check.last_checked_at ?? check.completed_at
                         );
@@ -977,8 +980,16 @@ export function MyPlugins() {
                               <div>
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="font-medium text-white">{presentation.label}</span>
-                                  {check.required && <Badge variant="outline">必需</Badge>}
-                                  {check.blocking && <Badge variant="outline">阻断</Badge>}
+                                  {verificationDegraded ? (
+                                    <Badge variant="outline">已降级人工审核</Badge>
+                                  ) : optionalVerification ? (
+                                    <Badge variant="outline">可选增强</Badge>
+                                  ) : (
+                                    <>
+                                      {check.required && <Badge variant="outline">必需</Badge>}
+                                      {check.blocking && <Badge variant="outline">阻断</Badge>}
+                                    </>
+                                  )}
                                 </div>
                                 <p className="mt-2 text-sm leading-6 text-slate-300">
                                   {presentation.summary}

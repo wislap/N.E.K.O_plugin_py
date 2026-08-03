@@ -5,11 +5,30 @@ import { ApiError } from "../src/services/http/errors.js";
 import {
   duplicateSubmissionTarget,
   githubActionsUrl,
+  isDegradedPluginVerification,
   latestSubmissionFindings,
   presentVerificationCheck,
   presentSubmissionReviewProgress,
   submissionPreparationCopy,
 } from "../src/lib/submission-review-presentation.js";
+
+test("degraded verification disposition matches the backend check boundary", () => {
+  const base = {
+    check_id: "plugin.verify",
+    execution_state: "idle" as const,
+    diagnostic_code: "workflow_missing",
+  };
+  assert.equal(isDegradedPluginVerification(base), true);
+  assert.equal(isDegradedPluginVerification({ ...base, check_id: "another.check" }), false);
+  assert.equal(isDegradedPluginVerification({ ...base, execution_state: "queued" }), false);
+  assert.equal(isDegradedPluginVerification({ ...base, diagnostic_code: "workflow_failed" }), false);
+});
+
+test("submission preparation recommends local checks without requiring repository Actions", () => {
+  assert.match(submissionPreparationCopy.beforeReview, /建议/);
+  assert.match(submissionPreparationCopy.beforeReview, /不是投稿前提/);
+  assert.match(submissionPreparationCopy.beforeReview, /降级为人工审核/);
+});
 
 test("failed Ruff check tells the author what to fix and how to submit a new revision", () => {
   const presentation = presentSubmissionReviewProgress({
@@ -60,7 +79,8 @@ test("author check cards expose every check conclusion without leaking runner in
   assert.match(failed.summary, /9 项问题/);
   assert.equal(error.conclusionLabel, "运行异常");
   assert.match(error.summary, /无需盲目修改代码/);
-  assert.match(idle.summary, /确认插件仓库 Verify CI 已运行/);
+  assert.match(idle.summary, /可选增强/);
+  assert.match(idle.summary, /降级为人工审核/);
   assert.doesNotMatch(idle.summary, /管理员触发/);
   assert.doesNotMatch(error.summary, /runner|docker|workspace/i);
 });
@@ -88,6 +108,24 @@ test("author check cards explain finite automatic retry progress", () => {
   assert.match(retrying.summary, /第 2\/3 次/);
 });
 
+test("a not-yet-run optional workflow waits only while Market is still polling", () => {
+  const presentation = presentVerificationCheck({
+    check_id: "plugin.verify",
+    execution_state: "queued",
+    conclusion: "error",
+    finding_count: 0,
+    attempt_count: 2,
+    max_attempts: 10,
+    next_retry_at: "2026-08-03T01:00:00Z",
+    diagnostic_code: "workflow_not_run",
+    diagnostic_message: "标准验证 workflow 尚未为当前 commit 运行",
+  });
+
+  assert.equal(presentation.nextActorLabel, "下一步：等待 Market 完成状态读取");
+  assert.match(presentation.guidance, /读取周期结束后.*降级为人工审核/);
+  assert.equal(presentation.diagnosticTone, "info");
+});
+
 test("author check cards show safe GitHub diagnostics instead of generic advice", () => {
   const missing = presentVerificationCheck({
     check_id: "plugin.verify",
@@ -100,11 +138,12 @@ test("author check cards show safe GitHub diagnostics instead of generic advice"
 
   assert.equal(missing.summary, "仓库缺少标准 .github/workflows/verify.yml");
   assert.equal(missing.label, "GitHub Actions 验证");
-  assert.equal(missing.nextActorLabel, "下一步：作者配置仓库 Workflow");
-  assert.match(missing.guidance, /添加.*\.github\/workflows\/verify\.yml/);
-  assert.match(missing.guidance, /push 新 commit/);
-  assert.match(missing.guidance, /更新.*申请.*快照/);
-  assert.match(missing.guidance, /Verify CI.*读取验证/);
+  assert.equal(missing.nextActorLabel, "下一步：审核员人工审核");
+  assert.equal(missing.executionLabel, "状态已读取");
+  assert.equal(missing.conclusionLabel, "未自动验证");
+  assert.equal(missing.tone, "warning");
+  assert.match(missing.guidance, /不是强制要求/);
+  assert.match(missing.guidance, /降级为人工审核/);
   assert.equal(missing.refreshLabel, "重新读取验证状态");
   assert.doesNotMatch(missing.summary, /runner|workspace|token/i);
 });
@@ -145,8 +184,8 @@ test("author check cards assign GitHub verification states to the real owner", (
 
 test("author check cards distinguish repository setup from Market API failures", () => {
   const cases = [
-    ["workflow_disabled", "下一步：作者启用仓库 Workflow"],
-    ["workflow_not_run", "下一步：作者运行仓库 Verify CI"],
+    ["workflow_disabled", "下一步：审核员人工审核"],
+    ["workflow_not_run", "下一步：审核员人工审核"],
     ["github_unavailable", "下一步：Market 自动重试"],
     ["github_request_rejected", "下一步：确认仓库访问状态"],
   ] as const;
@@ -186,13 +225,13 @@ test("repository diagnostics override generic platform retry language", () => {
 
   assert.equal(check.summary, "标准验证 workflow 尚未为当前 commit 运行");
   assert.doesNotMatch(check.summary, /平台运行问题/);
-  assert.equal(progress.title, "等待作者配置 GitHub Actions");
-  assert.equal(progress.actorLabel, "需要你处理");
-  assert.match(progress.description, /verify\.yml/);
-  assert.equal(progress.action, "submit_revision");
+  assert.equal(progress.title, "未接入标准 GitHub Actions");
+  assert.equal(progress.actorLabel, "等待审核员");
+  assert.match(progress.description, /降级为人工审核/);
+  assert.equal(progress.action, "none");
 });
 
-test("initial verification state asks the author to confirm repository CI and read evidence", () => {
+test("initial verification state explains optional CI before reading repository status", () => {
   const presentation = presentSubmissionReviewProgress({
     phase: "system_attention",
     next_actor: "reviewer",
@@ -205,11 +244,11 @@ test("initial verification state asks the author to confirm repository CI and re
     },
   });
 
-  assert.equal(presentation.title, "等待读取 GitHub Actions 验证");
-  assert.equal(presentation.actorLabel, "需要你确认");
+  assert.equal(presentation.title, "等待读取仓库验证状态");
+  assert.equal(presentation.actorLabel, "等待状态读取");
   assert.match(presentation.description, /当前 commit/);
-  assert.match(presentation.guidance, /Verify CI 已运行/);
-  assert.match(presentation.guidance, /下方.*读取验证状态/);
+  assert.match(presentation.guidance, /可选增强/);
+  assert.match(presentation.guidance, /降级为人工审核/);
   assert.doesNotMatch(
     `${presentation.title} ${presentation.description} ${presentation.guidance}`,
     /管理员触发|平台检查|系统正在检查/,

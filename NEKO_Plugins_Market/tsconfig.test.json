@@ -14,6 +14,7 @@
   "include": [
     "src/lib/initial-route.ts",
     "src/lib/notification-dismissal.ts",
+    "src/lib/version-verification-presentation.ts",
     "src/admin/reviewWorkspaceSelection.ts",
     "src/lib/review-progress.ts",
     "src/lib/review-timeline-presentation.ts",

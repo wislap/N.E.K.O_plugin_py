@@ -18,8 +18,9 @@ ChannelLiteral = Literal["stable", "beta"]
 class VersionPublishRequest(BaseModel):
     """作者通过 GitHub Release URL 发版的请求体。
 
-    后端会核验 GitHub asset digest 与标准 Action evidence；作者无法（也不应）
-    在请求中提供 sha256 / payload_hash 等 Frozen_Fact 字段，也不会触发包下载。
+    后端会核验 GitHub asset digest；标准 Action evidence 存在时会严格校验，
+    不存在时按“未自动验证”发布。作者无法（也不应）在请求中提供 sha256 /
+    payload_hash 等 Frozen_Fact 字段，也不会触发包下载。
     """
 
     release_url: str = Field(..., max_length=500)

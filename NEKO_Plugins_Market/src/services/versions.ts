@@ -34,6 +34,9 @@ export function getVersionErrorMessage(
   // 后端响应 JSON 形如 {"detail": "...", "code": "..."}
   // 客户端 ApiError 把它存放在 responseBody 中（services/http/errors.ts）
   const body = (err as { responseBody?: { detail?: string; code?: string } })?.responseBody;
+  if (body?.code === "release_publish_failed" && body.detail) {
+    return body.detail;
+  }
   if (body?.code && VERSION_ERROR_MESSAGES[body.code]) {
     return VERSION_ERROR_MESSAGES[body.code];
   }
@@ -41,6 +44,9 @@ export function getVersionErrorMessage(
   // axios 风格 fallback（以防未来切到 axios）
   const axiosLike = (err as { response?: { data?: { detail?: string; code?: string } } })?.response
     ?.data;
+  if (axiosLike?.code === "release_publish_failed" && axiosLike.detail) {
+    return axiosLike.detail;
+  }
   if (axiosLike?.code && VERSION_ERROR_MESSAGES[axiosLike.code]) {
     return VERSION_ERROR_MESSAGES[axiosLike.code];
   }

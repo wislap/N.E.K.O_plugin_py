@@ -349,11 +349,13 @@ draft → submitted → in_review → closed
 1. 投稿者创建草稿并提交 GitHub 仓库和插件元数据；启用自动入队时，Market 在正式提交前通过 GitHub 解析并锁定完整 commit。
 2. 审核员开启审核案件，按严重程度和目标区域添加结构化意见。
 3. 投稿者处理意见后可以提交新的快照；旧的开放审核案件会保留在历史中并标记为被取代。
-4. 当前快照必须满足检查矩阵中的所有必需且参与门禁的检查；未运行、运行中、运行异常或属于旧 commit 的结果不能通过。标准 `plugin.verify` 检查不可豁免。
+4. Market 会读取当前快照对应 commit 的标准 `plugin.verify` 状态。仓库未提供、停用了标准 Workflow，或读取周期结束后当前 commit 仍无运行结果时，申请明确标记为“未自动验证”并降级为人工审核，不因此阻止审核员通过；Workflow 正在运行或仍处于有限轮询期时继续等待，实际运行失败、证据损坏或属于旧 commit 的结果仍会阻止通过。
 5. 未解决的 Critical 人工意见会阻止通过；Major 人工意见只能在填写理由后明确例外通过。
-5. 审核通过后创建或更新可发布的插件记录，驳回和重新打开操作均保留事件历史。
+6. 审核通过后创建或更新可发布的插件记录，驳回和重新打开操作均保留事件历史。
 
-当前版本以人工审核员作出最终结论，并通过统一审核门禁组合检查矩阵与人工审核意见。生产 catalog 注册 `plugin.verify`：插件仓库的 `.github/workflows/verify.yml` 调用 N.E.K.O 的可复用验证 workflow，在 GitHub Actions 中执行 Ruff、CLI 契约检查和构建。Market worker 只通过 GitHub API 查询精确 commit 的标准 workflow run，并把结果写成不可变 evidence；不会 checkout 投稿仓库、运行 Ruff 或挂载 Docker socket。明确的 GitHub 瞬时故障会在同一任务上有限重试，默认最多尝试 10 次、间隔 60 秒。历史 `python.ruff` evidence 保留但不再是当前门禁。
+当前版本以人工审核员作出最终结论，并通过统一审核门禁组合检查矩阵与人工审核意见。生产 catalog 注册 `plugin.verify`：插件仓库可以在 `.github/workflows/verify.yml` 中调用 N.E.K.O 的可复用验证 workflow，在 GitHub Actions 中执行 Ruff、CLI 契约检查和构建。Market worker 只通过 GitHub API 查询精确 commit 的标准 workflow run，并把结果写成不可变 evidence；不会 checkout 投稿仓库、运行 Ruff 或挂载 Docker socket。缺少、停用该 Workflow，或当前 commit 在有限轮询后仍未运行时进入带警告的人工审核；明确的 GitHub 瞬时故障会在同一任务上有限重试，默认最多尝试 10 次、间隔 60 秒。历史 `python.ruff` evidence 保留但不再是当前门禁。
+
+版本发布同样不强制标准 Action evidence。Market 只读取 GitHub Release 元数据和 GitHub 提供的资产 SHA-256，不下载插件包；有标准 evidence 时严格校验，没有 evidence 时允许发布并记录为“未自动验证”。如果 Release 已附带 evidence 但 evidence 无效，则拒绝发布，不会静默回退。
 
 审核历史采用有界保留：每个快照至少保留最近 3 次证据，已批准快照证据永久保留；终态任务和其余证据分别按配置的天数清理。
 

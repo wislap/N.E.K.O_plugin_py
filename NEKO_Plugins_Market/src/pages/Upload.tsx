@@ -417,7 +417,7 @@ git push origin main`}
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle className="w-4 h-4 text-green-500 mt-1" />
-                <span>本地 neko-plugin check --release 通过，且 Verify CI 已通过</span>
+                <span>建议本地运行 neko-plugin check --release；标准 Verify CI 可提供增强验证，但不是投稿前提</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle className="w-4 h-4 text-green-500 mt-1" />
@@ -440,13 +440,13 @@ git push origin main`}
                 <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
                   2
                 </span>
-                <span>插件仓库为当前 commit 运行 Verify CI，Market 只读取并校验证据</span>
+                <span>Market 读取当前 commit 的仓库验证状态；未接入标准 Verify CI 时会降级为人工审核</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
                   3
                 </span>
-                <span>GitHub Actions 验证通过后，审核员接手人工审核并给出结论</span>
+                <span>有可信 GitHub Actions 证据时进入增强审核；否则审核员按降级流程人工核对</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
