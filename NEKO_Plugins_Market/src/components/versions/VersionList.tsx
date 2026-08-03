@@ -9,6 +9,7 @@ import { versionsApi } from "@/services/versions";
 import type { PluginVersion } from "@/services/types";
 import { getErrorMessage, reportError } from "@/lib/error-reporting";
 import { formatDate } from "@/lib/utils";
+import { presentVersionVerification } from "@/lib/version-verification-presentation";
 
 import { PublishFromReleaseDialog } from "./PublishFromReleaseDialog";
 import { YankDialog } from "./YankDialog";
@@ -221,6 +222,16 @@ function VersionRow({
   const channelLabel = version.channel;
   const sha = version.package_sha256 || "";
   const shaShort = sha ? sha.slice(0, 12) : "";
+  const verification = presentVersionVerification(
+    version.verification_status,
+    version.verification_summary,
+  );
+  const verificationClass = {
+    success: "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20",
+    warning: "bg-amber-500/15 text-amber-300 hover:bg-amber-500/20",
+    danger: "bg-red-500/15 text-red-300 hover:bg-red-500/20",
+    neutral: "bg-slate-500/15 text-slate-300 hover:bg-slate-500/20",
+  }[verification.tone];
   const changelogHtml = useMemo(
     () => (version.changelog ? marked.parse(version.changelog) : ""),
     [version.changelog],
@@ -258,6 +269,7 @@ function VersionRow({
             已撤回
           </Badge>
         )}
+        <Badge className={verificationClass}>{verification.label}</Badge>
         <span className="ml-auto text-xs text-slate-500">
           {formatDate(version.created_at)}
         </span>
@@ -275,6 +287,12 @@ function VersionRow({
           />
         </button>
       )}
+
+      <p className={`mb-2 text-xs ${
+        verification.tone === "warning" ? "text-amber-300/90" : "text-slate-500"
+      }`}>
+        {verification.description}
+      </p>
 
       {changelogHtml && (
         <div

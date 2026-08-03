@@ -37,7 +37,7 @@ class GitHubRepositoryTargetResolver:
         submitted_ref: str | None,
         claimed_commit: str | None,
     ) -> VerifiedRepositoryTarget:
-        owner, repository = self._parse_repository(repo_url)
+        owner, repository = self.parse_repository(repo_url)
         claimed = (claimed_commit or "").strip().lower()
         if claimed and not GITHUB_SHA1_COMMIT.fullmatch(claimed):
             raise ValueError("resolved_commit 必须是完整的 40 位 Git commit")
@@ -96,7 +96,7 @@ class GitHubRepositoryTargetResolver:
         )
 
     @staticmethod
-    def _parse_repository(repo_url: str) -> tuple[str, str]:
+    def parse_repository(repo_url: str) -> tuple[str, str]:
         parsed = urlparse(repo_url)
         if parsed.scheme != "https" or parsed.netloc.lower() != "github.com":
             raise ValueError("自动审核仅支持标准 GitHub HTTPS 仓库地址")

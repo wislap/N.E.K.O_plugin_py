@@ -31,7 +31,7 @@ export function ReviewTimeline({
           审核时间线
         </h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          按实际发生时间记录提交、自动检查与人工审核，明确下一步由谁处理。
+          按实际发生时间记录提交、仓库验证与人工审核，明确下一步由谁处理。
         </p>
       </div>
 

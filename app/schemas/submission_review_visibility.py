@@ -23,8 +23,12 @@ class AuthorReviewCheck(BaseModel):
     max_attempts: int = 1
     next_retry_at: datetime | None = None
     completed_at: datetime | None = None
+    diagnostic_code: str | None = None
+    diagnostic_message: str | None = None
+    details_url: str | None = None
+    last_checked_at: datetime | None = None
 
-    @field_validator("next_retry_at", mode="before")
+    @field_validator("next_retry_at", "last_checked_at", mode="before")
     @classmethod
     def attach_utc_to_retry_timestamp(
         cls,

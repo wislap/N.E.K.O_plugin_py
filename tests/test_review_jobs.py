@@ -6,21 +6,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import Notification
+from app.models.review_check import PLUGIN_VERIFY_CHECK_ID, RUFF_CHECK_ID
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
-from app.models.review_check import RUFF_CHECK_ID
 from app.models.review_job import ReviewJob, ReviewJobStatus
-from app.services.deterministic_review_runner import (
+from app.services.review_check_catalog import ReviewCheckCatalog, ReviewCheckDefinition
+from app.services.review_evidence_service import (
+    ReviewEvidenceReport,
+    ReviewEvidenceService,
+)
+from app.services.review_job_service import ReviewJobService
+from app.services.review_job_worker import ReviewJobWorker
+from app.services.review_runner import (
     ReviewTarget,
     RunnerError,
     TransientRunnerError,
 )
-from app.services.review_check_catalog import ReviewCheckCatalog, ReviewCheckDefinition
-from app.services.review_evidence_service import ReviewEvidenceReport
-from app.services.review_evidence_service import ReviewEvidenceService
-from app.services.review_job_service import ReviewJobService
-from app.services.review_job_worker import ReviewJobWorker
 from tests.conftest import create_test_user, grant_permission
-
 
 pytestmark = pytest.mark.asyncio
 
@@ -30,7 +31,7 @@ class FakeRunner:
         self,
         error: Exception | None = None,
         status: ReviewEvidenceStatus = ReviewEvidenceStatus.PASSED,
-        check_id: str = RUFF_CHECK_ID,
+        check_id: str = PLUGIN_VERIFY_CHECK_ID,
         retryable: bool = False,
     ):
         self.error = error
@@ -144,6 +145,46 @@ async def test_reviewer_can_enqueue_one_active_job_for_an_immutable_snapshot(
     )
     assert listed.status_code == 200
     assert [job["id"] for job in listed.json()] == [first.json()["id"]]
+
+
+async def test_author_can_enqueue_or_reuse_verification_for_current_snapshot(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "author_retry_owner",
+        "author-retry-owner@example.com",
+    )
+    await create_test_user(
+        db_session,
+        "author_retry_other",
+        "author-retry-other@example.com",
+    )
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner=owner.username,
+        slug="author_retry",
+        commit_sha="6" * 40,
+    )
+    url = (
+        f"/api/v1/review/submissions/{submission_id}/snapshots/{snapshot_id}"
+        "/checks/plugin.verify/jobs"
+    )
+
+    forbidden = await client.post(url, headers=auth("author_retry_other"))
+    first = await client.post(url, headers=auth(owner.username))
+    replay = await client.post(url, headers=auth(owner.username))
+
+    assert forbidden.status_code == 403
+    assert first.status_code == 202
+    assert first.json()["commit_sha"] == "6" * 40
+    assert first.json()["checks"][0]["execution_state"] == "queued"
+    assert replay.status_code == 202
+    assert replay.json()["checks"][0]["execution_state"] == "queued"
+    jobs = await ReviewJobService().list_for_snapshot(db_session, snapshot_id)
+    assert len(jobs) == 1
+    assert jobs[0].requested_by == owner.id
 
 
 async def test_final_check_failure_notifies_author_and_infrastructure_failure_notifies_assigned_reviewer(
@@ -690,6 +731,55 @@ async def test_worker_retries_a_transient_runner_failure_after_a_finite_delay(
     assert second_attempt.next_attempt_at is None
 
 
+async def test_worker_uses_provider_retry_time_and_persists_safe_diagnostics(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "rate_owner", "rate-owner@example.com")
+    reviewer = await create_test_user(
+        db_session,
+        "rate_reviewer",
+        "rate-reviewer@example.com",
+    )
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="rate_owner",
+        slug="rate_plugin",
+        commit_sha="9" * 40,
+    )
+    db_session.add(
+        ReviewJob(
+            snapshot_id=snapshot_id,
+            requested_by=reviewer.id,
+            status=ReviewJobStatus.QUEUED,
+        )
+    )
+    await db_session.commit()
+
+    now = datetime(2026, 8, 2, 15, 0, tzinfo=UTC)
+    retry_at = datetime(2026, 8, 2, 16, 0, tzinfo=UTC)
+    worker = ReviewJobWorker(
+        runner=FakeRunner(
+            TransientRunnerError(
+                "GitHub API 请求额度已用尽",
+                diagnostic_code="github_rate_limited",
+                details_url="https://github.com/alice/demo/actions/runs/777",
+                retry_at=retry_at,
+            )
+        ),
+        clock=lambda: now,
+        retry_delay=timedelta(seconds=60),
+    )
+
+    retrying = await worker.run_once(db_session, worker_id="rate-limit-worker")
+
+    assert retrying is not None
+    assert retrying.status is ReviewJobStatus.QUEUED
+    assert retrying.next_attempt_at == retry_at.replace(tzinfo=None)
+    assert retrying.diagnostic_code == "github_rate_limited"
+    assert retrying.details_url == "https://github.com/alice/demo/actions/runs/777"
+
+
 async def test_worker_stops_retrying_after_the_configured_attempt_limit(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -738,6 +828,70 @@ async def test_worker_stops_retrying_after_the_configured_attempt_limit(
     assert failed.attempt_count == 1
     assert failed.next_attempt_at is None
     assert failed.evidence_run_id is None
+
+
+async def test_worker_uses_a_short_finite_poll_window_for_missing_workflow_run(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "workflow_poll_owner",
+        "workflow-poll-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "workflow_poll_reviewer",
+        "workflow-poll-reviewer@example.com",
+    )
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="workflow_poll_owner",
+        slug="workflow_poll_plugin",
+        commit_sha="7" * 40,
+    )
+    db_session.add(
+        ReviewJob(
+            snapshot_id=snapshot_id,
+            requested_by=reviewer.id,
+            status=ReviewJobStatus.QUEUED,
+        )
+    )
+    await db_session.commit()
+
+    now = datetime(2026, 8, 3, 10, 0, tzinfo=UTC)
+    worker = ReviewJobWorker(
+        runner=FakeRunner(
+            TransientRunnerError(
+                "workflow has not run for this commit",
+                diagnostic_code="workflow_not_run",
+            )
+        ),
+        clock=lambda: now,
+        max_attempts=10,
+        retry_delay=timedelta(seconds=60),
+        workflow_discovery_max_attempts=3,
+        workflow_discovery_retry_delay=timedelta(0),
+    )
+
+    first = await worker.run_once(db_session, worker_id="workflow-poll-1")
+    first_status = first.status if first is not None else None
+    second = await worker.run_once(db_session, worker_id="workflow-poll-2")
+    second_status = second.status if second is not None else None
+    third = await worker.run_once(db_session, worker_id="workflow-poll-3")
+
+    assert first_status is ReviewJobStatus.QUEUED
+    assert second_status is ReviewJobStatus.QUEUED
+    assert third is not None and third.status is ReviewJobStatus.FAILED
+    assert third.attempt_count == 3
+    assert third.diagnostic_code == "workflow_not_run"
+    matrix = await client.get(
+        f"/api/v1/review/submissions/{submission_id}"
+        f"/snapshots/{snapshot_id}/check-matrix",
+        headers=auth("workflow_poll_owner"),
+    )
+    assert matrix.status_code == 200
+    assert matrix.json()["checks"][0]["max_attempts"] == 3
 
 
 async def test_worker_completes_with_error_evidence_after_runner_started(
@@ -826,7 +980,7 @@ async def test_worker_does_not_persist_an_intermediate_retryable_error_report(
     assert await ReviewEvidenceService().list_for_snapshot(db_session, snapshot_id) == []
 
 
-async def test_worker_fails_an_unsupported_check_without_running_ruff(
+async def test_worker_does_not_claim_an_unsupported_check(
     client: AsyncClient,
     db_session: AsyncSession,
 ):
@@ -860,11 +1014,12 @@ async def test_worker_fails_an_unsupported_check_without_running_ruff(
         runner=runner,
         clock=lambda: datetime(2026, 7, 19, 12, 30, tzinfo=UTC),
     )
-    failed = await worker.run_once(db_session, worker_id="ruff-only-worker")
+    claimed = await worker.run_once(db_session, worker_id="github-action-worker")
 
-    assert failed is not None
-    assert failed.status is ReviewJobStatus.FAILED
-    assert failed.failure_message == "unsupported review check runner: plugin.contract"
+    assert claimed is None
+    await db_session.refresh(job)
+    assert job.status is ReviewJobStatus.QUEUED
+    assert job.attempt_count == 0
     assert runner.targets == []
 
 

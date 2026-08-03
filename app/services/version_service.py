@@ -142,7 +142,7 @@ class VersionService:
         步骤（与 design 节"VersionService 重构"严格对齐）：
 
         1. 校验 channel 与权限。
-        2. 调 ReleaseFetcher 拉 release / 算 sha256 / 解 metadata.toml。
+        2. 调 ReleaseFetcher 核验 release digest / 小型 Action evidence。
         3. 事务内：把同 plugin + 同 channel 的旧 latest 置 false；插入新行。
         4. IntegrityError 转 `version_already_exists`（来自 (plugin_id, version)
            唯一索引或 (plugin_id, channel) WHERE is_latest=1 部分唯一索引）。
@@ -162,6 +162,7 @@ class VersionService:
         resolved = await fetcher.fetch_and_resolve(
             release_url=release_url,
             plugin_repo_url=plugin.repo_url,
+            expected_plugin_id=plugin.slug,
         )
 
         new_version: Optional[Version] = None
@@ -197,7 +198,8 @@ class VersionService:
                     source_commit=resolved.source_commit or None,
                     source_repo_url=plugin.repo_url,
                     published_by=actor.id,
-                    verification_status="passed",
+                    verification_status=resolved.verification_status,
+                    verification_summary=resolved.verification_summary,
                 )
                 db.add(new_version)
                 await db.flush()

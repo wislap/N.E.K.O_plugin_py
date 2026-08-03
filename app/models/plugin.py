@@ -108,6 +108,8 @@ class Plugin(Base):
                 "package_url": latest.package_url or "",
                 "package_sha256": latest.package_sha256 or "",
                 "payload_hash": latest.payload_hash,
+                "verification_status": latest.verification_status,
+                "verification_summary": latest.verification_summary,
                 "created_at": (
                     latest.created_at.isoformat() if latest.created_at else None
                 ),

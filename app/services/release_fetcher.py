@@ -1,14 +1,9 @@
-"""GitHub Release 拉取与资产解析。
+"""Resolve GitHub Releases into immutable Market version facts.
 
-负责把作者提交的 release_url 转为冻结到 Version 表的 `ResolvedRelease`
-事实集，期间字节级算 sha256，强校验 owner/repo 与 plugin.repo_url 一致。
-
-关键约束：
-- 资产下载强制 `Accept-Encoding: identity`，避免 httpx 自动 gzip 解压
-  造成 sha256 与服务端字节流不一致（违反 P0）。
-- ZIP 体内 `metadata.toml` 解析失败一律 fallback 到 `payload_hash=None`，
-  绝不让 publish 整体挂掉（R3.9 / P4 鲁棒性）。
-- 网络瞬时故障重试一次，仍失败抛 `release_publish_failed`。
+Market trusts GitHub's package asset digest and, when present, validates the
+bounded `market-evidence.json` produced by the standard release workflow. A
+legacy release without evidence remains publishable as explicitly unverified.
+Market never downloads the plugin package itself. Network failures retry once.
 
 设计文档：
 `Plugin Market (Backend + Frontend)/.kiro/specs/market-version-management/design.md`
@@ -18,12 +13,12 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import io
+import json
 import re
-import tomllib
 import zipfile
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -32,11 +27,14 @@ from app.core.config import settings
 from app.errors.version_errors import ReleaseFetchError
 
 GITHUB_API_BASE = "https://api.github.com"
-DEFAULT_MAX_ASSET_BYTES = 200 * 1024 * 1024  # 200 MiB
-DEFAULT_DOWNLOAD_CHUNK = 64 * 1024
+MAX_EVIDENCE_BYTES = 64 * 1024
+MAX_ACTION_EVIDENCE_ARTIFACT_BYTES = 128 * 1024
 DEFAULT_TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 RETRY_BACKOFF_SECONDS = 0.5
 ALLOWED_ASSET_SUFFIXES = (".neko-plugin", ".neko-bundle")
+STANDARD_RELEASE_WORKFLOW = (
+    "Project-N-E-K-O/N.E.K.O/.github/workflows/plugin-market-release.yml@"
+)
 
 _RELEASE_URL_TAG_RE = re.compile(
     r"^https?://github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/releases/tag/(?P<tag>[^/?#]+)/?$",
@@ -64,9 +62,11 @@ class ResolvedRelease:
     payload_hash: str | None  # metadata.toml [payload].hash，缺失/非法为 None
     release_tag: str  # 已去除前导 v/V，例如 "1.2.0"
     release_url_canonical: str  # release HTML 页 URL
-    source_commit: str  # 40 字符 lowercase hex commit sha
+    source_commit: str | None  # evidence/metadata 可确认时的 40 字符 commit sha
     asset_filename: str
     asset_bytes_size: int
+    verification_status: Literal["passed", "unverified"]
+    verification_summary: str
 
 
 def _parse_repo_path(url: str) -> tuple[str, str]:
@@ -104,12 +104,11 @@ def _parse_release_url(url: str) -> tuple[str, str, str | None, str | None]:
 
 
 class ReleaseFetcher:
-    """协调 GitHub release 拉取、资产下载、sha256 计算、metadata.toml 解析。
+    """Resolve GitHub release metadata without downloading plugin packages.
 
     构造参数:
         http_client_factory: 注入自定义 httpx.AsyncClient 工厂（测试用）。
             默认 `lambda: httpx.AsyncClient(timeout=DEFAULT_TIMEOUT, follow_redirects=True)`。
-        max_asset_bytes: 资产体积上限。
         github_token: 优先使用此 token，否则从 settings.GITHUB_TOKEN 取。
     """
 
@@ -117,11 +116,9 @@ class ReleaseFetcher:
         self,
         *,
         http_client_factory=None,
-        max_asset_bytes: int = DEFAULT_MAX_ASSET_BYTES,
         github_token: str | None = None,
     ) -> None:
         self._client_factory = http_client_factory or self._default_client_factory
-        self._max_asset_bytes = max_asset_bytes
         self._token = github_token or getattr(settings, "GITHUB_TOKEN", None)
 
     @staticmethod
@@ -142,7 +139,7 @@ class ReleaseFetcher:
         return headers
 
     def _asset_headers(self) -> dict[str, str]:
-        # 关键: identity 防止 httpx 解 gzip 让 sha256 与服务端字节流偏移
+        # Keep the bounded evidence response identical to the GitHub asset bytes.
         headers = {
             "Accept": "application/octet-stream",
             "User-Agent": "N.E.KO-Plugin-Market",
@@ -158,9 +155,11 @@ class ReleaseFetcher:
         *,
         release_url: str,
         plugin_repo_url: str,
+        expected_plugin_id: str,
     ) -> ResolvedRelease:
-        """主入口：拉 release → 校验 owner/repo → 下载 asset → 算 sha256 →
-        解析 metadata.toml → 解析 commit sha → 返回 `ResolvedRelease`。
+        """Resolve a release from GitHub metadata and optional Action evidence.
+
+        The package itself is never downloaded by Market.
         """
         rel_owner, rel_repo, tag, release_id = _parse_release_url(release_url)
         plugin_owner, plugin_repo = _parse_repo_path(plugin_repo_url)
@@ -176,16 +175,50 @@ class ReleaseFetcher:
                 client, owner=rel_owner, repo=rel_repo, tag=tag, release_id=release_id
             )
             asset = self._pick_asset(release_data)
-            asset_bytes, package_sha256 = await self._stream_download_asset(
-                client, asset_url=asset["browser_download_url"]
-            )
-            payload_hash = _parse_metadata_toml(asset_bytes)
-            source_commit = await self._resolve_commit_sha(
-                client,
-                owner=rel_owner,
-                repo=rel_repo,
-                target_commitish=release_data.get("target_commitish") or "",
-            )
+            evidence_asset = self._pick_evidence_asset(release_data)
+            if evidence_asset is not None:
+                evidence = await self._download_evidence(
+                    client,
+                    asset_url=evidence_asset["browser_download_url"],
+                )
+                resolved_evidence = self._validate_release_evidence(
+                    evidence,
+                    asset=asset,
+                    release_tag=str(release_data.get("tag_name") or ""),
+                    expected_plugin_id=expected_plugin_id,
+                )
+                await self._validate_release_workflow_run(
+                    client,
+                    owner=rel_owner,
+                    repo=rel_repo,
+                    evidence=evidence,
+                    release_tag=str(release_data.get("tag_name") or ""),
+                )
+                action_evidence = await self._download_run_evidence(
+                    client,
+                    owner=rel_owner,
+                    repo=rel_repo,
+                    run_id=evidence["workflow_run_id"],
+                    expected_plugin_id=expected_plugin_id,
+                )
+                if action_evidence != evidence:
+                    raise ReleaseFetchError(
+                        "release_publish_failed",
+                        "Release evidence 与可信 Actions artifact 不一致",
+                    )
+                verification_status = "passed"
+                verification_summary = "标准 GitHub Actions 发布证据已通过校验"
+            else:
+                resolved_evidence = self._resolve_legacy_release(
+                    release_data=release_data,
+                    asset=asset,
+                    expected_plugin_id=expected_plugin_id,
+                )
+                verification_status = "unverified"
+                verification_summary = (
+                    "未提供标准 GitHub Actions 发布证据；"
+                    "已按 GitHub Release 元数据降级发布"
+                )
 
         release_tag_clean = re.sub(r"^[vV]", "", str(release_data.get("tag_name") or ""))
         if not release_tag_clean:
@@ -195,15 +228,17 @@ class ReleaseFetcher:
 
         return ResolvedRelease(
             package_url=asset["browser_download_url"],
-            package_sha256=package_sha256,
-            payload_hash=payload_hash,
+            package_sha256=resolved_evidence["package_sha256"],
+            payload_hash=resolved_evidence["payload_hash"],
             release_tag=release_tag_clean,
             release_url_canonical=str(
                 release_data.get("html_url") or release_url
             ),
-            source_commit=source_commit,
+            source_commit=resolved_evidence["source_commit"],
             asset_filename=str(asset.get("name") or ""),
-            asset_bytes_size=len(asset_bytes),
+            asset_bytes_size=int(asset.get("size") or 0),
+            verification_status=verification_status,
+            verification_summary=verification_summary,
         )
 
 
@@ -248,92 +283,320 @@ class ReleaseFetcher:
             "未在此 release 中找到 .neko-plugin / .neko-bundle 资产",
         )
 
+    @staticmethod
+    def _pick_evidence_asset(release_data: dict) -> dict | None:
+        for asset in release_data.get("assets") or []:
+            if str(asset.get("name") or "") == "market-evidence.json":
+                size = asset.get("size")
+                if (
+                    not asset.get("browser_download_url")
+                    or not isinstance(size, int)
+                    or size < 1
+                    or size > MAX_EVIDENCE_BYTES
+                ):
+                    raise ReleaseFetchError(
+                        "release_publish_failed",
+                        "market-evidence.json 大小无效",
+                    )
+                return asset
+        return None
 
-    async def _stream_download_asset(
+    @staticmethod
+    def _resolve_legacy_release(
+        *,
+        release_data: dict,
+        asset: dict,
+        expected_plugin_id: str,
+    ) -> dict[str, str | None]:
+        asset_name = str(asset.get("name") or "")
+        asset_plugin_id = re.sub(
+            r"\.(?:neko-plugin|neko-bundle)$",
+            "",
+            asset_name,
+        )
+        github_digest = str(asset.get("digest") or "").lower()
+        package_sha = github_digest.removeprefix("sha256:")
+        size = asset.get("size")
+        if (
+            asset_plugin_id != expected_plugin_id
+            or not _SHA64_RE.fullmatch(package_sha)
+            or package_sha == "0" * 64
+            or not isinstance(size, int)
+            or size < 1
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "旧版 release 资产缺少可信 GitHub digest 或与插件标识不匹配",
+            )
+        target_commitish = str(release_data.get("target_commitish") or "").lower()
+        return {
+            "package_sha256": package_sha,
+            "payload_hash": None,
+            "source_commit": (
+                target_commitish if _SHA40_RE.fullmatch(target_commitish) else None
+            ),
+        }
+
+    async def _download_evidence(
         self,
         client: httpx.AsyncClient,
         *,
         asset_url: str,
-    ) -> tuple[bytes, str]:
-        """流式下载并增量计算 sha256；超过上限抛 release_asset_too_large。"""
-        # 一些上游对未授权请求的资产 URL 会返回 302 → S3 签名 URL，
-        # follow_redirects=True 已配置，handler 透明跟进。
-        last_exc: Exception | None = None
-        for attempt in range(2):
-            try:
-                async with client.stream(
-                    "GET", asset_url, headers=self._asset_headers()
-                ) as resp:
-                    if resp.status_code >= 500 or resp.status_code in (408, 429):
-                        raise httpx.HTTPStatusError(
-                            f"asset stream HTTP {resp.status_code}",
-                            request=resp.request,
-                            response=resp,
-                        )
-                    if resp.status_code >= 400:
-                        raise ReleaseFetchError(
-                            "release_publish_failed",
-                            f"下载资产失败 HTTP {resp.status_code}",
-                        )
-
-                    hasher = hashlib.sha256()
-                    buffer = io.BytesIO()
-                    total = 0
-                    async for chunk in resp.aiter_bytes(chunk_size=DEFAULT_DOWNLOAD_CHUNK):
-                        total += len(chunk)
-                        if total > self._max_asset_bytes:
-                            raise ReleaseFetchError(
-                                "release_asset_too_large",
-                                f"release 资产超过 {self._max_asset_bytes // (1024 * 1024)} MiB 上限",
-                            )
-                        hasher.update(chunk)
-                        buffer.write(chunk)
-                    return buffer.getvalue(), hasher.hexdigest()
-            except ReleaseFetchError:
-                raise
-            except (
-                httpx.ConnectError,
-                httpx.ReadTimeout,
-                httpx.RemoteProtocolError,
-                httpx.HTTPStatusError,
-            ) as exc:
-                last_exc = exc
-                if attempt == 0:
-                    await asyncio.sleep(RETRY_BACKOFF_SECONDS)
-                    continue
-                break
-            except httpx.HTTPError as exc:
-                last_exc = exc
-                break
-        raise ReleaseFetchError(
-            "release_publish_failed",
-            f"下载资产失败: {last_exc!s}",
+    ) -> dict:
+        response = await self._request_with_retry(
+            client,
+            "GET",
+            asset_url,
+            headers=self._asset_headers(),
         )
+        if response.status_code >= 400 or len(response.content) > MAX_EVIDENCE_BYTES:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "无法读取 market-evidence.json",
+            )
+        try:
+            payload = response.json()
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "market-evidence.json 格式无效",
+            ) from error
+        if not isinstance(payload, dict):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "market-evidence.json 格式无效",
+            )
+        return payload
 
+    @staticmethod
+    def _validate_release_evidence(
+        evidence: dict,
+        *,
+        asset: dict,
+        release_tag: str,
+        expected_plugin_id: str,
+    ) -> dict[str, str | None]:
+        package = evidence.get("package")
+        if (
+            evidence.get("schema_version") != 1
+            or evidence.get("mode") != "release"
+            or evidence.get("ref_type") != "tag"
+            or str(evidence.get("ref_name") or "") != release_tag
+            or not isinstance(evidence.get("workflow_run_id"), int)
+            or not isinstance(package, dict)
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "market-evidence.json 契约无效",
+            )
+        source_commit = str(evidence.get("source_commit") or "").lower()
+        package_sha = str(package.get("sha256") or "").lower()
+        github_digest = str(asset.get("digest") or "").lower()
+        expected_version = re.sub(r"^[vV]", "", release_tag)
+        payload_hash = package.get("payload_hash")
+        if (
+            not _SHA40_RE.fullmatch(source_commit)
+            or not _SHA64_RE.fullmatch(package_sha)
+            or github_digest != f"sha256:{package_sha}"
+            or str(package.get("name") or "") != str(asset.get("name") or "")
+            or str(evidence.get("plugin_id") or "")
+            != expected_plugin_id
+            or re.sub(r"\.(?:neko-plugin|neko-bundle)$", "", str(asset.get("name") or ""))
+            != expected_plugin_id
+            or package.get("size") != asset.get("size")
+            or str(evidence.get("version") or "") != expected_version
+            or (payload_hash is not None and not _SHA64_RE.fullmatch(str(payload_hash)))
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "market-evidence.json 与 GitHub release 资产不匹配",
+            )
+        return {
+            "package_sha256": package_sha,
+            "payload_hash": str(payload_hash) if payload_hash is not None else None,
+            "source_commit": source_commit,
+        }
 
-    async def _resolve_commit_sha(
+    async def _validate_release_workflow_run(
         self,
         client: httpx.AsyncClient,
         *,
         owner: str,
         repo: str,
-        target_commitish: str,
-    ) -> str:
-        """target_commitish 是 40-hex 直接返回；否则 GET /commits/{ref} 拿 sha。"""
-        if not target_commitish:
-            return ""
-        if _SHA40_RE.match(target_commitish):
-            return target_commitish.lower()
+        evidence: dict,
+        release_tag: str,
+    ) -> None:
+        run_id = evidence["workflow_run_id"]
+        url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/actions/runs/{run_id}"
+        response = await self._request_with_retry(
+            client,
+            "GET",
+            url,
+            headers=self._api_headers(),
+        )
+        if response.status_code >= 400:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "无法核验生成 release 的 GitHub Actions run",
+            )
+        run = response.json()
+        event = run.get("event")
+        referenced = run.get("referenced_workflows") or []
+        verifier = next(
+            (
+                workflow
+                for workflow in referenced
+                if str(workflow.get("path") or "").startswith(
+                    STANDARD_RELEASE_WORKFLOW
+                )
+                and _SHA40_RE.fullmatch(str(workflow.get("sha") or ""))
+            ),
+            None,
+        )
+        if (
+            run.get("status") != "completed"
+            or run.get("conclusion") != "success"
+            or event not in {"push", "workflow_dispatch"}
+            or (
+                event == "workflow_dispatch"
+                and str(run.get("head_branch") or "") != release_tag
+            )
+            or not str(run.get("path") or "").startswith(
+                ".github/workflows/release.yml"
+            )
+            or str(run.get("head_sha") or "").lower()
+            != str(evidence.get("source_commit") or "").lower()
+            or verifier is None
+            or evidence.get("neko_repository") != "Project-N-E-K-O/N.E.K.O"
+            or str(evidence.get("neko_commit") or "").lower()
+            != str(verifier.get("sha") or "").lower()
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "market-evidence.json 未绑定标准 N.E.K.O release workflow",
+            )
 
-        url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/commits/{target_commitish}"
-        resp = await self._request_with_retry(client, "GET", url, headers=self._api_headers())
-        if resp.status_code == 404:
-            # 目标分支不存在不应该阻止发版 —— commit 信息只是 nice-to-have
-            return ""
-        if resp.status_code >= 400:
-            return ""
-        sha = str(resp.json().get("sha") or "")
-        return sha.lower() if _SHA40_RE.match(sha) else ""
+    async def _download_run_evidence(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        owner: str,
+        repo: str,
+        run_id: int,
+        expected_plugin_id: str,
+    ) -> dict:
+        artifacts_url = (
+            f"{GITHUB_API_BASE}/repos/{owner}/{repo}/actions/runs/{run_id}/artifacts"
+        )
+        response = await self._request_with_retry(
+            client,
+            "GET",
+            artifacts_url,
+            headers=self._api_headers(),
+            params={"per_page": "100"},
+        )
+        if response.status_code >= 400:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "无法读取可信 Actions artifact",
+            )
+        try:
+            artifact_payload = response.json()
+            artifacts = artifact_payload.get("artifacts")
+            total_count = artifact_payload.get("total_count")
+        except (ValueError, AttributeError) as error:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "Actions artifact 元数据无效",
+            ) from error
+        if (
+            not isinstance(artifacts, list)
+            or not isinstance(total_count, int)
+            or total_count != len(artifacts)
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "Actions artifact 元数据不完整",
+            )
+        expected_name = f"{expected_plugin_id}-market-evidence"
+        matches = [
+            artifact
+            for artifact in artifacts
+            if isinstance(artifact, dict) and artifact.get("name") == expected_name
+        ]
+        if len(matches) != 1:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "可信 Actions artifact 缺失或不唯一",
+            )
+        artifact = matches[0]
+        artifact_id = artifact.get("id")
+        artifact_size = artifact.get("size_in_bytes")
+        if (
+            artifact.get("expired") is not False
+            or not isinstance(artifact_id, int)
+            or artifact_id < 1
+            or not isinstance(artifact_size, int)
+            or artifact_size < 1
+            or artifact_size > MAX_ACTION_EVIDENCE_ARTIFACT_BYTES
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "可信 Actions artifact 已过期或大小无效",
+            )
+
+        download_url = (
+            f"{GITHUB_API_BASE}/repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip"
+        )
+        archive_response = await self._request_with_retry(
+            client,
+            "GET",
+            download_url,
+            headers=self._api_headers(),
+        )
+        archive_bytes = archive_response.content
+        if (
+            archive_response.status_code >= 400
+            or len(archive_bytes) > MAX_ACTION_EVIDENCE_ARTIFACT_BYTES
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "无法下载可信 Actions artifact",
+            )
+        try:
+            with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+                files = [item for item in archive.infolist() if not item.is_dir()]
+                if (
+                    len(files) != 1
+                    or files[0].filename != "market-evidence.json"
+                    or files[0].file_size < 1
+                    or files[0].file_size > MAX_EVIDENCE_BYTES
+                ):
+                    raise ReleaseFetchError(
+                        "release_publish_failed",
+                        "可信 Actions artifact 内容无效",
+                    )
+                evidence_bytes = archive.read(files[0])
+            evidence = json.loads(evidence_bytes)
+        except ReleaseFetchError:
+            raise
+        except (
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+            ValueError,
+            zipfile.BadZipFile,
+        ) as error:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "可信 Actions artifact 内容无效",
+            ) from error
+        if not isinstance(evidence, dict):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "可信 Actions artifact 内容无效",
+            )
+        return evidence
+
 
     async def _request_with_retry(
         self,
@@ -342,12 +605,18 @@ class ReleaseFetcher:
         url: str,
         *,
         headers: dict[str, str],
+        params: dict[str, str] | None = None,
     ) -> httpx.Response:
         """对幂等的 GitHub API GET 请求重试一次（5xx / 429 / 网络错误）。"""
         last_exc: Exception | None = None
         for attempt in range(2):
             try:
-                resp = await client.request(method, url, headers=headers)
+                resp = await client.request(
+                    method,
+                    url,
+                    headers=headers,
+                    params=params,
+                )
                 if resp.status_code in (429,) or resp.status_code >= 500:
                     if attempt == 0:
                         await asyncio.sleep(RETRY_BACKOFF_SECONDS)
@@ -368,47 +637,8 @@ class ReleaseFetcher:
             f"GitHub API 不可达: {last_exc!s}" if last_exc else "GitHub API 不可达",
         )
 
-
-
-def _parse_metadata_toml(asset_bytes: bytes) -> str | None:
-    """从 .neko-plugin/.neko-bundle (ZIP) 中读 metadata.toml 的 [payload].hash。
-
-    任何异常（坏 ZIP、缺文件、坏 TOML、非 64-hex）都吞掉返回 None，
-    确保发版流程对资产元数据缺失保持鲁棒（R3.9 / P4）。
-    """
-    try:
-        with zipfile.ZipFile(io.BytesIO(asset_bytes)) as zf:
-            try:
-                info = zf.getinfo("metadata.toml")
-            except KeyError:
-                return None
-            with zf.open(info) as fp:
-                raw = fp.read()
-        text = raw.decode("utf-8")
-        data = tomllib.loads(text)
-    except (
-        zipfile.BadZipFile,
-        KeyError,
-        tomllib.TOMLDecodeError,
-        UnicodeDecodeError,
-        OSError,
-    ):
-        return None
-
-    payload_section = data.get("payload")
-    if not isinstance(payload_section, dict):
-        return None
-    raw_hash = payload_section.get("hash")
-    if not isinstance(raw_hash, str):
-        return None
-    if not _SHA64_RE.fullmatch(raw_hash):
-        return None
-    return raw_hash.lower()
-
-
 __all__ = [
     "ALLOWED_ASSET_SUFFIXES",
-    "DEFAULT_MAX_ASSET_BYTES",
     "ReleaseFetcher",
     "ResolvedRelease",
 ]

@@ -15,7 +15,6 @@ from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.services.review_worker_presence_service import ReviewWorkerPresenceService
 from tests.conftest import create_test_user, grant_permission
 
-
 pytestmark = pytest.mark.asyncio
 
 
@@ -134,7 +133,7 @@ async def test_admin_operations_reports_queue_throughput_and_failure_rate(
         {
             "job_id": 2,
             "snapshot_id": 902,
-            "check_id": "python.ruff",
+                "check_id": "plugin.verify",
             "worker_id": "worker-one",
             "started_at": (now - timedelta(minutes=5)).isoformat() + "Z",
             "lease_expires_at": (now + timedelta(minutes=10)).isoformat() + "Z",

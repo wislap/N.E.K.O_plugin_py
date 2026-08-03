@@ -1,21 +1,17 @@
-import type {
-  ReviewCheckConclusion,
-  ReviewCheckExecutionState,
-} from "./reviewCheckState.js";
 import type { SubmissionReviewProgress } from "../lib/review-progress.js";
+import {
+  presentVerificationCheck,
+  type VerificationCheckPresentationInput,
+} from "../lib/submission-review-presentation.js";
 
-type MatrixCheckSummary = {
-  execution_state: ReviewCheckExecutionState;
-  conclusion: ReviewCheckConclusion | null;
-  finding_count: number;
-};
+type MatrixCheckSummary = VerificationCheckPresentationInput;
 
 export type ReviewProgressPresentation = {
   title: string;
   description: string;
   nextActorLabel: string;
   tone: "neutral" | "info" | "warning" | "danger" | "success";
-  actionLabel: "运行系统检查" | "重新运行系统检查" | null;
+  actionLabel: "读取验证状态" | "重新读取验证状态" | null;
   findingLabel: string | null;
 };
 
@@ -42,13 +38,46 @@ function findingLabel(count: number) {
   return count > 0 ? `${count} 项发现` : null;
 }
 
-function presentProgress(progress: SubmissionReviewProgress): ReviewProgressPresentation {
+function diagnosticProgress(
+  checks: readonly MatrixCheckSummary[],
+): ReviewProgressPresentation | null {
+  const check = checks.find((candidate) => candidate.diagnostic_code);
+  if (!check?.diagnostic_code) return null;
+  const presentation = presentVerificationCheck({
+    check_id: check.check_id ?? "plugin.verify",
+    execution_state: check.execution_state,
+    conclusion: check.conclusion,
+    finding_count: check.finding_count,
+    diagnostic_code: check.diagnostic_code,
+    diagnostic_message: check.diagnostic_message,
+  });
+  return {
+    title: presentation.reviewTitle,
+    description: `${presentation.summary} ${presentation.guidance}`,
+    nextActorLabel: presentation.nextActorLabel,
+    tone: presentation.diagnosticTone,
+    actionLabel: null,
+    findingLabel: findingLabel(check.finding_count),
+  };
+}
+
+function presentProgress(
+  progress: SubmissionReviewProgress,
+  checks: readonly MatrixCheckSummary[],
+): ReviewProgressPresentation {
+  const diagnostic = progress.phase === "checking"
+    || progress.phase === "author_action"
+    || progress.phase === "system_attention"
+    || progress.phase === "degraded_review"
+    ? diagnosticProgress(checks)
+    : null;
+  if (diagnostic) return diagnostic;
   const finding = findingLabel(progress.automated_check?.finding_count ?? 0);
   if (progress.phase === "checking") {
     return {
-      title: progress.title,
-      description: progress.description,
-      nextActorLabel: "下一步：等待系统检查",
+      title: "正在读取 GitHub 验证状态",
+      description: "Market 正在读取当前 commit 的 GitHub Actions 验证证据，你暂时无需操作。",
+      nextActorLabel: "下一步：等待 GitHub 验证状态",
       tone: "info",
       actionLabel: null,
       findingLabel: finding,
@@ -56,8 +85,8 @@ function presentProgress(progress: SubmissionReviewProgress): ReviewProgressPres
   }
   if (progress.phase === "author_action") {
     return {
-      title: progress.title,
-      description: progress.description,
+      title: "GitHub Actions 验证未通过",
+      description: "插件仓库的 GitHub Actions 验证未通过；等待作者修复并提交新 commit 后更新申请快照。",
       nextActorLabel: "下一步：等待作者修复 · 可接手查看",
       tone: "warning",
       actionLabel: null,
@@ -65,23 +94,41 @@ function presentProgress(progress: SubmissionReviewProgress): ReviewProgressPres
     };
   }
   if (progress.phase === "system_attention") {
+    if (progress.automated_check?.conclusion == null) {
+      return {
+        title: "等待读取仓库验证状态",
+        description: "标准 Verify CI 是可选增强；请读取当前 commit 的验证状态，无运行结果时将降级为人工审核。",
+        nextActorLabel: "下一步：读取当前 commit 验证状态",
+        tone: "neutral",
+        actionLabel: "读取验证状态",
+        findingLabel: finding,
+      };
+    }
     return {
-      title: progress.title,
-      description: progress.description,
+      title: "GitHub 验证状态异常",
+      description: "Market 未能读取当前 commit 的可信 GitHub Actions 验证结论；请查看检查矩阵诊断后重新读取状态。",
       nextActorLabel: "下一步：管理员处理",
       tone: "danger",
-      actionLabel: progress.automated_check?.conclusion == null
-        ? "运行系统检查"
-        : "重新运行系统检查",
+      actionLabel: "重新读取验证状态",
       findingLabel: finding,
     };
   }
   if (progress.phase === "awaiting_human") {
     return {
-      title: progress.title,
-      description: progress.description,
+      title: "GitHub Actions 验证已通过",
+      description: "当前 commit 的 GitHub Actions 验证已通过，可以进入人工审核。",
       nextActorLabel: "下一步：可接手人工审核",
       tone: "success",
+      actionLabel: null,
+      findingLabel: finding,
+    };
+  }
+  if (progress.phase === "degraded_review") {
+    return {
+      title: "未自动验证 · 人工审核",
+      description: progress.description,
+      nextActorLabel: "下一步：审核员人工核对",
+      tone: "warning",
       actionLabel: null,
       findingLabel: finding,
     };
@@ -111,9 +158,9 @@ function fallbackProgress(checks: readonly MatrixCheckSummary[]): ReviewProgress
   const finding = findingLabel(findingCount);
   if (checks.some((check) => check.execution_state === "queued" || check.execution_state === "running")) {
     return {
-      title: "自动检查进行中",
-      description: "系统正在检查当前快照，完成后会自动更新结果。",
-      nextActorLabel: "下一步：等待系统检查",
+      title: "正在读取 GitHub 验证状态",
+      description: "Market 正在读取插件仓库为当前 commit 生成的 GitHub Actions 证据。",
+      nextActorLabel: "下一步：等待验证状态更新",
       tone: "info",
       actionLabel: null,
       findingLabel: finding,
@@ -121,17 +168,17 @@ function fallbackProgress(checks: readonly MatrixCheckSummary[]): ReviewProgress
   }
   if (checks.some((check) => check.conclusion === "error" || check.conclusion === "stale")) {
     return {
-      title: "自动检查执行异常",
-      description: "平台检查未完成，投稿者无需修改代码。请重新运行系统检查。",
+      title: "GitHub 验证状态读取异常",
+      description: "Market 未能读取可信验证结论；请查看检查矩阵中的诊断和责任归属。",
       nextActorLabel: "下一步：管理员处理",
       tone: "danger",
-      actionLabel: "重新运行系统检查",
+      actionLabel: "重新读取验证状态",
       findingLabel: finding,
     };
   }
   if (checks.some((check) => check.conclusion === "failed")) {
     return {
-      title: "自动检查未通过",
+      title: "GitHub Actions 验证未通过",
       description: `发现 ${findingCount} 项问题。等待作者修复后提交新版本，也可以先接手查看详情。`,
       nextActorLabel: "下一步：等待作者修复 · 可接手查看",
       tone: "warning",
@@ -141,7 +188,7 @@ function fallbackProgress(checks: readonly MatrixCheckSummary[]): ReviewProgress
   }
   if (checks.length > 0 && checks.every((check) => check.conclusion === "passed" || check.conclusion === "waived")) {
     return {
-      title: "自动检查已完成",
+      title: "GitHub Actions 验证已完成",
       description: "当前快照可以进入人工审核。",
       nextActorLabel: "下一步：可接手人工审核",
       tone: "success",
@@ -150,9 +197,9 @@ function fallbackProgress(checks: readonly MatrixCheckSummary[]): ReviewProgress
     };
   }
   return {
-    title: "等待自动检查",
-    description: "当前快照尚无检查结论。",
-    nextActorLabel: "下一步：等待系统检查",
+    title: "等待读取仓库验证状态",
+    description: "标准 Verify CI 是可选增强；读取后无运行结果时将降级为人工审核。",
+    nextActorLabel: "下一步：读取当前 commit 验证状态",
     tone: "neutral",
     actionLabel: null,
     findingLabel: finding,
@@ -166,5 +213,5 @@ export function reviewProgressPresentation({
   progress?: SubmissionReviewProgress | null;
   matrixChecks?: readonly MatrixCheckSummary[];
 }) {
-  return progress ? presentProgress(progress) : fallbackProgress(matrixChecks);
+  return progress ? presentProgress(progress, matrixChecks) : fallbackProgress(matrixChecks);
 }

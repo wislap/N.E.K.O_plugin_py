@@ -1,7 +1,8 @@
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,21 +12,20 @@ from app.core.config import (
     settings,
 )
 from app.models.plugin_submission import PluginSubmissionSnapshot
-from app.models.review_check import RUFF_CHECK_ID
+from app.models.review_check import PLUGIN_VERIFY_CHECK_ID
 from app.models.review_job import ReviewJob, ReviewJobStatus
+from app.services.review_check_catalog import review_check_catalog
 from app.services.review_evidence_service import (
     FULL_GIT_COMMIT,
     ReviewEvidenceReport,
     ReviewEvidenceService,
     review_evidence_service,
 )
-from app.services.transactions import commit_or_rollback
-from app.services.review_check_catalog import review_check_catalog
 from app.services.review_notification_service import (
     ReviewNotificationService,
     review_notification_service,
 )
-
+from app.services.transactions import commit_or_rollback
 
 ACTIVE_JOB_STATUSES = (ReviewJobStatus.QUEUED, ReviewJobStatus.RUNNING)
 
@@ -50,7 +50,7 @@ class ReviewJobService:
         *,
         snapshot: PluginSubmissionSnapshot,
         requested_by: int,
-        check_id: str = RUFF_CHECK_ID,
+        check_id: str = PLUGIN_VERIFY_CHECK_ID,
     ) -> ReviewJob:
         try:
             async with commit_or_rollback(db):
@@ -73,7 +73,7 @@ class ReviewJobService:
         *,
         snapshot: PluginSubmissionSnapshot,
         requested_by: int,
-        check_id: str = RUFF_CHECK_ID,
+        check_id: str = PLUGIN_VERIFY_CHECK_ID,
     ) -> ReviewJob:
         """Stage an idempotent job inside the caller's transaction."""
         if not FULL_GIT_COMMIT.fullmatch((snapshot.resolved_commit or "").lower()):
@@ -114,7 +114,7 @@ class ReviewJobService:
         db: AsyncSession,
         snapshot_id: int,
         *,
-        check_id: str = RUFF_CHECK_ID,
+        check_id: str = PLUGIN_VERIFY_CHECK_ID,
     ) -> ReviewJob | None:
         result = await db.execute(
             select(ReviewJob)
@@ -147,6 +147,7 @@ class ReviewJobService:
         now: datetime,
         lease_duration: timedelta,
         max_attempts: int = settings.REVIEW_JOB_MAX_ATTEMPTS,
+        supported_check_ids: Collection[str] | None = None,
     ) -> ReviewJob | None:
         owner = worker_id.strip()
         if not owner or len(owner) > 120:
@@ -159,18 +160,29 @@ class ReviewJobService:
             raise ValueError("review job max attempts must be positive")
         if max_attempts > MAX_REVIEW_JOB_ATTEMPTS:
             raise ValueError("review job max attempts exceeds the safety limit")
+        supported = (
+            tuple(sorted({check_id.strip() for check_id in supported_check_ids if check_id.strip()}))
+            if supported_check_ids is not None
+            else None
+        )
+        if supported_check_ids is not None and not supported:
+            return None
+        check_scope = ReviewJob.check_id.in_(supported) if supported else true()
 
         claimed_at = now.astimezone(UTC).replace(tzinfo=None)
         expires_at = (now.astimezone(UTC) + lease_duration).replace(tzinfo=None)
-        exhausted = or_(
-            and_(
-                ReviewJob.status == ReviewJobStatus.QUEUED,
-                ReviewJob.attempt_count >= max_attempts,
-            ),
-            and_(
-                ReviewJob.status == ReviewJobStatus.RUNNING,
-                ReviewJob.lease_expires_at <= claimed_at,
-                ReviewJob.attempt_count >= max_attempts,
+        exhausted = and_(
+            check_scope,
+            or_(
+                and_(
+                    ReviewJob.status == ReviewJobStatus.QUEUED,
+                    ReviewJob.attempt_count >= max_attempts,
+                ),
+                and_(
+                    ReviewJob.status == ReviewJobStatus.RUNNING,
+                    ReviewJob.lease_expires_at <= claimed_at,
+                    ReviewJob.attempt_count >= max_attempts,
+                ),
             ),
         )
         exhausted_jobs = list(
@@ -204,19 +216,22 @@ class ReviewJobService:
                 job_id=exhausted_job_id,
             )
         await db.commit()
-        claimable = or_(
-            and_(
-                ReviewJob.status == ReviewJobStatus.QUEUED,
-                ReviewJob.attempt_count < max_attempts,
-                or_(
-                    ReviewJob.next_attempt_at.is_(None),
-                    ReviewJob.next_attempt_at <= claimed_at,
+        claimable = and_(
+            check_scope,
+            or_(
+                and_(
+                    ReviewJob.status == ReviewJobStatus.QUEUED,
+                    ReviewJob.attempt_count < max_attempts,
+                    or_(
+                        ReviewJob.next_attempt_at.is_(None),
+                        ReviewJob.next_attempt_at <= claimed_at,
+                    ),
                 ),
-            ),
-            and_(
-                ReviewJob.status == ReviewJobStatus.RUNNING,
-                ReviewJob.lease_expires_at <= claimed_at,
-                ReviewJob.attempt_count < max_attempts,
+                and_(
+                    ReviewJob.status == ReviewJobStatus.RUNNING,
+                    ReviewJob.lease_expires_at <= claimed_at,
+                    ReviewJob.attempt_count < max_attempts,
+                ),
             ),
         )
         candidates = list(
@@ -262,6 +277,8 @@ class ReviewJobService:
         now: datetime,
         retry_delay: timedelta,
         max_attempts: int = settings.REVIEW_JOB_MAX_ATTEMPTS,
+        diagnostic_code: str | None = None,
+        details_url: str | None = None,
     ) -> ReviewJob:
         failure_message = message.strip()
         if not failure_message or len(failure_message) > 2000:
@@ -274,6 +291,7 @@ class ReviewJobService:
             raise ValueError("review job max attempts must be positive")
         if max_attempts > MAX_REVIEW_JOB_ATTEMPTS:
             raise ValueError("review job max attempts exceeds the safety limit")
+        self._validate_diagnostics(diagnostic_code, details_url)
         scheduled_at = self._database_time(now)
         next_attempt_at = self._database_time(now + retry_delay)
         result = await db.execute(
@@ -292,6 +310,8 @@ class ReviewJobService:
                 lease_expires_at=None,
                 next_attempt_at=next_attempt_at,
                 failure_message=failure_message,
+                diagnostic_code=diagnostic_code,
+                details_url=details_url,
                 completed_at=None,
                 updated_at=scheduled_at,
             )
@@ -310,10 +330,13 @@ class ReviewJobService:
         lease_token: str,
         message: str,
         now: datetime,
+        diagnostic_code: str | None = None,
+        details_url: str | None = None,
     ) -> ReviewJob:
         failure_message = message.strip()
         if not failure_message or len(failure_message) > 2000:
             raise ValueError("review job failure message is missing or too long")
+        self._validate_diagnostics(diagnostic_code, details_url)
         job = await self._get(db, job_id)
         completed_at = self._database_time(now)
         result = await db.execute(
@@ -331,6 +354,8 @@ class ReviewJobService:
                 lease_expires_at=None,
                 next_attempt_at=None,
                 failure_message=failure_message,
+                diagnostic_code=diagnostic_code,
+                details_url=details_url,
                 completed_at=completed_at,
                 updated_at=completed_at,
             )
@@ -386,6 +411,8 @@ class ReviewJobService:
                     lease_expires_at=None,
                     next_attempt_at=None,
                     failure_message=None,
+                    diagnostic_code=None,
+                    details_url=evidence.details_url,
                     completed_at=completed_at,
                     updated_at=completed_at,
                 )
@@ -420,6 +447,18 @@ class ReviewJobService:
         if value.tzinfo is None:
             raise ValueError("review job timestamp must include a timezone")
         return value.astimezone(UTC).replace(tzinfo=None)
+
+    @staticmethod
+    def _validate_diagnostics(
+        diagnostic_code: str | None,
+        details_url: str | None,
+    ) -> None:
+        if diagnostic_code is not None and (
+            not diagnostic_code.strip() or len(diagnostic_code) > 80
+        ):
+            raise ValueError("review job diagnostic code is missing or too long")
+        if details_url is not None and len(details_url) > 500:
+            raise ValueError("review job details URL is too long")
 
 
 review_job_service = ReviewJobService()

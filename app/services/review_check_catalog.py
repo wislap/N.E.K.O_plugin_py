@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.models.review_check import RUFF_CHECK_ID
+from app.models.review_check import PLUGIN_VERIFY_CHECK_ID
 
 
 @dataclass(frozen=True)
@@ -18,8 +18,7 @@ class ReviewCheckDefinition:
 class ReviewCheckCatalog:
     """Own stable identifiers for checks supported by the deployed worker.
 
-    Registering another check requires adding its runner dispatch first; the
-    production catalog currently exposes only the Ruff runner.
+    Registering another check requires adding its runner dispatch first.
     """
 
     def __init__(self, definitions: tuple[ReviewCheckDefinition, ...]):
@@ -42,12 +41,12 @@ class ReviewCheckCatalog:
 review_check_catalog = ReviewCheckCatalog(
     (
         ReviewCheckDefinition(
-            check_id=RUFF_CHECK_ID,
-            label="Python / Ruff",
-            category="quality",
+            check_id=PLUGIN_VERIFY_CHECK_ID,
+            label="Plugin verification",
+            category="verification",
             required=True,
             blocking=True,
-            waivable=True,
+            waivable=False,
         ),
     )
 )

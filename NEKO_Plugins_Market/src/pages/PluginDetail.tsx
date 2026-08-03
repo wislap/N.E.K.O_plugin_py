@@ -126,7 +126,8 @@ export function PluginDetail() {
               package_url: rawData.latest_version.package_url,
               package_sha256: rawData.latest_version.package_sha256,
               payload_hash: rawData.latest_version.payload_hash,
-              verification_status: 'passed',
+              verification_status: rawData.latest_version.verification_status,
+              verification_summary: rawData.latest_version.verification_summary,
               created_at: rawData.latest_version.created_at,
             });
           } else {

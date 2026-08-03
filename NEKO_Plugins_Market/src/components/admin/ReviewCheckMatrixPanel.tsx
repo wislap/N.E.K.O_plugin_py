@@ -1,10 +1,14 @@
-import { LoaderCircle, Play, RotateCcw, TableProperties } from "lucide-react";
+import { ExternalLink, LoaderCircle, Play, RotateCcw, TableProperties } from "lucide-react";
 import {
   reviewCheckAction,
   reviewCheckConclusionPresentation,
   reviewCheckExecutionPresentation,
   reviewCheckRetryPresentation
 } from "@/admin/reviewCheckPresentation";
+import {
+  isDegradedPluginVerification,
+  presentVerificationCheck,
+} from "@/lib/submission-review-presentation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,7 +36,7 @@ export function ReviewCheckMatrixPanel({
           审核检查矩阵
         </CardTitle>
         <p className="text-xs text-muted-foreground">
-          执行状态、检查结论与批准门禁分别计算；每项检查可独立重试。
+          Market 只读取插件仓库为当前 commit 生成的 GitHub Actions 验证证据；不会拉取仓库或在平台运行 Ruff。
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -44,26 +48,67 @@ export function ReviewCheckMatrixPanel({
         )}
         {matrix?.checks.map((check) => {
           const action = reviewCheckAction(check.execution_state, check.conclusion);
-          const execution = reviewCheckExecutionPresentation(check.execution_state);
-          const conclusion = reviewCheckConclusionPresentation(check.conclusion);
           const retry = reviewCheckRetryPresentation(check);
+          const diagnostic = presentVerificationCheck(check);
+          const verificationDegraded = isDegradedPluginVerification(check);
+          const execution = verificationDegraded
+            ? {
+                label: "状态已读取",
+                className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
+              }
+            : reviewCheckExecutionPresentation(check.execution_state);
+          const conclusion = verificationDegraded
+            ? {
+                label: "未自动验证",
+                className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
+              }
+            : reviewCheckConclusionPresentation(check.conclusion);
+          const optionalVerification = check.check_id === "plugin.verify";
           const pending = pendingCheckId === check.check_id;
           return (
             <div key={check.check_id} className="grid gap-3 rounded-md border p-3 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{check.label}</span>
+                  <span className="font-medium">{diagnostic.label}</span>
                   <Badge variant="outline">{check.category}</Badge>
-                  {check.required && <Badge variant="outline">必需</Badge>}
-                  {check.blocking && <Badge variant="outline">参与门禁</Badge>}
+                  {verificationDegraded ? (
+                    <Badge variant="outline">已降级人工审核</Badge>
+                  ) : optionalVerification ? (
+                    <Badge variant="outline">可选增强</Badge>
+                  ) : (
+                    <>
+                      {check.required && <Badge variant="outline">必需</Badge>}
+                      {check.blocking && <Badge variant="outline">参与门禁</Badge>}
+                    </>
+                  )}
                   {check.waivable && <Badge variant="outline">可豁免</Badge>}
                 </div>
                 <div className="mt-2 text-xs text-muted-foreground">
                   {check.finding_count} 项发现
                   {check.config_version ? ` · ${check.config_version}` : ""}
-                  {check.completed_at ? ` · ${new Date(check.completed_at).toLocaleString()}` : ""}
+                  {check.last_checked_at
+                    ? ` · 上次读取 ${new Date(check.last_checked_at).toLocaleString()}`
+                    : check.completed_at
+                      ? ` · 完成 ${new Date(check.completed_at).toLocaleString()}`
+                      : ""}
                 </div>
-                {retry && (
+                <div className="mt-2 rounded-md border border-slate-500/20 bg-slate-500/5 p-2 text-sm">
+                  <div>{diagnostic.summary}</div>
+                  <div className="mt-1 text-xs font-medium">{diagnostic.nextActorLabel}</div>
+                  <div className="mt-1 text-xs text-muted-foreground">{diagnostic.guidance}</div>
+                  {check.details_url && (
+                    <a
+                      href={check.details_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-2 inline-flex items-center gap-1 text-xs text-blue-300 hover:text-blue-200"
+                    >
+                      查看插件仓库 Actions 运行
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+                {retry && !verificationDegraded && (
                   <div className={`mt-2 text-xs font-medium ${
                     check.execution_state === "idle" && check.conclusion === "error"
                       ? "text-red-300"
@@ -73,7 +118,10 @@ export function ReviewCheckMatrixPanel({
                   </div>
                 )}
                 {check.failure_message && (
-                  <div className="mt-2 text-sm text-red-300">{check.failure_message}</div>
+                  <details className="mt-2 text-xs text-muted-foreground">
+                    <summary className="cursor-pointer">内部诊断详情</summary>
+                    <div className="mt-1 break-all text-red-300">{check.failure_message}</div>
+                  </details>
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">

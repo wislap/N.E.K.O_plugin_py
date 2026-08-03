@@ -1,5 +1,5 @@
 export interface SubmissionReviewProgress {
-  phase: "checking" | "author_action" | "system_attention" | "awaiting_human" | "human_review" | "closed";
+  phase: "checking" | "author_action" | "system_attention" | "awaiting_human" | "degraded_review" | "human_review" | "closed";
   next_actor: "system" | "author" | "reviewer" | "none";
   title: string;
   description: string;

@@ -31,11 +31,11 @@ export function reviewCheckAction(
   executionState: ReviewCheckExecutionState,
   conclusion: ReviewCheckConclusion | null
 ) {
-  if (executionState === "queued") return { label: "检查排队中", disabled: true };
-  if (executionState === "running") return { label: "检查运行中", disabled: true };
+  if (executionState === "queued") return { label: "等待读取结果", disabled: true };
+  if (executionState === "running") return { label: "正在读取结果", disabled: true };
   return conclusion == null
-    ? { label: "运行检查", disabled: false }
-    : { label: "重新运行", disabled: false };
+    ? { label: "读取验证状态", disabled: false }
+    : { label: "重新读取验证状态", disabled: false };
 }
 
 type ReviewCheckRetryState = {
@@ -44,6 +44,7 @@ type ReviewCheckRetryState = {
   attempt_count?: number;
   max_attempts?: number;
   next_retry_at?: string | null;
+  diagnostic_code?: string | null;
 };
 
 function retryTimeLabel(value: string) {
@@ -59,6 +60,9 @@ export function reviewCheckRetryPresentation(check: ReviewCheckRetryState) {
   const attemptCount = check.attempt_count;
   const maxAttempts = check.max_attempts;
   if (!attemptCount || !maxAttempts) return null;
+  if (check.diagnostic_code === "workflow_not_run") {
+    return null;
+  }
   if (check.execution_state === "queued" && check.next_retry_at) {
     return `自动重试等待中 · 已尝试 ${attemptCount}/${maxAttempts} · ${retryTimeLabel(check.next_retry_at)} 重试`;
   }
@@ -66,8 +70,8 @@ export function reviewCheckRetryPresentation(check: ReviewCheckRetryState) {
     return `自动重试中 · 第 ${attemptCount}/${maxAttempts} 次`;
   }
   if (check.execution_state === "idle" && check.conclusion === "error") {
-    const prefix = attemptCount >= maxAttempts ? "自动重试已结束" : "系统检查已终止";
-    return `${prefix} · 共尝试 ${attemptCount} 次 · 可手动重新运行`;
+    const prefix = attemptCount >= maxAttempts ? "自动重试已结束" : "状态读取已终止";
+    return `${prefix} · 共尝试 ${attemptCount} 次 · 可手动重新读取`;
   }
   return null;
 }

@@ -117,7 +117,11 @@ export function PublishFromReleaseDialog({
         channel,
         changelog: changelog.trim() || undefined,
       });
-      toast.success(`已发布 v${created.version}（${created.channel}）`);
+      if (created.verification_status === "unverified") {
+        toast.warning(`已发布 v${created.version}（未自动验证）`);
+      } else {
+        toast.success(`已发布 v${created.version}（${created.channel}）`);
+      }
       reset();
       onSuccess();
     } catch (err) {
@@ -150,8 +154,9 @@ export function PublishFromReleaseDialog({
         <DialogHeader>
           <DialogTitle>发布新版本</DialogTitle>
           <DialogDescription className="text-slate-400">
-            后端会从 GitHub release 拉取插件包，自动校验仓库归属与字节级 sha256
-            后入库。作者无法手动填写 sha256。
+            Market 只读取 GitHub Release 元数据与资产摘要，不下载插件包。标准
+            GitHub Actions 发布证据是可选增强；没有证据时仍可发布，但会明确标记为“未自动验证”。
+            如果 Release 已附带证据但内容无效，Market 会拒绝发布，不会回退到未自动验证模式。
           </DialogDescription>
         </DialogHeader>
 

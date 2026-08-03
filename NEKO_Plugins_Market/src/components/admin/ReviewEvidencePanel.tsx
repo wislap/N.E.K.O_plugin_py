@@ -24,6 +24,12 @@ function statusClass(status: ReviewEvidenceRun["status"]) {
   return "border-orange-500/30 bg-orange-500/10 text-orange-300";
 }
 
+function evidenceKindLabel(run: ReviewEvidenceRun) {
+  if (run.check_id === "plugin.verify") return "GitHub Actions 验证证据";
+  if (run.check_id === "python.ruff") return "历史 Ruff 检查证据";
+  return run.source === "deterministic" ? "历史自动检查证据" : "AI 辅助评审";
+}
+
 export function ReviewEvidencePanel({
   runs,
   isLoading,
@@ -39,10 +45,10 @@ export function ReviewEvidencePanel({
         <div>
           <CardTitle className="flex items-center gap-2 text-base">
             <FileCheck2 className="h-4 w-4" />
-            检查证据历史
+            验证证据历史
           </CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
-            保留各检查的不可变报告与具体 findings；运行状态请查看上方矩阵。
+            保留 GitHub Actions 验证及历史检查的不可变报告；当前读取状态请查看上方矩阵。
           </p>
         </div>
       </CardHeader>
@@ -50,12 +56,12 @@ export function ReviewEvidencePanel({
         {isLoading && <Skeleton className="h-20 w-full" />}
         {isError && (
           <div className="rounded-md border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
-            自动检查结果读取失败。
+            GitHub Actions 验证证据读取失败。
           </div>
         )}
         {!isLoading && !isError && runs.length === 0 && (
           <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-            当前快照尚无已验证的自动检查报告。
+            当前快照尚无可信的 GitHub Actions 验证证据。
           </div>
         )}
         {runs.map((run) => (
@@ -63,7 +69,7 @@ export function ReviewEvidencePanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="font-medium">
-                  {run.check_id} · {run.source === "deterministic" ? "确定性检查" : "AI 辅助评审"}
+                  {run.check_id} · {evidenceKindLabel(run)}
                 </div>
                 <div className="text-xs text-muted-foreground">
                   {run.provider} · {run.config_version} · {new Date(run.completed_at).toLocaleString()}
@@ -97,7 +103,7 @@ export function ReviewEvidencePanel({
               <Button asChild variant="outline" size="sm">
                 <a href={run.details_url} target="_blank" rel="noreferrer">
                   <ExternalLink className="mr-2 h-4 w-4" />
-                  查看运行详情
+                  查看证据来源
                 </a>
               </Button>
             )}

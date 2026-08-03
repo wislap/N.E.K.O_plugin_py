@@ -212,20 +212,11 @@ scripts/prod_compose.sh up
 - FastAPI 后端生产启动；
 - Alembic 一次性迁移任务；
 - SQLite `/data/plugin_market.db` 持久 volume；
-- 独立确定性审核 worker（共享 Market 数据卷，但独占 Docker socket 与投稿工作目录）；
+- 独立 GitHub Actions 验证 worker（仅共享 Market 数据卷）；
 - 在线备份 profile。
 
-启动前创建 worker 的宿主机隔离目录，并将同一绝对路径写入
-`MARKET_REVIEW_WORKSPACE_ROOT`：
-
-```bash
-sudo install -d -m 0700 -o "$(id -un)" -g "$(id -gn)" \
-  /srv/neko-plugin-market/review-workspaces
-```
-
-只有 `review-worker` 服务挂载 Docker socket。backend、frontend 与 Caddy
-都不挂载 socket 或投稿目录；worker checkout 完成后以只读方式交给无网络、
-零 capability 且资源受限的固定 Ruff 镜像。
+`review-worker` 不挂载 Docker socket 或投稿目录，只需配置可读取公开仓库
+Actions 元数据的 `GITHUB_TOKEN`（私有仓库则需相应读取权限）。
 
 在线备份：
 
@@ -358,24 +349,15 @@ draft → submitted → in_review → closed
 1. 投稿者创建草稿并提交 GitHub 仓库和插件元数据；启用自动入队时，Market 在正式提交前通过 GitHub 解析并锁定完整 commit。
 2. 审核员开启审核案件，按严重程度和目标区域添加结构化意见。
 3. 投稿者处理意见后可以提交新的快照；旧的开放审核案件会保留在历史中并标记为被取代。
-4. 当前快照必须满足检查矩阵中的所有必需且参与门禁的检查；未运行、运行中、运行异常或属于旧 commit 的结果不能通过。当前 `python.ruff` 失败结果可由审核员填写理由后按 evidence run 豁免，原 findings 保留，新 run 或新快照不会继承豁免。
+4. Market 会读取当前快照对应 commit 的标准 `plugin.verify` 状态。仓库未提供、停用了标准 Workflow，或读取周期结束后当前 commit 仍无运行结果时，申请明确标记为“未自动验证”并降级为人工审核，不因此阻止审核员通过；Workflow 正在运行或仍处于有限轮询期时继续等待，实际运行失败、证据损坏或属于旧 commit 的结果仍会阻止通过。
 5. 未解决的 Critical 人工意见会阻止通过；Major 人工意见只能在填写理由后明确例外通过。
-5. 审核通过后创建或更新可发布的插件记录，驳回和重新打开操作均保留事件历史。
+6. 审核通过后创建或更新可发布的插件记录，驳回和重新打开操作均保留事件历史。
 
-当前版本以人工审核员作出最终结论，并通过统一审核门禁组合检查矩阵与人工审核意见。检查任务和证据使用稳定 `check_id`；现有 Ruff 数据迁移为 `python.ruff`。生产 catalog 当前只注册 Ruff；未来加入契约验证、安全扫描或 AI 前，必须先实现对应的 worker runner dispatch，不能只注册一个无法执行的 `check_id`。`REVIEW_AUTO_ENQUEUE_ON_SUBMIT` 控制首次正式提交，`REVIEW_AUTO_ENQUEUE_ON_REVISION` 控制带新仓库/ref/commit 的修订；两项可独立关闭，管理员仍可在审核工作区按检查行手动运行或重新运行当前快照。独立 worker 可以对公开 GitHub 插件仓库的精确 commit 执行 Ruff：源码只读挂载到无网络、零 capability、资源受限且镜像 digest 固定的容器，并强制使用 Market 维护且绑定 SHA-256 的隔离 policy，完成结果再经内部服务写入 evidence。明确的基础设施瞬时故障会在同一任务上有限重试，默认最多尝试 3 次、间隔 30 秒；代码 findings、非法仓库或资源边界拒绝不会重试。中间失败不形成 evidence，最终运行异常才进入现有门禁与人工重跑流程。投稿仓库自己的 Ruff 配置、ignore 文件、默认隐藏目录和 `noqa` 注释都不能覆盖审核规则。Market Web 进程只解析 commit 并持久化任务，不执行投稿代码，也没有对外提供可伪造审核结果的写入接口；AI Adapter 尚未接入。
+当前版本以人工审核员作出最终结论，并通过统一审核门禁组合检查矩阵与人工审核意见。生产 catalog 注册 `plugin.verify`：插件仓库可以在 `.github/workflows/verify.yml` 中调用 N.E.K.O 的可复用验证 workflow，在 GitHub Actions 中执行 Ruff、CLI 契约检查和构建。Market worker 只通过 GitHub API 查询精确 commit 的标准 workflow run，并把结果写成不可变 evidence；不会 checkout 投稿仓库、运行 Ruff 或挂载 Docker socket。缺少、停用该 Workflow，或当前 commit 在有限轮询后仍未运行时进入带警告的人工审核；明确的 GitHub 瞬时故障会在同一任务上有限重试，默认最多尝试 10 次、间隔 60 秒。历史 `python.ruff` evidence 保留但不再是当前门禁。
 
-审核历史采用有界保留：每个快照至少保留最近 3 次证据，豁免证据与已批准快照证据永久保留；终态任务和其余证据分别按配置的天数清理。Worker 启动时只清理由自己命名且已超过 24 小时的孤儿工作目录/子容器。Docker 构建缓存通过独立的 dry-run 优先脚本做有界回收，不触碰镜像、卷或容器，也不使用 `system prune -a`。
+版本发布同样不强制标准 Action evidence。Market 只读取 GitHub Release 元数据、GitHub 提供的资产 SHA-256，以及小型 evidence，不下载插件包；有标准 evidence 时，还会从其声明的成功 workflow run 读取不可变 Actions artifact，并要求其中 evidence 与 Release evidence 完全一致。没有 evidence 时允许发布并记录为“未自动验证”；如果 Release 已附带 evidence 但 evidence 无法绑定该 run、已过期或内容无效，则拒绝发布，不会静默回退。
 
-确定性检查由可信服务器操作者从仓库根目录执行，不应把 Docker socket 挂入 Market Web 容器：
-
-```bash
-uv run python scripts/run_deterministic_review.py \
-  --submission-id 17 \
-  --snapshot-id 29 \
-  --run-id operator-20260719-001
-```
-
-CLI 仅支持规范的公开 GitHub 插件仓库，并会重新 checkout、核对 snapshot 中保存的完整 commit。已启动 Ruff 后的退出码 `0/1/2` 分别表示通过、发现 Ruff 问题、runner 错误，这些完成状态会形成不可变 evidence；仓库元数据超限、checkout 失败或其他预检拒绝也返回 `2`，但不会伪造一份“已运行”报告。Ruff 不会自动关闭投稿或替代人工结论。失败的纯 Ruff evidence 默认阻塞批准；审核员可以为当前 evidence run 记录带理由豁免，原始 findings 不变，重新运行或提交新快照后豁免自动失效。ERROR、未运行和运行中状态不可豁免。
+审核历史采用有界保留：每个快照至少保留最近 3 次证据，已批准快照证据永久保留；终态任务和其余证据分别按配置的天数清理。
 
 审核员可以通过受权限保护的管理 API 为不可变快照提交确定性检查任务：
 
@@ -384,7 +366,7 @@ POST /api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jo
 GET  /api/v1/admin/review/submissions/{submission_id}/snapshots/{snapshot_id}/jobs
 ```
 
-Market Web 只持久化任务，不运行 Git、Docker 或投稿代码。独立 worker 从同一数据库原子领取任务；每个快照最多存在一个 queued/running 任务，运行任务带有可过期 lease，旧 worker 不能提交已经被接管的结果。
+Market Web 只持久化任务，不运行 Git、Docker 或投稿代码。独立 worker 从同一数据库原子领取任务并查询 GitHub Actions；每个快照最多存在一个 queued/running 任务，运行任务带有可过期 lease，旧 worker 不能提交已经被接管的结果。
 
 生产 Compose 默认持续运行专用 worker：
 
@@ -416,7 +398,7 @@ ENVIRONMENT=production uv run python scripts/run_review_worker.py \
   --once
 ```
 
-worker 主机必须使用系统 Git、Docker 和已迁移的 Market 数据库，但不得把 Docker socket 挂入 Market Web 容器。Ruff finding 会形成 completed job 及对应 evidence；在 Ruff 启动前发生的仓库预检或 checkout 拒绝会将任务标记为 failed，且不会伪造 evidence。Ruff 已启动后的超时、异常退出或报告解析错误则形成 completed job 及不可变的 ERROR evidence。
+worker 只需要网络访问 GitHub API 和已迁移的 Market 数据库。标准 workflow 未完成或 GitHub 暂时不可用时任务会有限重试；完成结果会形成对应的不可变 evidence。
 
 ## 代码签名系统
 
@@ -521,8 +503,10 @@ Market 管理后台只负责本站成员列表和 `is_active` 访问开关。权
 - `GITHUB_TOKEN`: GitHub Personal Access Token（用于私有仓库）
 - `REVIEW_AUTO_ENQUEUE_ON_SUBMIT`: 首次正式提交后自动创建确定性审核任务，默认关闭。
 - `REVIEW_AUTO_ENQUEUE_ON_REVISION`: 带新仓库/ref/commit 的修订自动创建任务，默认关闭；仅修改说明不会重复执行。
-- `REVIEW_JOB_MAX_ATTEMPTS`: 基础设施瞬时故障的总尝试次数（包含首次执行），默认 3。
-- `REVIEW_JOB_RETRY_DELAY_SECONDS`: 自动重试间隔秒数，默认 30。
+- `REVIEW_JOB_MAX_ATTEMPTS`: 基础设施瞬时故障的总尝试次数（包含首次执行），默认 10。
+- `REVIEW_JOB_RETRY_DELAY_SECONDS`: 自动重试间隔秒数，默认 60。
+- `REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS`: 当前 commit 暂无标准 Workflow run 时的短轮询总次数，默认 3；到期后转人工审核。
+- `REVIEW_WORKFLOW_DISCOVERY_RETRY_DELAY_SECONDS`: 标准 Workflow run 短轮询间隔秒数，默认 20。
 - `DATABASE_URL`: 数据库连接字符串（默认 SQLite）
 
 ## License

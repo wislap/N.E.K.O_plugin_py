@@ -7,16 +7,22 @@ type AutomatedCheckForWaiver = {
   waiver_eligible?: boolean;
 };
 
-export function canWaiveRuffResult(check: AutomatedCheckForWaiver) {
+export function canWaiveAutomatedCheckResult(check: AutomatedCheckForWaiver) {
   return check.waiver_eligible === true
     && check.state === "failed"
     && typeof check.evidence_run_id === "number"
     && check.waiver == null;
 }
 
-export function reviewApprovalStatusLabel(status: ReviewApprovalStatus) {
+export function reviewApprovalStatusLabel(
+  status: ReviewApprovalStatus,
+  verificationDegraded = false,
+) {
+  if (status === "ready" && verificationDegraded) {
+    return "可人工审核（未自动验证）";
+  }
   if (status === "ready") return "可以通过";
-  if (status === "waiting") return "等待自动检查";
+  if (status === "waiting") return "等待读取仓库验证状态";
   if (status === "attention") return "检查异常，需处理";
   return "暂不可通过";
 }
