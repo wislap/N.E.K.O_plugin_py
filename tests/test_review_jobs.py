@@ -830,6 +830,70 @@ async def test_worker_stops_retrying_after_the_configured_attempt_limit(
     assert failed.evidence_run_id is None
 
 
+async def test_worker_uses_a_short_finite_poll_window_for_missing_workflow_run(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "workflow_poll_owner",
+        "workflow-poll-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "workflow_poll_reviewer",
+        "workflow-poll-reviewer@example.com",
+    )
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="workflow_poll_owner",
+        slug="workflow_poll_plugin",
+        commit_sha="7" * 40,
+    )
+    db_session.add(
+        ReviewJob(
+            snapshot_id=snapshot_id,
+            requested_by=reviewer.id,
+            status=ReviewJobStatus.QUEUED,
+        )
+    )
+    await db_session.commit()
+
+    now = datetime(2026, 8, 3, 10, 0, tzinfo=UTC)
+    worker = ReviewJobWorker(
+        runner=FakeRunner(
+            TransientRunnerError(
+                "workflow has not run for this commit",
+                diagnostic_code="workflow_not_run",
+            )
+        ),
+        clock=lambda: now,
+        max_attempts=10,
+        retry_delay=timedelta(seconds=60),
+        workflow_discovery_max_attempts=3,
+        workflow_discovery_retry_delay=timedelta(0),
+    )
+
+    first = await worker.run_once(db_session, worker_id="workflow-poll-1")
+    first_status = first.status if first is not None else None
+    second = await worker.run_once(db_session, worker_id="workflow-poll-2")
+    second_status = second.status if second is not None else None
+    third = await worker.run_once(db_session, worker_id="workflow-poll-3")
+
+    assert first_status is ReviewJobStatus.QUEUED
+    assert second_status is ReviewJobStatus.QUEUED
+    assert third is not None and third.status is ReviewJobStatus.FAILED
+    assert third.attempt_count == 3
+    assert third.diagnostic_code == "workflow_not_run"
+    matrix = await client.get(
+        f"/api/v1/review/submissions/{submission_id}"
+        f"/snapshots/{snapshot_id}/check-matrix",
+        headers=auth("workflow_poll_owner"),
+    )
+    assert matrix.status_code == 200
+    assert matrix.json()["checks"][0]["max_attempts"] == 3
+
+
 async def test_worker_completes_with_error_evidence_after_runner_started(
     client: AsyncClient,
     db_session: AsyncSession,

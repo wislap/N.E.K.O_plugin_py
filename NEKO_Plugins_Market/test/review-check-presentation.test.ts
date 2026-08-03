@@ -65,6 +65,27 @@ test("terminal retry failure returns to an explicit manual rerun state", () => {
   });
 });
 
+test("optional workflow discovery is not duplicated by the secondary retry label", () => {
+  const waiting = reviewCheckRetryPresentation({
+    execution_state: "queued",
+    conclusion: "error",
+    attempt_count: 2,
+    max_attempts: 3,
+    next_retry_at: "2026-08-03T02:00:20Z",
+    diagnostic_code: "workflow_not_run",
+  });
+  assert.equal(waiting, null);
+
+  const degraded = reviewCheckRetryPresentation({
+    execution_state: "idle",
+    conclusion: "error",
+    attempt_count: 3,
+    max_attempts: 3,
+    diagnostic_code: "workflow_not_run",
+  });
+  assert.equal(degraded, null);
+});
+
 test("reviewer check matrix explains GitHub diagnostics without runner internals", () => {
   const presentation = presentVerificationCheck({
     check_id: "plugin.verify",

@@ -115,7 +115,7 @@ test("a not-yet-run optional workflow waits only while Market is still polling",
     conclusion: "error",
     finding_count: 0,
     attempt_count: 2,
-    max_attempts: 10,
+    max_attempts: 3,
     next_retry_at: "2026-08-03T01:00:00Z",
     diagnostic_code: "workflow_not_run",
     diagnostic_message: "标准验证 workflow 尚未为当前 commit 运行",
@@ -123,6 +123,8 @@ test("a not-yet-run optional workflow waits only while Market is still polling",
 
   assert.equal(presentation.nextActorLabel, "下一步：等待 Market 完成状态读取");
   assert.match(presentation.guidance, /读取周期结束后.*降级为人工审核/);
+  assert.match(presentation.summary, /第 2\/3 次读取/);
+  assert.match(presentation.summary, /转人工审核/);
   assert.equal(presentation.diagnosticTone, "info");
 });
 
@@ -223,7 +225,9 @@ test("repository diagnostics override generic platform retry language", () => {
     diagnostic_code: "workflow_missing",
   });
 
-  assert.equal(check.summary, "标准验证 workflow 尚未为当前 commit 运行");
+  assert.match(check.summary, /标准验证 workflow 尚未为当前 commit 运行/);
+  assert.match(check.summary, /第 2\/3 次读取/);
+  assert.match(check.summary, /转人工审核/);
   assert.doesNotMatch(check.summary, /平台运行问题/);
   assert.equal(progress.title, "未接入标准 GitHub Actions");
   assert.equal(progress.actorLabel, "等待审核员");

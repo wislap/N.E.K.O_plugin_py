@@ -44,6 +44,7 @@ type ReviewCheckRetryState = {
   attempt_count?: number;
   max_attempts?: number;
   next_retry_at?: string | null;
+  diagnostic_code?: string | null;
 };
 
 function retryTimeLabel(value: string) {
@@ -59,6 +60,9 @@ export function reviewCheckRetryPresentation(check: ReviewCheckRetryState) {
   const attemptCount = check.attempt_count;
   const maxAttempts = check.max_attempts;
   if (!attemptCount || !maxAttempts) return null;
+  if (check.diagnostic_code === "workflow_not_run") {
+    return null;
+  }
   if (check.execution_state === "queued" && check.next_retry_at) {
     return `自动重试等待中 · 已尝试 ${attemptCount}/${maxAttempts} · ${retryTimeLabel(check.next_retry_at)} 重试`;
   }

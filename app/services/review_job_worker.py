@@ -43,6 +43,12 @@ class ReviewJobWorker:
         retry_delay: timedelta = timedelta(
             seconds=settings.REVIEW_JOB_RETRY_DELAY_SECONDS
         ),
+        workflow_discovery_max_attempts: int = (
+            settings.REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS
+        ),
+        workflow_discovery_retry_delay: timedelta = timedelta(
+            seconds=settings.REVIEW_WORKFLOW_DISCOVERY_RETRY_DELAY_SECONDS
+        ),
     ):
         if lease_duration < MIN_REVIEW_JOB_LEASE:
             raise ValueError("review worker lease duration must be at least 15 minutes")
@@ -56,6 +62,16 @@ class ReviewJobWorker:
             raise ValueError("review worker retry delay cannot be negative")
         if retry_delay > timedelta(seconds=MAX_REVIEW_JOB_RETRY_DELAY_SECONDS):
             raise ValueError("review worker retry delay exceeds the safety limit")
+        if workflow_discovery_max_attempts < 1:
+            raise ValueError("workflow discovery max attempts must be positive")
+        if workflow_discovery_max_attempts > MAX_REVIEW_JOB_ATTEMPTS:
+            raise ValueError("workflow discovery max attempts exceeds the safety limit")
+        if workflow_discovery_retry_delay < timedelta(0):
+            raise ValueError("workflow discovery retry delay cannot be negative")
+        if workflow_discovery_retry_delay > timedelta(
+            seconds=MAX_REVIEW_JOB_RETRY_DELAY_SECONDS
+        ):
+            raise ValueError("workflow discovery retry delay exceeds the safety limit")
         if runners is not None:
             self.runners = dict(runners)
         else:
@@ -66,6 +82,11 @@ class ReviewJobWorker:
         self.lease_duration = lease_duration
         self.max_attempts = max_attempts
         self.retry_delay = retry_delay
+        self.workflow_discovery_max_attempts = min(
+            workflow_discovery_max_attempts,
+            max_attempts,
+        )
+        self.workflow_discovery_retry_delay = workflow_discovery_retry_delay
         self.current_job_id: int | None = None
 
     async def run_once(
@@ -148,7 +169,17 @@ class ReviewJobWorker:
         except TransientRunnerError as error:
             message = f"{type(error).__name__}: {error}"[:2000]
             now = self.clock()
-            retry_delay = self.retry_delay
+            is_workflow_discovery = error.diagnostic_code == "workflow_not_run"
+            max_attempts = (
+                self.workflow_discovery_max_attempts
+                if is_workflow_discovery
+                else self.max_attempts
+            )
+            retry_delay = (
+                self.workflow_discovery_retry_delay
+                if is_workflow_discovery
+                else self.retry_delay
+            )
             if error.retry_at is not None:
                 retry_delay = max(retry_delay, error.retry_at - now)
                 retry_delay = min(
@@ -156,7 +187,7 @@ class ReviewJobWorker:
                     timedelta(seconds=MAX_REVIEW_JOB_RETRY_DELAY_SECONDS),
                 )
             try:
-                if attempt_count < self.max_attempts:
+                if attempt_count < max_attempts:
                     return await self.job_service.schedule_retry(
                         db,
                         job_id=job_id,
@@ -164,7 +195,7 @@ class ReviewJobWorker:
                         message=message,
                         now=now,
                         retry_delay=retry_delay,
-                        max_attempts=self.max_attempts,
+                        max_attempts=max_attempts,
                         diagnostic_code=error.diagnostic_code,
                         details_url=error.details_url,
                     )

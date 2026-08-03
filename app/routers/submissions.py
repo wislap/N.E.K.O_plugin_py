@@ -9,6 +9,8 @@ from app.schemas.common import PaginatedResponse
 from app.schemas.plugin_submission import (
     PluginSubmission,
     PluginSubmissionDetail,
+    RepositoryPreview,
+    RepositoryPreviewRequest,
     SubmissionDraftCreate,
     SubmissionDraftUpdate,
     SubmissionRevisionCreate,
@@ -23,6 +25,7 @@ from app.schemas.submission_review_visibility import (
     AuthorReviewEvidenceRun,
 )
 from app.services.review_check_matrix import review_check_matrix_service
+from app.services.repository_preview_service import repository_preview_service
 from app.services.review_evidence_service import review_evidence_service
 from app.services.review_finding_diff_service import review_finding_diff_service
 from app.services.review_job_service import review_job_service
@@ -39,6 +42,21 @@ service = SubmissionReviewService()
 
 def _bad_request(error: ValueError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
+
+
+@router.post("/repository-preview", response_model=RepositoryPreview)
+async def preview_submission_repository(
+    data: RepositoryPreviewRequest,
+    current_user: User = Depends(require_verified_user),
+):
+    del current_user
+    try:
+        return await repository_preview_service.preview(
+            repo_url=data.repo_url,
+            submitted_ref=data.submitted_ref,
+        )
+    except ValueError as error:
+        raise _bad_request(error)
 
 
 async def _require_owned_submission(

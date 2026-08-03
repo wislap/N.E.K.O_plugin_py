@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Send,
@@ -6,6 +6,7 @@ import {
   Info,
   CheckCircle,
   AlertCircle,
+  LoaderCircle,
   ChevronLeft,
   Folder,
   FileText,
@@ -23,7 +24,7 @@ import {
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { zones } from '@/data';
-import { submissionsApi } from '@/services/submissions';
+import { submissionsApi, type RepositoryPreview } from '@/services/submissions';
 import { authRoute, currentMarketPath } from '@/services/oauth';
 import { isDebugAuthEnabled } from '@/lib/debug';
 import { getErrorMessage, notifySuccess, reportError } from '@/lib/error-reporting';
@@ -31,6 +32,11 @@ import {
   duplicateSubmissionTarget,
   submissionPreparationCopy,
 } from '@/lib/submission-review-presentation';
+import {
+  applyRepositoryPreview,
+  repositoryPreviewSnapshotFields,
+  repositoryWorkflowPresentation,
+} from '@/lib/repository-preview-presentation';
 
 const standardTags = [
   '游戏', '查询', '攻略', '辅助', '陪玩', '互动', '情感', '增强',
@@ -50,6 +56,10 @@ export function Upload() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [existingSubmissionId, setExistingSubmissionId] = useState<number | null>(null);
+  const [repositoryPreview, setRepositoryPreview] = useState<RepositoryPreview | null>(null);
+  const [previewError, setPreviewError] = useState('');
+  const [isPreviewing, setIsPreviewing] = useState(false);
+  const previewRequestIdRef = useRef(0);
 
   const slugify = (value: string) =>
     value
@@ -83,19 +93,64 @@ export function Upload() {
     );
   };
 
+  const handleGithubUrlChange = (value: string) => {
+    previewRequestIdRef.current += 1;
+    setGithubUrl(value);
+    setRepositoryPreview(null);
+    setPreviewError('');
+    setIsPreviewing(false);
+  };
+
+  const handleRepositoryPreview = async () => {
+    const requestId = previewRequestIdRef.current + 1;
+    previewRequestIdRef.current = requestId;
+    setIsPreviewing(true);
+    setPreviewError('');
+    try {
+      const preview = await submissionsApi.repositoryPreview(trimmedGithubUrl);
+      if (requestId !== previewRequestIdRef.current) return;
+      const nextFields = applyRepositoryPreview(
+        { pluginName, description },
+        preview,
+      );
+      setPluginName(nextFields.pluginName);
+      setDescription(nextFields.description);
+      setRepositoryPreview(preview);
+    } catch (error) {
+      if (requestId !== previewRequestIdRef.current) return;
+      setRepositoryPreview(null);
+      setPreviewError(
+        `${getErrorMessage(error, '暂时无法读取仓库信息')}。你仍可手动填写并投稿。`,
+      );
+    } finally {
+      if (requestId === previewRequestIdRef.current) {
+        setIsPreviewing(false);
+      }
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     setErrorMessage('');
     setExistingSubmissionId(null);
+    const previewSnapshot = repositoryPreview
+      ? repositoryPreviewSnapshotFields(repositoryPreview)
+      : null;
 
     try {
       const submission = await submissionsApi.createAndSubmit({
         plugin_name: pluginName.trim(),
         plugin_slug: pluginSlug,
         description: description.trim() || undefined,
-        short_description: description.trim().slice(0, 255) || undefined,
+        short_description: previewSnapshot?.short_description
+          || description.trim().slice(0, 255)
+          || undefined,
         repo_url: githubUrl.trim(),
+        submitted_ref: previewSnapshot?.submitted_ref,
+        resolved_commit: previewSnapshot?.resolved_commit,
+        commit_url: previewSnapshot?.commit_url,
+        license_name: previewSnapshot?.license_name,
         zone_slug: selectedZone,
         tags: selectedTags,
         metadata: {
@@ -233,7 +288,7 @@ export function Upload() {
                   type="url"
                   placeholder="https://github.com/username/n.e.k.o_plugin_demo"
                   value={githubUrl}
-                  onChange={(e) => setGithubUrl(e.target.value)}
+                  onChange={(e) => handleGithubUrlChange(e.target.value)}
                   className="mt-2 bg-[#0F0F1A] border-slate-700 text-slate-200 placeholder:text-slate-600"
                   required
                 />
@@ -247,6 +302,73 @@ export function Upload() {
                     仓库命名符合提交规则，对应 plugin_id: {repoPluginId}
                   </p>
                 )}
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!isGithubRepoUrl || !hasValidRepoName || isPreviewing}
+                    onClick={handleRepositoryPreview}
+                    className="border-slate-700 bg-[#0F0F1A] text-slate-200 hover:bg-slate-800 hover:text-white"
+                  >
+                    {isPreviewing ? (
+                      <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Github className="mr-2 h-4 w-4" />
+                    )}
+                    {isPreviewing ? '正在读取...' : '读取仓库信息'}
+                  </Button>
+                  <span className="text-xs text-slate-500">
+                    仅通过 GitHub API 读取元数据，不下载插件源码
+                  </span>
+                </div>
+                {previewError && (
+                  <div className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-200">
+                    {previewError}
+                  </div>
+                )}
+                {repositoryPreview && (() => {
+                  const workflow = repositoryWorkflowPresentation(repositoryPreview.workflow_status);
+                  const toneClass = workflow.tone === 'success'
+                    ? 'border-green-500/20 bg-green-500/10 text-green-200'
+                    : workflow.tone === 'warning'
+                      ? 'border-amber-500/20 bg-amber-500/10 text-amber-200'
+                      : 'border-slate-700 bg-slate-900/60 text-slate-300';
+                  return (
+                    <div className="mt-4 space-y-3 rounded-xl border border-slate-700 bg-[#0F0F1A] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-medium text-white">仓库信息已读取</p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {repositoryPreview.submitted_ref} · commit {repositoryPreview.resolved_commit.slice(0, 7)}
+                            {repositoryPreview.license_name ? ` · ${repositoryPreview.license_name}` : ''}
+                          </p>
+                        </div>
+                        <a
+                          href={repositoryPreview.commit_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs text-primary hover:underline"
+                        >
+                          查看 commit
+                        </a>
+                      </div>
+                      <div className={`rounded-lg border p-3 text-sm ${toneClass}`}>
+                        <p className="font-medium">{workflow.title}</p>
+                        <p className="mt-1 opacity-80">{workflow.description}</p>
+                      </div>
+                      {repositoryPreview.warnings.length > 0 && (
+                        <ul className="space-y-1 text-xs text-amber-300">
+                          {repositoryPreview.warnings.map((warning) => (
+                            <li key={warning}>• {warning}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <p className="text-xs text-slate-500">
+                        已自动补充空白字段；你已经填写的内容不会被覆盖。
+                      </p>
+                    </div>
+                  );
+                })()}
                 <div className="mt-4 rounded-xl border border-slate-800 bg-[#0F0F1A] p-4 text-sm text-slate-400">
                   <p className="mb-2 text-slate-300">推荐准备流程：</p>
                   <pre className="whitespace-pre-wrap font-mono text-xs leading-5 text-slate-300">

@@ -505,6 +505,8 @@ Market 管理后台只负责本站成员列表和 `is_active` 访问开关。权
 - `REVIEW_AUTO_ENQUEUE_ON_REVISION`: 带新仓库/ref/commit 的修订自动创建任务，默认关闭；仅修改说明不会重复执行。
 - `REVIEW_JOB_MAX_ATTEMPTS`: 基础设施瞬时故障的总尝试次数（包含首次执行），默认 10。
 - `REVIEW_JOB_RETRY_DELAY_SECONDS`: 自动重试间隔秒数，默认 60。
+- `REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS`: 当前 commit 暂无标准 Workflow run 时的短轮询总次数，默认 3；到期后转人工审核。
+- `REVIEW_WORKFLOW_DISCOVERY_RETRY_DELAY_SECONDS`: 标准 Workflow run 短轮询间隔秒数，默认 20。
 - `DATABASE_URL`: 数据库连接字符串（默认 SQLite）
 
 ## License

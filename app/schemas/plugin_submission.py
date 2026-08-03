@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,6 +28,24 @@ class SubmissionDraftCreate(BaseModel):
     commit_url: str | None = Field(None, max_length=500)
     license_name: str | None = Field(None, max_length=100)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class RepositoryPreviewRequest(BaseModel):
+    repo_url: str = Field(..., min_length=1, max_length=500)
+    submitted_ref: str | None = Field(None, max_length=120)
+
+
+class RepositoryPreview(BaseModel):
+    resolved_commit: str
+    submitted_ref: str
+    commit_url: str
+    plugin_id: str | None = None
+    plugin_name: str | None = None
+    description: str | None = None
+    short_description: str | None = None
+    license_name: str | None = None
+    workflow_status: Literal["available", "missing", "disabled", "unknown"]
+    warnings: list[str] = Field(default_factory=list)
 
 
 class SubmissionDraftUpdate(BaseModel):

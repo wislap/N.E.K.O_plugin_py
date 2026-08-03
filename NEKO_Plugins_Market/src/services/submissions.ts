@@ -13,7 +13,23 @@ export interface SubmissionDraftCreateRequest {
   zone_slug?: string;
   tags?: string[];
   submitted_ref?: string;
+  resolved_commit?: string;
+  commit_url?: string;
+  license_name?: string;
   metadata?: Record<string, unknown>;
+}
+
+export interface RepositoryPreview {
+  resolved_commit: string;
+  submitted_ref: string;
+  commit_url: string;
+  plugin_id?: string | null;
+  plugin_name?: string | null;
+  description?: string | null;
+  short_description?: string | null;
+  license_name?: string | null;
+  workflow_status: "available" | "missing" | "disabled" | "unknown";
+  warnings: string[];
 }
 
 export interface SubmissionRevisionRequest {
@@ -178,6 +194,13 @@ export interface PluginSubmissionDetail extends PluginSubmission {
 }
 
 export const submissionsApi = {
+  repositoryPreview(repoUrl: string, submittedRef?: string) {
+    return post<RepositoryPreview>("/review/submissions/repository-preview", {
+      repo_url: repoUrl,
+      submitted_ref: submittedRef || null,
+    });
+  },
+
   createDraft(data: SubmissionDraftCreateRequest) {
     return post<PluginSubmission>("/review/submissions/drafts", data);
   },

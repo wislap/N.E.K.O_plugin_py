@@ -310,7 +310,14 @@ class ReviewCheckMatrixService:
             finding_count=finding_count,
             job_id=candidate.job.id if candidate.job else None,
             attempt_count=candidate.job.attempt_count if candidate.job else 0,
-            max_attempts=settings.REVIEW_JOB_MAX_ATTEMPTS,
+            max_attempts=(
+                min(
+                    settings.REVIEW_JOB_MAX_ATTEMPTS,
+                    settings.REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS,
+                )
+                if diagnostic_code == "workflow_not_run"
+                else settings.REVIEW_JOB_MAX_ATTEMPTS
+            ),
             next_retry_at=(
                 candidate.job.next_attempt_at if candidate.job is not None else None
             ),

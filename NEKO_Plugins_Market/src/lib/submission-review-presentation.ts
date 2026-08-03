@@ -307,6 +307,16 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
   const verificationDegraded = isDegradedPluginVerification(check);
   const attemptCount = check.attempt_count ?? 0;
   const maxAttempts = check.max_attempts ?? 0;
+  const workflowDiscoverySummary = check.diagnostic_code === "workflow_not_run"
+    && check.execution_state === "queued"
+    && check.next_retry_at
+    && attemptCount
+    ? `正在等待可选 Verify CI，第 ${attemptCount}/${maxAttempts} 次读取；将在 ${retryTimeLabel(check.next_retry_at)} 再次读取，届时仍无结果会转人工审核。`
+    : check.diagnostic_code === "workflow_not_run"
+      && check.execution_state === "running"
+      && attemptCount
+      ? `正在进行第 ${attemptCount}/${maxAttempts} 次状态读取；读取窗口结束后仍无结果会转人工审核。`
+      : null;
   const retrySummary = check.execution_state === "queued" && check.next_retry_at && attemptCount
     ? `平台将在 ${retryTimeLabel(check.next_retry_at)} 自动重试，已尝试 ${attemptCount}/${maxAttempts}；这属于平台运行问题，你无需修改代码。`
     : check.execution_state === "running" && attemptCount > 1
@@ -345,10 +355,12 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
           : "neutral";
   const guidance = verificationGuidance(check);
   const diagnosticSummary = check.diagnostic_message
-    ? guidance.appendRetrySummary
+    ? workflowDiscoverySummary
+      ? [check.diagnostic_message, workflowDiscoverySummary].join("；")
+      : guidance.appendRetrySummary
       ? [check.diagnostic_message, retrySummary].filter(Boolean).join("；")
       : check.diagnostic_message
-    : retrySummary;
+    : workflowDiscoverySummary ?? retrySummary;
 
   return {
     label: check.check_id === "plugin.verify" ? "GitHub Actions 验证" : "自动检查",
