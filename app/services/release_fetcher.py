@@ -13,8 +13,10 @@ Market never downloads the plugin package itself. Network failures retry once.
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import re
+import zipfile
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlparse
@@ -26,6 +28,7 @@ from app.errors.version_errors import ReleaseFetchError
 
 GITHUB_API_BASE = "https://api.github.com"
 MAX_EVIDENCE_BYTES = 64 * 1024
+MAX_ACTION_EVIDENCE_ARTIFACT_BYTES = 128 * 1024
 DEFAULT_TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 RETRY_BACKOFF_SECONDS = 0.5
 ALLOWED_ASSET_SUFFIXES = (".neko-plugin", ".neko-bundle")
@@ -191,6 +194,18 @@ class ReleaseFetcher:
                     evidence=evidence,
                     release_tag=str(release_data.get("tag_name") or ""),
                 )
+                action_evidence = await self._download_run_evidence(
+                    client,
+                    owner=rel_owner,
+                    repo=rel_repo,
+                    run_id=evidence["workflow_run_id"],
+                    expected_plugin_id=expected_plugin_id,
+                )
+                if action_evidence != evidence:
+                    raise ReleaseFetchError(
+                        "release_publish_failed",
+                        "Release evidence 与可信 Actions artifact 不一致",
+                    )
                 verification_status = "passed"
                 verification_summary = "标准 GitHub Actions 发布证据已通过校验"
             else:
@@ -461,6 +476,127 @@ class ReleaseFetcher:
                 "market-evidence.json 未绑定标准 N.E.K.O release workflow",
             )
 
+    async def _download_run_evidence(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        owner: str,
+        repo: str,
+        run_id: int,
+        expected_plugin_id: str,
+    ) -> dict:
+        artifacts_url = (
+            f"{GITHUB_API_BASE}/repos/{owner}/{repo}/actions/runs/{run_id}/artifacts"
+        )
+        response = await self._request_with_retry(
+            client,
+            "GET",
+            artifacts_url,
+            headers=self._api_headers(),
+            params={"per_page": "100"},
+        )
+        if response.status_code >= 400:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "无法读取可信 Actions artifact",
+            )
+        try:
+            artifact_payload = response.json()
+            artifacts = artifact_payload.get("artifacts")
+            total_count = artifact_payload.get("total_count")
+        except (ValueError, AttributeError) as error:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "Actions artifact 元数据无效",
+            ) from error
+        if (
+            not isinstance(artifacts, list)
+            or not isinstance(total_count, int)
+            or total_count != len(artifacts)
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "Actions artifact 元数据不完整",
+            )
+        expected_name = f"{expected_plugin_id}-market-evidence"
+        matches = [
+            artifact
+            for artifact in artifacts
+            if isinstance(artifact, dict) and artifact.get("name") == expected_name
+        ]
+        if len(matches) != 1:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "可信 Actions artifact 缺失或不唯一",
+            )
+        artifact = matches[0]
+        artifact_id = artifact.get("id")
+        artifact_size = artifact.get("size_in_bytes")
+        if (
+            artifact.get("expired") is not False
+            or not isinstance(artifact_id, int)
+            or artifact_id < 1
+            or not isinstance(artifact_size, int)
+            or artifact_size < 1
+            or artifact_size > MAX_ACTION_EVIDENCE_ARTIFACT_BYTES
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "可信 Actions artifact 已过期或大小无效",
+            )
+
+        download_url = (
+            f"{GITHUB_API_BASE}/repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip"
+        )
+        archive_response = await self._request_with_retry(
+            client,
+            "GET",
+            download_url,
+            headers=self._api_headers(),
+        )
+        archive_bytes = archive_response.content
+        if (
+            archive_response.status_code >= 400
+            or len(archive_bytes) > MAX_ACTION_EVIDENCE_ARTIFACT_BYTES
+        ):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "无法下载可信 Actions artifact",
+            )
+        try:
+            with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+                files = [item for item in archive.infolist() if not item.is_dir()]
+                if (
+                    len(files) != 1
+                    or files[0].filename != "market-evidence.json"
+                    or files[0].file_size < 1
+                    or files[0].file_size > MAX_EVIDENCE_BYTES
+                ):
+                    raise ReleaseFetchError(
+                        "release_publish_failed",
+                        "可信 Actions artifact 内容无效",
+                    )
+                evidence_bytes = archive.read(files[0])
+            evidence = json.loads(evidence_bytes)
+        except ReleaseFetchError:
+            raise
+        except (
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+            ValueError,
+            zipfile.BadZipFile,
+        ) as error:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "可信 Actions artifact 内容无效",
+            ) from error
+        if not isinstance(evidence, dict):
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "可信 Actions artifact 内容无效",
+            )
+        return evidence
+
 
     async def _request_with_retry(
         self,
@@ -469,12 +605,18 @@ class ReleaseFetcher:
         url: str,
         *,
         headers: dict[str, str],
+        params: dict[str, str] | None = None,
     ) -> httpx.Response:
         """对幂等的 GitHub API GET 请求重试一次（5xx / 429 / 网络错误）。"""
         last_exc: Exception | None = None
         for attempt in range(2):
             try:
-                resp = await client.request(method, url, headers=headers)
+                resp = await client.request(
+                    method,
+                    url,
+                    headers=headers,
+                    params=params,
+                )
                 if resp.status_code in (429,) or resp.status_code >= 500:
                     if attempt == 0:
                         await asyncio.sleep(RETRY_BACKOFF_SECONDS)

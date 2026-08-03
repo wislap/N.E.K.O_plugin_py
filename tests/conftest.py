@@ -232,6 +232,8 @@ def mock_github_release():
     返回 (release_html_url, sha256_hex_lower)。
     """
     with respx.mock(assert_all_called=False) as router:
+        sequence = {"value": 0}
+
         def _factory(
             *,
             asset_bytes: bytes,
@@ -245,8 +247,13 @@ def mock_github_release():
             evidence_ref_type: str = "tag",
             evidence_ref_name: str | None = None,
             evidence_package_sha256: str | None = None,
+            action_artifact_package_sha256: str | None = None,
+            action_artifact_total_count: int = 1,
             include_evidence: bool = True,
         ) -> tuple[str, str]:
+            sequence["value"] += 1
+            workflow_run_id = 12345 + sequence["value"]
+            artifact_id = 9001 + sequence["value"]
             asset_name = asset_name or f"{repo}.neko-plugin"
             html_url = f"https://github.com/{owner}/{repo}/releases/tag/{tag}"
             asset_url = (
@@ -277,7 +284,7 @@ def mock_github_release():
                     "plugin_id": asset_name.removesuffix(".neko-plugin").removesuffix(".neko-bundle"),
                     "version": tag.removeprefix("v").removeprefix("V"),
                     "source_commit": target_commitish,
-                    "workflow_run_id": 12345,
+                    "workflow_run_id": workflow_run_id,
                     "neko_repository": "Project-N-E-K-O/N.E.K.O",
                     "neko_commit": verifier_commit,
                     "package": {
@@ -289,6 +296,23 @@ def mock_github_release():
                 },
                 sort_keys=True,
             ).encode()
+            action_evidence_payload = json.loads(evidence)
+            if action_artifact_package_sha256 is not None:
+                action_evidence_payload["package"]["sha256"] = (
+                    action_artifact_package_sha256
+                )
+            action_evidence = json.dumps(
+                action_evidence_payload,
+                sort_keys=True,
+            ).encode()
+            action_artifact_buffer = io.BytesIO()
+            with zipfile.ZipFile(
+                action_artifact_buffer,
+                "w",
+                compression=zipfile.ZIP_DEFLATED,
+            ) as archive:
+                archive.writestr("market-evidence.json", action_evidence)
+            action_artifact = action_artifact_buffer.getvalue()
             assets = [
                 {
                     "name": asset_name,
@@ -333,7 +357,7 @@ def mock_github_release():
                     )
                 )
                 router.get(
-                    f"https://api.github.com/repos/{owner}/{repo}/actions/runs/12345"
+                    f"https://api.github.com/repos/{owner}/{repo}/actions/runs/{workflow_run_id}"
                 ).mock(
                     return_value=httpx.Response(
                         200,
@@ -354,6 +378,41 @@ def mock_github_release():
                                 }
                             ],
                         },
+                    )
+                )
+                artifact_url = (
+                    f"https://api.github.com/repos/{owner}/{repo}"
+                    f"/actions/artifacts/{artifact_id}/zip"
+                )
+                router.get(
+                    f"https://api.github.com/repos/{owner}/{repo}"
+                    f"/actions/runs/{workflow_run_id}/artifacts",
+                    params={"per_page": "100"},
+                ).mock(
+                    return_value=httpx.Response(
+                        200,
+                        json={
+                            "total_count": action_artifact_total_count,
+                            "artifacts": [
+                                {
+                                    "id": artifact_id,
+                                    "name": (
+                                        f"{asset_name.removesuffix('.neko-plugin').removesuffix('.neko-bundle')}"
+                                        "-market-evidence"
+                                    ),
+                                    "expired": False,
+                                    "size_in_bytes": len(action_artifact),
+                                    "archive_download_url": artifact_url,
+                                }
+                            ],
+                        },
+                    )
+                )
+                router.get(artifact_url).mock(
+                    return_value=httpx.Response(
+                        200,
+                        content=action_artifact,
+                        headers={"Content-Type": "application/zip"},
                     )
                 )
             return html_url, package_sha

@@ -121,19 +121,34 @@ class GitHubRepositoryPreviewService:
                 warnings.append("当前 commit 的 License 暂时无法读取")
 
             try:
-                workflow_response = await client.get(
+                workflow_file_response = await client.get(
                     f"/repos/{target.owner}/{target.repository}"
-                    "/actions/workflows/verify.yml"
+                    "/contents/.github/workflows/verify.yml",
+                    params={"ref": target.commit_sha},
                 )
-                if workflow_response.status_code == 404:
+                if workflow_file_response.status_code == 404:
                     workflow_status = "missing"
                 else:
-                    workflow_response.raise_for_status()
-                    workflow_status = (
-                        "available"
-                        if workflow_response.json().get("state") == "active"
-                        else "disabled"
+                    workflow_file_response.raise_for_status()
+                    workflow_file = workflow_file_response.json()
+                    if (
+                        not isinstance(workflow_file, dict)
+                        or workflow_file.get("type") != "file"
+                    ):
+                        raise ValueError("GitHub 返回了无效的 Verify CI 文件信息")
+                    workflow_response = await client.get(
+                        f"/repos/{target.owner}/{target.repository}"
+                        "/actions/workflows/verify.yml"
                     )
+                    if workflow_response.status_code == 404:
+                        workflow_status = "disabled"
+                    else:
+                        workflow_response.raise_for_status()
+                        workflow_status = (
+                            "available"
+                            if workflow_response.json().get("state") == "active"
+                            else "disabled"
+                        )
             except (httpx.HTTPError, ValueError):
                 warnings.append("标准 Verify CI 状态暂时无法读取，不影响手动投稿")
 

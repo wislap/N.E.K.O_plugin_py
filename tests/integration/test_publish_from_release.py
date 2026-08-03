@@ -131,6 +131,76 @@ async def test_publish_does_not_fallback_when_present_action_evidence_is_invalid
     assert response.json()["code"] == "release_publish_failed"
 
 
+async def test_publish_rejects_release_assets_replaced_after_the_successful_run(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mock_github_release,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "replaced_assets",
+        "replaced-assets@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/replaced_assets/replaced_assets",
+    )
+    token = await login(client, author.username)
+    release_url, _ = mock_github_release(
+        asset_bytes=build_zip_with_metadata(b"replacement package"),
+        tag="v1.0.0",
+        owner="replaced_assets",
+        repo="replaced_assets",
+        action_artifact_package_sha256="1" * 64,
+    )
+
+    response = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"release_url": release_url, "channel": "stable"},
+    )
+
+    assert response.status_code == 502
+    assert response.json()["code"] == "release_publish_failed"
+    assert "Actions artifact" in response.json()["detail"]
+
+
+async def test_publish_rejects_an_incomplete_action_artifact_listing(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mock_github_release,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "artifact_pagination",
+        "artifact-pagination@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/artifact_pagination/artifact_pagination",
+    )
+    token = await login(client, author.username)
+    release_url, _ = mock_github_release(
+        asset_bytes=build_zip_with_metadata(b"pagination package"),
+        tag="v1.0.0",
+        owner="artifact_pagination",
+        repo="artifact_pagination",
+        action_artifact_total_count=101,
+    )
+
+    response = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"release_url": release_url, "channel": "stable"},
+    )
+
+    assert response.status_code == 502
+    assert response.json()["code"] == "release_publish_failed"
+    assert "artifact 元数据" in response.json()["detail"]
+
+
 @pytest.mark.parametrize("workflow_event", ["push", "workflow_dispatch"])
 async def test_publish_from_release_rejects_branch_workflow_run(
     client: AsyncClient,

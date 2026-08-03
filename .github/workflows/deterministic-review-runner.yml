@@ -1,82 +1,30 @@
-name: Plugin GitHub Action verification contract
+name: Market backend contracts
 
 on:
   pull_request:
     paths:
       - ".github/workflows/deterministic-review-runner.yml"
-      - "alembic/versions/20260719_0001_review_evidence_foundation.py"
-      - "alembic/versions/20260719_0002_review_job_orchestration.py"
-      - "alembic/versions/20260719_0004_review_check_matrix.py"
-      - "alembic/versions/20260719_0005_review_worker_presence.py"
-      - "alembic/versions/20260802_0001_github_action_verification.py"
-      - "app/models/review_evidence.py"
-      - "app/models/review_job.py"
-      - "app/models/review_check.py"
-      - "app/models/review_worker.py"
-      - "app/routers/admin/review.py"
-      - "app/schemas/review_job.py"
-      - "app/schemas/review_check.py"
-      - "app/schemas/review_operations.py"
-      - "app/services/github_plugin_verification.py"
-      - "app/services/review_runner.py"
-      - "app/services/review_evidence_service.py"
-      - "app/services/review_check_catalog.py"
-      - "app/services/review_check_matrix.py"
-      - "app/services/review_approval_policy.py"
-      - "app/services/review_operations_service.py"
-      - "app/services/review_worker_presence_service.py"
-      - "app/services/review_job_service.py"
-      - "app/services/review_job_worker.py"
+      - "alembic/**"
+      - "app/**"
       - "Dockerfile.review-worker.prod"
       - "docker-compose.prod.yml"
+      - "pyproject.toml"
+      - "requirements.txt"
       - "scripts/run_review_worker.py"
-      - "tests/test_github_plugin_verification.py"
-      - "tests/test_review_evidence.py"
-      - "tests/test_review_evidence_migration.py"
-      - "tests/test_review_jobs.py"
-      - "tests/test_review_check_matrix.py"
-      - "tests/test_review_operations.py"
-      - "tests/test_review_worker_cli.py"
-      - "tests/test_production_review_worker.py"
+      - "tests/**"
       - "uv.lock"
   push:
     branches: [main]
     paths:
       - ".github/workflows/deterministic-review-runner.yml"
-      - "alembic/versions/20260719_0001_review_evidence_foundation.py"
-      - "alembic/versions/20260719_0002_review_job_orchestration.py"
-      - "alembic/versions/20260719_0004_review_check_matrix.py"
-      - "alembic/versions/20260719_0005_review_worker_presence.py"
-      - "alembic/versions/20260802_0001_github_action_verification.py"
-      - "app/models/review_evidence.py"
-      - "app/models/review_job.py"
-      - "app/models/review_check.py"
-      - "app/models/review_worker.py"
-      - "app/routers/admin/review.py"
-      - "app/schemas/review_job.py"
-      - "app/schemas/review_check.py"
-      - "app/schemas/review_operations.py"
-      - "app/services/github_plugin_verification.py"
-      - "app/services/review_runner.py"
-      - "app/services/review_evidence_service.py"
-      - "app/services/review_check_catalog.py"
-      - "app/services/review_check_matrix.py"
-      - "app/services/review_approval_policy.py"
-      - "app/services/review_operations_service.py"
-      - "app/services/review_worker_presence_service.py"
-      - "app/services/review_job_service.py"
-      - "app/services/review_job_worker.py"
+      - "alembic/**"
+      - "app/**"
       - "Dockerfile.review-worker.prod"
       - "docker-compose.prod.yml"
+      - "pyproject.toml"
+      - "requirements.txt"
       - "scripts/run_review_worker.py"
-      - "tests/test_github_plugin_verification.py"
-      - "tests/test_review_evidence.py"
-      - "tests/test_review_evidence_migration.py"
-      - "tests/test_review_jobs.py"
-      - "tests/test_review_check_matrix.py"
-      - "tests/test_review_operations.py"
-      - "tests/test_review_worker_cli.py"
-      - "tests/test_production_review_worker.py"
+      - "tests/**"
       - "uv.lock"
   workflow_dispatch:
 
@@ -103,17 +51,8 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --frozen --dev
 
-      - name: Verify GitHub Action evidence contracts
-        run: >-
-          uv run pytest -q
-          tests/test_github_plugin_verification.py
-          tests/test_review_evidence.py
-          tests/test_review_evidence_migration.py
-          tests/test_review_jobs.py
-          tests/test_review_check_matrix.py
-          tests/test_review_operations.py
-          tests/test_review_worker_cli.py
-          tests/test_production_review_worker.py
+      - name: Verify backend contracts
+        run: uv run pytest -q
 
       - name: Build the dedicated production review worker
         run: |

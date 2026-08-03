@@ -355,7 +355,7 @@ draft → submitted → in_review → closed
 
 当前版本以人工审核员作出最终结论，并通过统一审核门禁组合检查矩阵与人工审核意见。生产 catalog 注册 `plugin.verify`：插件仓库可以在 `.github/workflows/verify.yml` 中调用 N.E.K.O 的可复用验证 workflow，在 GitHub Actions 中执行 Ruff、CLI 契约检查和构建。Market worker 只通过 GitHub API 查询精确 commit 的标准 workflow run，并把结果写成不可变 evidence；不会 checkout 投稿仓库、运行 Ruff 或挂载 Docker socket。缺少、停用该 Workflow，或当前 commit 在有限轮询后仍未运行时进入带警告的人工审核；明确的 GitHub 瞬时故障会在同一任务上有限重试，默认最多尝试 10 次、间隔 60 秒。历史 `python.ruff` evidence 保留但不再是当前门禁。
 
-版本发布同样不强制标准 Action evidence。Market 只读取 GitHub Release 元数据和 GitHub 提供的资产 SHA-256，不下载插件包；有标准 evidence 时严格校验，没有 evidence 时允许发布并记录为“未自动验证”。如果 Release 已附带 evidence 但 evidence 无效，则拒绝发布，不会静默回退。
+版本发布同样不强制标准 Action evidence。Market 只读取 GitHub Release 元数据、GitHub 提供的资产 SHA-256，以及小型 evidence，不下载插件包；有标准 evidence 时，还会从其声明的成功 workflow run 读取不可变 Actions artifact，并要求其中 evidence 与 Release evidence 完全一致。没有 evidence 时允许发布并记录为“未自动验证”；如果 Release 已附带 evidence 但 evidence 无法绑定该 run、已过期或内容无效，则拒绝发布，不会静默回退。
 
 审核历史采用有界保留：每个快照至少保留最近 3 次证据，已批准快照证据永久保留；终态任务和其余证据分别按配置的天数清理。
 

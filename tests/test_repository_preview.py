@@ -72,6 +72,15 @@ keywords = ["weather", "travel"]
             )
         )
         github.get(
+            "https://api.github.com/repos/alice/n.e.k.o_plugin_lifekit/contents/.github/workflows/verify.yml",
+            params={"ref": commit_sha},
+        ).mock(
+            return_value=httpx.Response(
+                200,
+                json={"type": "file", "size": 1024},
+            )
+        )
+        github.get(
             "https://api.github.com/repos/alice/n.e.k.o_plugin_lifekit/actions/workflows/verify.yml"
         ).mock(return_value=httpx.Response(200, json={"state": "active"}))
 
@@ -149,9 +158,9 @@ async def test_invalid_plugin_toml_degrades_to_manual_fields_instead_of_failing(
             params={"ref": commit_sha},
         ).mock(return_value=httpx.Response(404))
         github.get(
-            "https://api.github.com/repos/alice/n.e.k.o_plugin_fallback/actions/workflows/verify.yml"
+            "https://api.github.com/repos/alice/n.e.k.o_plugin_fallback/contents/.github/workflows/verify.yml",
+            params={"ref": commit_sha},
         ).mock(return_value=httpx.Response(404))
-
         response = await client.post(
             "/api/v1/review/submissions/repository-preview",
             headers={"Authorization": f"Bearer {token}"},
@@ -167,6 +176,64 @@ async def test_invalid_plugin_toml_degrades_to_manual_fields_instead_of_failing(
     assert preview["description"] == "Use this repository description"
     assert preview["workflow_status"] == "missing"
     assert preview["warnings"]
+
+
+async def test_preview_does_not_claim_current_workflow_for_a_commit_without_it(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    author = await create_test_user(
+        db_session,
+        "historical_preview_author",
+        "historical-preview-author@example.com",
+    )
+    token = await login(client, author.username)
+    commit_sha = "c" * 40
+
+    with respx.mock(assert_all_called=False) as github:
+        github.get(
+            "https://api.github.com/repos/alice/n.e.k.o_plugin_history"
+        ).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "default_branch": "main",
+                    "private": False,
+                    "description": "Historical plugin",
+                },
+            )
+        )
+        github.get(
+            "https://api.github.com/repos/alice/n.e.k.o_plugin_history/commits/v1"
+        ).mock(return_value=httpx.Response(200, json={"sha": commit_sha}))
+        github.get(
+            "https://api.github.com/repos/alice/n.e.k.o_plugin_history/contents/plugin.toml",
+            params={"ref": commit_sha},
+        ).mock(return_value=httpx.Response(404))
+        github.get(
+            "https://api.github.com/repos/alice/n.e.k.o_plugin_history/license",
+            params={"ref": commit_sha},
+        ).mock(return_value=httpx.Response(404))
+        github.get(
+            "https://api.github.com/repos/alice/n.e.k.o_plugin_history/contents/.github/workflows/verify.yml",
+            params={"ref": commit_sha},
+        ).mock(return_value=httpx.Response(404))
+        github.get(
+            "https://api.github.com/repos/alice/n.e.k.o_plugin_history/actions/workflows/verify.yml"
+        ).mock(return_value=httpx.Response(200, json={"state": "active"}))
+
+        response = await client.post(
+            "/api/v1/review/submissions/repository-preview",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "repo_url": "https://github.com/alice/n.e.k.o_plugin_history",
+                "submitted_ref": "v1",
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["resolved_commit"] == commit_sha
+    assert response.json()["workflow_status"] == "missing"
 
 
 async def test_private_repository_preview_is_rejected_before_reading_contents(
