@@ -248,6 +248,17 @@ class ReviewJobWorker:
             )
         except ReviewJobLeaseLost:
             return None
+        except Exception as error:
+            return await self._fail(
+                db,
+                job_id=job_id,
+                lease_token=lease_token,
+                message=(
+                    f"{type(error).__name__}: failed to persist review result"
+                ),
+                diagnostic_code="review_persistence_failed",
+                details_url=report.details_url,
+            )
 
     async def _fail(
         self,

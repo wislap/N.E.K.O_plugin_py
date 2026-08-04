@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   reviewCheckAction,
+  reviewCheckBadgePresentation,
   reviewCheckConclusionPresentation,
   reviewCheckExecutionPresentation,
   reviewCheckRetryPresentation
@@ -15,6 +16,18 @@ test("check matrix distinguishes execution state from check conclusion", () => {
   assert.equal(reviewCheckConclusionPresentation("waived").label, "已豁免");
   assert.equal(reviewCheckConclusionPresentation("stale").label, "结果已过期");
   assert.equal(reviewCheckConclusionPresentation(null).label, "尚无结论");
+});
+
+test("check matrix badges identify a retained conclusion during reread", () => {
+  const presentation = reviewCheckBadgePresentation({
+    check_id: "plugin.verify",
+    execution_state: "running",
+    conclusion: "passed",
+    finding_count: 0,
+  });
+
+  assert.equal(presentation.execution.label, "重新读取中");
+  assert.equal(presentation.conclusion.label, "上次通过");
 });
 
 test("only active checks disable their per-row run action", () => {

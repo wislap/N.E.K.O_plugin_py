@@ -1,14 +1,9 @@
 import { ExternalLink, LoaderCircle, Play, RotateCcw, TableProperties } from "lucide-react";
 import {
   reviewCheckAction,
-  reviewCheckConclusionPresentation,
-  reviewCheckExecutionPresentation,
+  reviewCheckBadgePresentation,
   reviewCheckRetryPresentation
 } from "@/admin/reviewCheckPresentation";
-import {
-  isDegradedPluginVerification,
-  presentVerificationCheck,
-} from "@/lib/submission-review-presentation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -49,20 +44,12 @@ export function ReviewCheckMatrixPanel({
         {matrix?.checks.map((check) => {
           const action = reviewCheckAction(check.execution_state, check.conclusion);
           const retry = reviewCheckRetryPresentation(check);
-          const diagnostic = presentVerificationCheck(check);
-          const verificationDegraded = isDegradedPluginVerification(check);
-          const execution = verificationDegraded
-            ? {
-                label: "状态已读取",
-                className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
-              }
-            : reviewCheckExecutionPresentation(check.execution_state);
-          const conclusion = verificationDegraded
-            ? {
-                label: "未自动验证",
-                className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
-              }
-            : reviewCheckConclusionPresentation(check.conclusion);
+          const {
+            diagnostic,
+            verificationDegraded,
+            execution,
+            conclusion,
+          } = reviewCheckBadgePresentation(check);
           const optionalVerification = check.check_id === "plugin.verify";
           const pending = pendingCheckId === check.check_id;
           return (

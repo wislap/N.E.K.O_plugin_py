@@ -57,7 +57,7 @@ class ReviewJob(Base):
         Integer,
         ForeignKey("plugin_review_evidence_runs.id", ondelete="SET NULL"),
         nullable=True,
-        unique=True,
+        index=True,
     )
     status = Column(
         Enum(ReviewJobStatus),

@@ -149,3 +149,39 @@ async def test_shutdown_interrupts_an_idle_poll_without_claiming_work_again():
     assert await asyncio.wait_for(task, timeout=1) == 0
     assert worker.calls == 1
     assert presence.offline == ["worker-under-test"]
+
+
+async def test_daemon_continues_after_one_unexpected_job_error():
+    stop_event = asyncio.Event()
+
+    class FailingOnceWorker:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.current_job_id: int | None = None
+
+        async def run_once(self, _database: object, *, worker_id: str) -> None:
+            assert worker_id == "worker-under-test"
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("unexpected completion failure")
+            stop_event.set()
+
+    args = worker_args()
+    args.poll_seconds = 0.01
+    worker = FailingOnceWorker()
+    presence = FakePresenceService()
+
+    result = await asyncio.wait_for(
+        run(
+            args,
+            worker=worker,  # type: ignore[arg-type]
+            session_factory=FakeSessionContext,
+            stop_event=stop_event,
+            presence_service=presence,  # type: ignore[arg-type]
+        ),
+        timeout=1,
+    )
+
+    assert result == 0
+    assert worker.calls == 2
+    assert presence.offline == ["worker-under-test"]

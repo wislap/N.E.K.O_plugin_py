@@ -101,8 +101,34 @@ async def run(
         while not stop_event.is_set():
             if heartbeat_task.done():
                 heartbeat_task.result()
-            async with session_factory() as database:
-                job = await worker.run_once(database, worker_id=args.worker_id)
+            try:
+                async with session_factory() as database:
+                    job = await worker.run_once(
+                        database,
+                        worker_id=args.worker_id,
+                    )
+            except Exception as error:
+                print(
+                    json.dumps(
+                        {
+                            "event": "review_worker_job_error",
+                            "error_type": type(error).__name__,
+                        },
+                        sort_keys=True,
+                    ),
+                    file=sys.stderr,
+                    flush=True,
+                )
+                if args.once:
+                    return 2
+                try:
+                    await asyncio.wait_for(
+                        stop_event.wait(),
+                        timeout=args.poll_seconds,
+                    )
+                except TimeoutError:
+                    pass
+                continue
             if job is not None:
                 print(
                     json.dumps(
