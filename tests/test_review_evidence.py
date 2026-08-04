@@ -290,7 +290,11 @@ async def test_new_snapshot_does_not_inherit_previous_evidence(
     revision = await client.post(
         f"/api/v1/review/submissions/{submission_id}/revision",
         headers=auth("revision_owner"),
-        json={"resolved_commit": "f" * 40, "note": "new snapshot"},
+        json={
+            "base_snapshot_id": first_snapshot_id,
+            "resolved_commit": "f" * 40,
+            "note": "new snapshot",
+        },
     )
     assert revision.status_code == 200
     second_snapshot_id = revision.json()["current_snapshot_id"]

@@ -73,7 +73,37 @@ class ReviewCheckMatrixService:
             return {}
         definitions = self.catalog.all()
         check_ids = [definition.check_id for definition in definitions]
-        snapshot_ids = [snapshot.id for snapshot in snapshots]
+        submission_ids = {snapshot.submission_id for snapshot in snapshots}
+        repository_snapshots = list(
+            await db.scalars(
+                select(PluginSubmissionSnapshot).where(
+                    PluginSubmissionSnapshot.submission_id.in_(submission_ids)
+                )
+            )
+        )
+
+        def target_key(snapshot: PluginSubmissionSnapshot) -> tuple[object, ...]:
+            return (
+                snapshot.submission_id,
+                (snapshot.repo_owner or "").lower(),
+                (snapshot.repo_name or "").lower(),
+                (snapshot.resolved_commit or "").lower(),
+            )
+
+        source_ids_by_snapshot = {
+            snapshot.id: {
+                candidate.id
+                for candidate in repository_snapshots
+                if target_key(candidate) == target_key(snapshot)
+                and candidate.revision_number <= snapshot.revision_number
+            }
+            for snapshot in snapshots
+        }
+        source_snapshot_ids = {
+            source_id
+            for source_ids in source_ids_by_snapshot.values()
+            for source_id in source_ids
+        }
         ranked_jobs = (
             select(
                 ReviewJob.id.label("job_id"),
@@ -85,7 +115,7 @@ class ReviewCheckMatrixService:
                 .label("rank"),
             )
             .where(
-                ReviewJob.snapshot_id.in_(snapshot_ids),
+                ReviewJob.snapshot_id.in_(source_snapshot_ids),
                 ReviewJob.check_id.in_(check_ids),
             )
             .subquery()
@@ -117,7 +147,7 @@ class ReviewCheckMatrixService:
                 .label("rank"),
             )
             .where(
-                ReviewEvidenceRun.snapshot_id.in_(snapshot_ids),
+                ReviewEvidenceRun.snapshot_id.in_(source_snapshot_ids),
                 ReviewEvidenceRun.check_id.in_(check_ids),
             )
             .subquery()
@@ -141,7 +171,9 @@ class ReviewCheckMatrixService:
                 )
             )
         )
-        latest_jobs = {(job.snapshot_id, job.check_id): job for job in jobs}
+        latest_jobs_by_source = {
+            (job.snapshot_id, job.check_id): job for job in jobs
+        }
         latest_evidence: dict[tuple[int, str], ReviewEvidenceRun] = {}
         for evidence in evidence_runs:
             latest_evidence.setdefault(
@@ -149,15 +181,35 @@ class ReviewCheckMatrixService:
                 evidence,
             )
         evidence_by_id = {evidence.id: evidence for evidence in evidence_runs}
-        candidates = {
-            (snapshot.id, definition.check_id): self._candidate(
-                latest_jobs.get((snapshot.id, definition.check_id)),
-                latest_evidence.get((snapshot.id, definition.check_id)),
-                evidence_by_id,
-            )
-            for snapshot in snapshots
-            for definition in definitions
-        }
+        candidates = {}
+        for snapshot in snapshots:
+            source_ids = source_ids_by_snapshot[snapshot.id]
+            for definition in definitions:
+                relevant_jobs = [
+                    latest_jobs_by_source[(source_id, definition.check_id)]
+                    for source_id in source_ids
+                    if (source_id, definition.check_id) in latest_jobs_by_source
+                ]
+                latest_job = max(
+                    relevant_jobs,
+                    key=lambda job: (job.created_at, job.id),
+                    default=None,
+                )
+                relevant_evidence = [
+                    latest_evidence[(source_id, definition.check_id)]
+                    for source_id in source_ids
+                    if (source_id, definition.check_id) in latest_evidence
+                ]
+                newest_evidence = max(
+                    relevant_evidence,
+                    key=lambda run: (run.completed_at, run.id),
+                    default=None,
+                )
+                candidates[(snapshot.id, definition.check_id)] = self._candidate(
+                    latest_job,
+                    newest_evidence,
+                    evidence_by_id,
+                )
         selected_evidence_ids = {
             candidate.evidence.id
             for candidate in candidates.values()

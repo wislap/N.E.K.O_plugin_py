@@ -24,6 +24,7 @@ from app.schemas.submission_review_visibility import (
     AuthorReviewEvidenceCollection,
     AuthorReviewEvidenceRun,
 )
+from app.schemas.submission_workspace import SubmissionWorkspace
 from app.services.review_check_matrix import review_check_matrix_service
 from app.services.repository_preview_service import repository_preview_service
 from app.services.review_evidence_service import review_evidence_service
@@ -32,9 +33,11 @@ from app.services.review_job_service import review_job_service
 from app.services.review_timeline_service import review_timeline_service
 from app.services.submission_review_service import (
     OpenSubmissionExistsError,
+    StaleSubmissionRevisionError,
     SubmissionFilters,
     SubmissionReviewService,
 )
+from app.services.submission_workspace_service import submission_workspace_service
 
 router = APIRouter(prefix="/review/submissions", tags=["review-submissions"])
 service = SubmissionReviewService()
@@ -130,20 +133,50 @@ async def get_submission_detail(
     return (await service.enrich_submissions_with_progress(db, [submission]))[0]
 
 
-@router.get("/{submission_id}/timeline", response_model=list[ReviewTimelineItem])
-async def get_submission_timeline(
+@router.get("/{submission_id}/workspace", response_model=SubmissionWorkspace)
+async def get_submission_workspace(
     submission_id: int,
-    limit: int = Query(200, ge=1, le=200),
+    activity_cursor: str | None = Query(None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     submission = await _require_owned_submission(db, submission_id, current_user)
-    return await review_timeline_service.list_for_submission(
-        db,
-        submission=submission,
-        include_internal_details=False,
-        limit=limit,
+    matrix = (
+        await review_check_matrix_service.evaluate(db, snapshot=submission.current_snapshot)
+        if submission.current_snapshot is not None
+        else None
     )
+    enriched = service.enrich_submission_with_progress(submission, matrix)
+    try:
+        return await submission_workspace_service.build(
+            db,
+            submission=enriched,
+            evaluated_matrix=matrix,
+            activity_cursor=activity_cursor,
+        )
+    except ValueError as error:
+        raise _bad_request(error)
+
+
+@router.get("/{submission_id}/timeline", response_model=list[ReviewTimelineItem])
+async def get_submission_timeline(
+    submission_id: int,
+    limit: int = Query(200, ge=1, le=200),
+    cursor: str | None = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    submission = await _require_owned_submission(db, submission_id, current_user)
+    try:
+        return await review_timeline_service.list_for_submission(
+            db,
+            submission=submission,
+            include_internal_details=False,
+            limit=limit,
+            cursor=cursor,
+        )
+    except ValueError as error:
+        raise _bad_request(error)
 
 
 @router.get(
@@ -233,9 +266,13 @@ async def get_owned_snapshot_review_evidence(
     )
     if snapshot is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
-    runs = await review_evidence_service.list_for_snapshot(db, snapshot.id)
+    source_snapshot_id, reuse_reason, runs = (
+        await review_evidence_service.list_for_target(db, snapshot)
+    )
     return AuthorReviewEvidenceCollection(
         snapshot_id=snapshot.id,
+        source_snapshot_id=source_snapshot_id,
+        reuse_reason=reuse_reason,
         commit_sha=snapshot.resolved_commit,
         runs=[AuthorReviewEvidenceRun.model_validate(run) for run in runs],
     )
@@ -297,6 +334,8 @@ async def create_submission_revision(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
         setattr(detail, "events", events)
         return (await service.enrich_submissions_with_progress(db, [detail]))[0]
+    except StaleSubmissionRevisionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 

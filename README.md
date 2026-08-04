@@ -502,7 +502,7 @@ Market 管理后台只负责本站成员列表和 `is_active` 访问开关。权
 - `PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN`: Market 调用 Profile Directory 的独立服务凭据，必须与 Servers 端配置一致；必须与 URL 同时配置或同时留空。
 - `GITHUB_TOKEN`: GitHub Personal Access Token（用于私有仓库）
 - `REVIEW_AUTO_ENQUEUE_ON_SUBMIT`: 首次正式提交后自动创建确定性审核任务，默认关闭。
-- `REVIEW_AUTO_ENQUEUE_ON_REVISION`: 带新仓库/ref/commit 的修订自动创建任务，默认关闭；仅修改说明不会重复执行。
+- 带新仓库/ref/commit 的 Revision 会始终创建审核任务；仅修改元数据时复用同一 commit 的证据，不重复执行。
 - `REVIEW_JOB_MAX_ATTEMPTS`: 基础设施瞬时故障的总尝试次数（包含首次执行），默认 10。
 - `REVIEW_JOB_RETRY_DELAY_SECONDS`: 自动重试间隔秒数，默认 60。
 - `REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS`: 当前 commit 暂无标准 Workflow run 时的短轮询总次数，默认 3；到期后转人工审核。

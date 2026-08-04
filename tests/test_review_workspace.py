@@ -144,7 +144,11 @@ async def test_review_handoffs_notify_only_the_concrete_responsible_user(
     revision = await client.post(
         f"/api/v1/review/submissions/{submitted['id']}/revision",
         headers=auth(owner_token),
-        json={"note": "已按意见修订"},
+        json={
+            "base_snapshot_id": submitted["current_snapshot_id"],
+            "description": f"{submitted['current_snapshot']['description']} 已修订。",
+            "note": "已按意见修订",
+        },
     )
     assert revision.status_code == 200
     restarted = await client.post(
@@ -799,6 +803,7 @@ async def test_owner_revision_supersedes_open_review_case(
         f"/api/v1/review/submissions/{submitted['id']}/revision",
         headers=auth(owner_token),
         json={
+            "base_snapshot_id": submitted["current_snapshot_id"],
             "description": "A plugin submitted through the new review workspace. README updated.",
             "submitted_ref": "fix-readme",
             "resolved_commit": "b" * 40,

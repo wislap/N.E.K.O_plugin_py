@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -162,6 +162,80 @@ class ReviewEvidenceService:
             )
         )
         return list(result.scalars().all())
+
+    async def list_for_target(
+        self,
+        db: AsyncSession,
+        snapshot: PluginSubmissionSnapshot,
+    ) -> tuple[int, str | None, list[ReviewEvidenceRun]]:
+        """Return the latest evidence for this immutable repository target.
+
+        Metadata-only revisions create a new snapshot without changing the
+        repository or commit. Their evidence remains bound to the snapshot
+        where it was recorded, while this read model explicitly projects that
+        evidence onto the equivalent current target.
+        """
+        source_snapshot_id = snapshot.id
+        if snapshot.resolved_commit and snapshot.repo_owner and snapshot.repo_name:
+            source_snapshot_id = (
+                await db.scalar(
+                    select(PluginSubmissionSnapshot.id)
+                    .join(
+                        ReviewEvidenceRun,
+                        ReviewEvidenceRun.snapshot_id == PluginSubmissionSnapshot.id,
+                    )
+                    .where(
+                        PluginSubmissionSnapshot.submission_id == snapshot.submission_id,
+                        PluginSubmissionSnapshot.revision_number
+                        <= snapshot.revision_number,
+                        func.lower(PluginSubmissionSnapshot.repo_owner)
+                        == snapshot.repo_owner.lower(),
+                        func.lower(PluginSubmissionSnapshot.repo_name)
+                        == snapshot.repo_name.lower(),
+                        func.lower(PluginSubmissionSnapshot.resolved_commit)
+                        == snapshot.resolved_commit.lower(),
+                    )
+                    .order_by(
+                        PluginSubmissionSnapshot.revision_number.desc(),
+                        PluginSubmissionSnapshot.id.desc(),
+                    )
+                    .limit(1)
+                )
+                or snapshot.id
+            )
+        reuse_reason = None
+        if source_snapshot_id != snapshot.id:
+            previous = await db.scalar(
+                select(PluginSubmissionSnapshot)
+                .where(
+                    PluginSubmissionSnapshot.submission_id
+                    == snapshot.submission_id,
+                    PluginSubmissionSnapshot.revision_number
+                    < snapshot.revision_number,
+                )
+                .order_by(
+                    PluginSubmissionSnapshot.revision_number.desc(),
+                    PluginSubmissionSnapshot.id.desc(),
+                )
+                .limit(1)
+            )
+            if previous is not None and self._target_key(previous) == self._target_key(
+                snapshot
+            ):
+                reuse_reason = "same_target_metadata_revision"
+        return (
+            source_snapshot_id,
+            reuse_reason,
+            await self.list_for_snapshot(db, source_snapshot_id),
+        )
+
+    @staticmethod
+    def _target_key(snapshot: PluginSubmissionSnapshot) -> tuple[str, str, str]:
+        return (
+            (snapshot.repo_owner or "").lower(),
+            (snapshot.repo_name or "").lower(),
+            (snapshot.resolved_commit or "").lower(),
+        )
 
     async def get_submission_snapshot(
         self,

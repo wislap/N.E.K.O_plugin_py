@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import String, and_, case, cast, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin_submission import (
@@ -89,7 +90,9 @@ class ReviewTimelineService:
         submission: PluginSubmission,
         include_internal_details: bool,
         limit: int = 200,
+        cursor: str | None = None,
     ) -> list[ReviewTimelineItem]:
+        cursor_key = self.decode_cursor(cursor) if cursor else None
         snapshot_ids = list(
             (
                 await db.scalars(
@@ -101,7 +104,14 @@ class ReviewTimelineService:
         )
         source_limit = limit + 1
         items: list[ReviewTimelineItem] = []
-        items.extend(await self._event_items(db, submission, limit=source_limit))
+        items.extend(
+            await self._event_items(
+                db,
+                submission,
+                limit=source_limit,
+                cursor_key=cursor_key,
+            )
+        )
         if snapshot_ids:
             items.extend(
                 await self._job_items(
@@ -110,6 +120,7 @@ class ReviewTimelineService:
                     snapshot_ids=snapshot_ids,
                     include_internal_details=include_internal_details,
                     limit=source_limit,
+                    cursor_key=cursor_key,
                 )
             )
             items.extend(
@@ -118,6 +129,7 @@ class ReviewTimelineService:
                     submission=submission,
                     snapshot_ids=snapshot_ids,
                     limit=source_limit,
+                    cursor_key=cursor_key,
                 )
             )
             items.extend(
@@ -126,16 +138,142 @@ class ReviewTimelineService:
                     submission=submission,
                     snapshot_ids=snapshot_ids,
                     limit=source_limit,
+                    cursor_key=cursor_key,
                 )
             )
         items.sort(
-            key=lambda item: (
-                item.occurred_at,
-                _SORT_ORDER[item.kind],
-                item.id,
-            )
+            key=self.sort_key
         )
+        if cursor_key is not None:
+            items = [
+                item
+                for item in items
+                if self.sort_key(item) < cursor_key
+            ]
         return items[-limit:]
+
+    @staticmethod
+    def sort_key(item: ReviewTimelineItem) -> tuple[datetime, int, str]:
+        return item.occurred_at, _SORT_ORDER[item.kind], item.id
+
+    @classmethod
+    def encode_cursor(cls, item: ReviewTimelineItem) -> str:
+        occurred_at, kind_order, item_id = cls.sort_key(item)
+        return f"{occurred_at.isoformat()}::{kind_order}::{item_id}"
+
+    @staticmethod
+    def decode_cursor(cursor: str) -> tuple[datetime, int, str]:
+        try:
+            occurred_at_raw, kind_order_raw, item_id = cursor.split("::", 2)
+            occurred_at = datetime.fromisoformat(occurred_at_raw)
+            kind_order = int(kind_order_raw)
+            if (
+                occurred_at.tzinfo is None
+                or kind_order not in _SORT_ORDER.values()
+                or not item_id
+            ):
+                raise ValueError
+        except (TypeError, ValueError) as error:
+            raise ValueError("无效的活动记录游标") from error
+        return occurred_at.astimezone(UTC), kind_order, item_id
+
+    @staticmethod
+    def _before_cursor_condition(
+        timestamp_column,
+        kind_order_column,
+        item_id_column,
+        cursor_key: tuple[datetime, int, str],
+    ):
+        cursor_time, cursor_kind_order, cursor_item_id = cursor_key
+        database_time = cursor_time.astimezone(UTC).replace(tzinfo=None)
+        return or_(
+            timestamp_column < database_time,
+            and_(
+                timestamp_column == database_time,
+                or_(
+                    kind_order_column < cursor_kind_order,
+                    and_(
+                        kind_order_column == cursor_kind_order,
+                        item_id_column < cursor_item_id,
+                    ),
+                ),
+            ),
+        )
+
+    async def count_for_submission(
+        self,
+        db: AsyncSession,
+        *,
+        submission: PluginSubmission,
+        snapshot_ids: Iterable[int] | None = None,
+    ) -> int:
+        resolved_snapshot_ids = list(snapshot_ids or ())
+        if snapshot_ids is None:
+            resolved_snapshot_ids = list(
+                (
+                    await db.scalars(
+                        select(PluginSubmissionSnapshot.id).where(
+                            PluginSubmissionSnapshot.submission_id == submission.id
+                        )
+                    )
+                ).all()
+            )
+        total = int(
+            await db.scalar(
+                select(func.count())
+                .select_from(PluginReviewEvent)
+                .where(PluginReviewEvent.submission_id == submission.id)
+            )
+            or 0
+        )
+        if not resolved_snapshot_ids:
+            return total
+
+        job_count, started_count, failed_count = (
+            await db.execute(
+                select(
+                    func.count(ReviewJob.id),
+                    func.sum(
+                        case((ReviewJob.started_at.is_not(None), 1), else_=0)
+                    ),
+                    func.sum(
+                        case(
+                            (ReviewJob.status == ReviewJobStatus.FAILED, 1),
+                            else_=0,
+                        )
+                    ),
+                ).where(ReviewJob.snapshot_id.in_(resolved_snapshot_ids))
+            )
+        ).one()
+        total += int(job_count or 0) + int(started_count or 0) + int(failed_count or 0)
+        total += int(
+            await db.scalar(
+                select(func.count())
+                .select_from(ReviewEvidenceRun)
+                .where(ReviewEvidenceRun.snapshot_id.in_(resolved_snapshot_ids))
+            )
+            or 0
+        )
+        waiver_count, revoked_count = (
+            await db.execute(
+                select(
+                    func.count(ReviewEvidenceWaiver.id),
+                    func.sum(
+                        case(
+                            (ReviewEvidenceWaiver.revoked_at.is_not(None), 1),
+                            else_=0,
+                        )
+                    ),
+                )
+                .join(
+                    ReviewEvidenceRun,
+                    ReviewEvidenceRun.id == ReviewEvidenceWaiver.evidence_run_id,
+                )
+                .where(ReviewEvidenceRun.snapshot_id.in_(resolved_snapshot_ids))
+            )
+        ).one()
+        total += int(waiver_count or 0) + int(revoked_count or 0)
+        return total
 
     async def _event_items(
         self,
@@ -143,15 +281,38 @@ class ReviewTimelineService:
         submission: PluginSubmission,
         *,
         limit: int,
+        cursor_key: tuple[datetime, int, str] | None,
     ) -> list[ReviewTimelineItem]:
+        conditions = [PluginReviewEvent.submission_id == submission.id]
+        kind_order = case(
+            *[
+                (
+                    PluginReviewEvent.event_type == event_type,
+                    _SORT_ORDER[kind],
+                )
+                for event_type, kind in _EVENT_KINDS.items()
+            ],
+            else_=0,
+        )
+        item_id = literal("event:") + cast(PluginReviewEvent.id, String)
+        if cursor_key is not None:
+            conditions.append(
+                self._before_cursor_condition(
+                    PluginReviewEvent.created_at,
+                    kind_order,
+                    item_id,
+                    cursor_key,
+                )
+            )
         events = list(
             (
                 await db.scalars(
                     select(PluginReviewEvent)
-                    .where(PluginReviewEvent.submission_id == submission.id)
+                    .where(*conditions)
                     .order_by(
                         PluginReviewEvent.created_at.desc(),
-                        PluginReviewEvent.id.desc(),
+                        kind_order.desc(),
+                        item_id.desc(),
                     )
                     .limit(limit)
                 )
@@ -167,13 +328,64 @@ class ReviewTimelineService:
         snapshot_ids: Iterable[int],
         include_internal_details: bool,
         limit: int,
+        cursor_key: tuple[datetime, int, str] | None,
     ) -> list[ReviewTimelineItem]:
+        queued_conditions = [ReviewJob.snapshot_id.in_(snapshot_ids)]
+        started_conditions = [
+            ReviewJob.snapshot_id.in_(snapshot_ids),
+            ReviewJob.started_at.is_not(None),
+        ]
+        failed_conditions = [
+            ReviewJob.snapshot_id.in_(snapshot_ids),
+            ReviewJob.status == ReviewJobStatus.FAILED,
+        ]
+        queued_item_id = (
+            literal("job:")
+            + cast(ReviewJob.id, String)
+            + literal(":queued")
+        )
+        started_item_id = (
+            literal("job:")
+            + cast(ReviewJob.id, String)
+            + literal(":started")
+        )
+        failed_item_id = (
+            literal("job:")
+            + cast(ReviewJob.id, String)
+            + literal(":failed")
+        )
+        failed_at = func.coalesce(ReviewJob.completed_at, ReviewJob.updated_at)
+        if cursor_key is not None:
+            queued_conditions.append(
+                self._before_cursor_condition(
+                    ReviewJob.created_at,
+                    _SORT_ORDER[ReviewTimelineKind.CHECK_QUEUED],
+                    queued_item_id,
+                    cursor_key,
+                )
+            )
+            started_conditions.append(
+                self._before_cursor_condition(
+                    ReviewJob.started_at,
+                    _SORT_ORDER[ReviewTimelineKind.CHECK_STARTED],
+                    started_item_id,
+                    cursor_key,
+                )
+            )
+            failed_conditions.append(
+                self._before_cursor_condition(
+                    failed_at,
+                    _SORT_ORDER[ReviewTimelineKind.CHECK_FAILED],
+                    failed_item_id,
+                    cursor_key,
+                )
+            )
         queued_jobs = list(
             (
                 await db.scalars(
                     select(ReviewJob)
-                    .where(ReviewJob.snapshot_id.in_(snapshot_ids))
-                    .order_by(ReviewJob.created_at.desc(), ReviewJob.id.desc())
+                    .where(*queued_conditions)
+                    .order_by(ReviewJob.created_at.desc(), queued_item_id.desc())
                     .limit(limit)
                 )
             ).all()
@@ -182,11 +394,8 @@ class ReviewTimelineService:
             (
                 await db.scalars(
                     select(ReviewJob)
-                    .where(
-                        ReviewJob.snapshot_id.in_(snapshot_ids),
-                        ReviewJob.started_at.is_not(None),
-                    )
-                    .order_by(ReviewJob.started_at.desc(), ReviewJob.id.desc())
+                    .where(*started_conditions)
+                    .order_by(ReviewJob.started_at.desc(), started_item_id.desc())
                     .limit(limit)
                 )
             ).all()
@@ -195,11 +404,8 @@ class ReviewTimelineService:
             (
                 await db.scalars(
                     select(ReviewJob)
-                    .where(
-                        ReviewJob.snapshot_id.in_(snapshot_ids),
-                        ReviewJob.status == ReviewJobStatus.FAILED,
-                    )
-                    .order_by(ReviewJob.completed_at.desc(), ReviewJob.id.desc())
+                    .where(*failed_conditions)
+                    .order_by(failed_at.desc(), failed_item_id.desc())
                     .limit(limit)
                 )
             ).all()
@@ -266,7 +472,23 @@ class ReviewTimelineService:
         submission: PluginSubmission,
         snapshot_ids: Iterable[int],
         limit: int,
+        cursor_key: tuple[datetime, int, str] | None,
     ) -> list[ReviewTimelineItem]:
+        conditions = [ReviewEvidenceRun.snapshot_id.in_(snapshot_ids)]
+        item_id = (
+            literal("evidence:")
+            + cast(ReviewEvidenceRun.id, String)
+            + literal(":completed")
+        )
+        if cursor_key is not None:
+            conditions.append(
+                self._before_cursor_condition(
+                    ReviewEvidenceRun.completed_at,
+                    _SORT_ORDER[ReviewTimelineKind.CHECK_COMPLETED],
+                    item_id,
+                    cursor_key,
+                )
+            )
         rows = (
             await db.execute(
                 select(ReviewEvidenceRun, func.count(ReviewEvidenceFinding.id))
@@ -274,11 +496,11 @@ class ReviewTimelineService:
                     ReviewEvidenceFinding,
                     ReviewEvidenceFinding.run_id == ReviewEvidenceRun.id,
                 )
-                .where(ReviewEvidenceRun.snapshot_id.in_(snapshot_ids))
+                .where(*conditions)
                 .group_by(ReviewEvidenceRun.id)
                 .order_by(
                     ReviewEvidenceRun.completed_at.desc(),
-                    ReviewEvidenceRun.id.desc(),
+                    item_id.desc(),
                 )
                 .limit(limit)
             )
@@ -317,7 +539,40 @@ class ReviewTimelineService:
         submission: PluginSubmission,
         snapshot_ids: Iterable[int],
         limit: int,
+        cursor_key: tuple[datetime, int, str] | None,
     ) -> list[ReviewTimelineItem]:
+        created_conditions = [ReviewEvidenceRun.snapshot_id.in_(snapshot_ids)]
+        revoked_conditions = [
+            ReviewEvidenceRun.snapshot_id.in_(snapshot_ids),
+            ReviewEvidenceWaiver.revoked_at.is_not(None),
+        ]
+        created_item_id = (
+            literal("waiver:")
+            + cast(ReviewEvidenceWaiver.id, String)
+            + literal(":created")
+        )
+        revoked_item_id = (
+            literal("waiver:")
+            + cast(ReviewEvidenceWaiver.id, String)
+            + literal(":revoked")
+        )
+        if cursor_key is not None:
+            created_conditions.append(
+                self._before_cursor_condition(
+                    ReviewEvidenceWaiver.created_at,
+                    _SORT_ORDER[ReviewTimelineKind.WAIVER_CREATED],
+                    created_item_id,
+                    cursor_key,
+                )
+            )
+            revoked_conditions.append(
+                self._before_cursor_condition(
+                    ReviewEvidenceWaiver.revoked_at,
+                    _SORT_ORDER[ReviewTimelineKind.WAIVER_REVOKED],
+                    revoked_item_id,
+                    cursor_key,
+                )
+            )
         created_rows = (
             await db.execute(
                 select(ReviewEvidenceWaiver, ReviewEvidenceRun)
@@ -325,10 +580,10 @@ class ReviewTimelineService:
                     ReviewEvidenceRun,
                     ReviewEvidenceRun.id == ReviewEvidenceWaiver.evidence_run_id,
                 )
-                .where(ReviewEvidenceRun.snapshot_id.in_(snapshot_ids))
+                .where(*created_conditions)
                 .order_by(
                     ReviewEvidenceWaiver.created_at.desc(),
-                    ReviewEvidenceWaiver.id.desc(),
+                    created_item_id.desc(),
                 )
                 .limit(limit)
             )
@@ -340,13 +595,10 @@ class ReviewTimelineService:
                     ReviewEvidenceRun,
                     ReviewEvidenceRun.id == ReviewEvidenceWaiver.evidence_run_id,
                 )
-                .where(
-                    ReviewEvidenceRun.snapshot_id.in_(snapshot_ids),
-                    ReviewEvidenceWaiver.revoked_at.is_not(None),
-                )
+                .where(*revoked_conditions)
                 .order_by(
                     ReviewEvidenceWaiver.revoked_at.desc(),
-                    ReviewEvidenceWaiver.id.desc(),
+                    revoked_item_id.desc(),
                 )
                 .limit(limit)
             )

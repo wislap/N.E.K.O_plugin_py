@@ -123,7 +123,11 @@ async def test_revision_diff_classifies_new_persistent_and_resolved_without_expo
     revision = await client.post(
         f"/api/v1/review/submissions/{submission_id}/revision",
         headers=auth(owner.username),
-        json={"resolved_commit": "b" * 40, "note": "fix one issue"},
+        json={
+            "base_snapshot_id": first_snapshot_id,
+            "resolved_commit": "b" * 40,
+            "note": "fix one issue",
+        },
     )
     assert revision.status_code == 200
     second_snapshot_id = revision.json()["current_snapshot_id"]
@@ -198,7 +202,11 @@ async def test_first_revision_and_unavailable_current_do_not_claim_findings_were
     revision = await client.post(
         f"/api/v1/review/submissions/{submission_id}/revision",
         headers=auth(owner.username),
-        json={"resolved_commit": "c" * 40, "note": "retry"},
+        json={
+            "base_snapshot_id": first_snapshot_id,
+            "resolved_commit": "c" * 40,
+            "note": "retry",
+        },
     )
     second_snapshot_id = revision.json()["current_snapshot_id"]
     second = await db_session.get(PluginSubmissionSnapshot, second_snapshot_id)
@@ -247,7 +255,11 @@ async def test_passing_revision_reports_all_previous_findings_as_resolved(
     revision = await client.post(
         f"/api/v1/review/submissions/{submission_id}/revision",
         headers=auth(owner.username),
-        json={"resolved_commit": "d" * 40, "note": "all fixed"},
+        json={
+            "base_snapshot_id": first_snapshot_id,
+            "resolved_commit": "d" * 40,
+            "note": "all fixed",
+        },
     )
     second_snapshot_id = revision.json()["current_snapshot_id"]
     second = await db_session.get(PluginSubmissionSnapshot, second_snapshot_id)

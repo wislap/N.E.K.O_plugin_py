@@ -50,7 +50,6 @@ class Settings(BaseSettings):
     # GitHub 配置
     GITHUB_TOKEN: Optional[str] = None
     REVIEW_AUTO_ENQUEUE_ON_SUBMIT: bool = False
-    REVIEW_AUTO_ENQUEUE_ON_REVISION: bool = False
     REVIEW_JOB_MAX_ATTEMPTS: int = 10
     REVIEW_JOB_RETRY_DELAY_SECONDS: int = 60
     REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS: int = 3

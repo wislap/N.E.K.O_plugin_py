@@ -43,7 +43,7 @@
 - 当前版本以不可变投稿快照、结构化评论和审核事件组成的人工审核流程为权威。
 - 已建立绑定可信提交 SHA 的标准化 GitHub Actions 审核证据记录与只读展示；插件仓库中的标准 Workflow 负责运行 Ruff、CLI 契约检查和构建。
 - 管理 API 只为不可变快照创建审核任务；独立 worker 通过带 lease 的持久队列读取 GitHub Actions 证据，Market 不 checkout 仓库、不运行 Ruff，也不接触 Git、Docker 或投稿代码。
-- AI Adapter、自动调度和统一批准门禁仍属于后续能力。
+- GitHub Actions 证据任务会在首次提交（可配置）和代码目标 Revision（固定启用）后进入持久队列；AI Adapter 和统一批准门禁仍属于后续能力。
 - 自动审核不得在 Market Web 进程中执行投稿代码，也不得绕过人工最终批准。
 
 #### 插件模块
