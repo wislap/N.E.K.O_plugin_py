@@ -58,6 +58,7 @@ def test_production_worker_shares_only_market_data(
     worker = compose["services"]["review-worker"]
 
     assert worker["build"]["dockerfile"] == "Dockerfile.review-worker.prod"
+    assert worker["build"]["args"]["APT_MIRROR"] == ""
     assert worker.get("ports", []) == []
     assert worker["read_only"] is True
     assert "ALL" in worker["cap_drop"]

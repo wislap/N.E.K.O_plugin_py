@@ -1,6 +1,7 @@
 FROM python:3.12-slim
 
 ARG PYPI_INDEX_URL=
+ARG APT_MIRROR=
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -9,7 +10,13 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 WORKDIR /app
 
-RUN apt-get update \
+RUN if [ -n "$APT_MIRROR" ]; then \
+        sed -i \
+            -e "s|http://deb.debian.org/debian-security|${APT_MIRROR}/debian-security|g" \
+            -e "s|http://deb.debian.org/debian|${APT_MIRROR}/debian|g" \
+            /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 

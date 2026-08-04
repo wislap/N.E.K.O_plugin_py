@@ -44,6 +44,7 @@ services:
       dockerfile: Dockerfile.review-worker.prod
       args:
         PYPI_INDEX_URL: ${PYPI_INDEX_URL:-}
+        APT_MIRROR: ${APT_MIRROR:-}
     env_file:
       - .env.production
     environment:
