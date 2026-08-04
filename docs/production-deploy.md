@@ -58,6 +58,9 @@ cp .env.production.example .env.production
 - Set `GITHUB_TOKEN` to avoid API rate limits and allow reading Actions metadata.
 - Keep `REVIEW_WORKER_ID` stable across restarts. Assign a unique value to each
   instance before horizontally scaling the worker service.
+- Set `APT_MIRROR` to a trusted Debian mirror root when the production host
+  cannot reliably reach `deb.debian.org`; it affects only the review-worker
+  image build and may be left empty elsewhere.
 - Set `REVIEW_AUTO_ENQUEUE_ON_SUBMIT=true` to queue GitHub Actions verification
   for initial submissions. Code-bearing revisions always queue verification;
   metadata-only revisions reuse evidence for the same immutable commit. The
