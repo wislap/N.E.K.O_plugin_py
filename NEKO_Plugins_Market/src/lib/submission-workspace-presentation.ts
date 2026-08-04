@@ -6,7 +6,8 @@ import type {
 } from "../services/reviewTimeline.js";
 
 export type SubmissionActivityPreset = "important" | "mine" | "system" | "all";
-export type SubmissionFeedbackMode = "current" | "history" | "all";
+export type SubmissionFeedbackMode =
+  "current" | "awaiting_recheck" | "resolved" | "historical" | "all";
 
 export interface SubmissionActivityGroup {
   id: string;
@@ -33,7 +34,119 @@ interface SubmissionFeedbackFilterItem {
   target_ref?: string | null;
   is_resolved: boolean;
   is_current_action: boolean;
+  disposition:
+    "current_action" | "awaiting_recheck" | "resolved" | "historical";
   search_text?: string | null;
+}
+
+const activityKindOrder: Record<ReviewTimelineKind, number> = {
+  draft_created: 10,
+  revision_created: 20,
+  submitted: 30,
+  check_queued: 40,
+  check_started: 50,
+  check_completed: 60,
+  check_failed: 60,
+  review_started: 70,
+  commented: 80,
+  comment_updated: 81,
+  comment_resolved: 82,
+  comment_reopened: 83,
+  waiver_created: 90,
+  waiver_revoked: 91,
+  approved: 100,
+  rejected: 100,
+  closed: 100,
+  reopened: 100,
+  withdrawn: 100,
+};
+
+const collapsibleActivityKinds = new Set<ReviewTimelineKind>([
+  "check_queued",
+  "check_started",
+  "check_completed",
+  "check_failed",
+]);
+
+function compareActivityItems(a: ReviewTimelineItem, b: ReviewTimelineItem) {
+  const timeDifference = Date.parse(a.occurred_at) - Date.parse(b.occurred_at);
+  if (timeDifference) return timeDifference;
+  const kindDifference = activityKindOrder[a.kind] - activityKindOrder[b.kind];
+  if (kindDifference) return kindDifference;
+  return a.id.localeCompare(b.id);
+}
+
+function groupSubmissionActivityItems(
+  items: ReviewTimelineItem[],
+): SubmissionActivityGroup[] {
+  const ordered = [
+    ...new Map(items.map((item) => [item.id, item])).values(),
+  ].sort(compareActivityItems);
+  const groupedItems: ReviewTimelineItem[][] = [];
+  const activeSegments = new Map<
+    string,
+    { resultSignature: string; groupIndex: number }
+  >();
+  for (const item of ordered) {
+    if (!collapsibleActivityKinds.has(item.kind)) {
+      groupedItems.push([item]);
+      continue;
+    }
+    const streamKey = JSON.stringify([
+      item.kind,
+      item.snapshot_id ?? null,
+      item.check_id ?? null,
+      item.actor_role,
+      item.next_actor ?? null,
+    ]);
+    const resultSignature = JSON.stringify([
+      item.outcome ?? null,
+      item.finding_count ?? null,
+    ]);
+    const active = activeSegments.get(streamKey);
+    if (active?.resultSignature === resultSignature) {
+      groupedItems[active.groupIndex].push(item);
+      continue;
+    }
+    groupedItems.push([item]);
+    activeSegments.set(streamKey, {
+      resultSignature,
+      groupIndex: groupedItems.length - 1,
+    });
+  }
+  return groupedItems
+    .map((groupItems) => {
+      const oldest = groupItems[0];
+      const newest = groupItems[groupItems.length - 1];
+      return {
+        id:
+          groupItems.length > 1 ? `group:${oldest.id}:${newest.id}` : newest.id,
+        importance:
+          newest.kind === "check_queued" || newest.kind === "check_started"
+            ? ("technical" as const)
+            : ("important" as const),
+        kind: newest.kind,
+        actor_role: newest.actor_role,
+        started_at: oldest.occurred_at,
+        ended_at: newest.occurred_at,
+        raw_count: groupItems.length,
+        items: groupItems,
+      };
+    })
+    .sort(
+      (a, b) =>
+        Date.parse(b.ended_at) - Date.parse(a.ended_at) ||
+        b.id.localeCompare(a.id),
+    );
+}
+
+export function mergeSubmissionActivityGroups(
+  current: SubmissionActivityGroup[],
+  older: SubmissionActivityGroup[],
+): SubmissionActivityGroup[] {
+  return groupSubmissionActivityItems(
+    [...current, ...older].flatMap((group) => group.items),
+  );
 }
 
 function normalizedQuery(value: string) {
@@ -104,8 +217,14 @@ export function filterSubmissionFeedback<
 ): T[] {
   const query = normalizedQuery(options.query);
   return feedback.filter((item) => {
-    if (options.mode === "current" && !item.is_current_action) return false;
-    if (options.mode === "history" && item.is_current_action) return false;
+    if (options.mode === "current" && item.disposition !== "current_action")
+      return false;
+    if (
+      options.mode !== "current" &&
+      options.mode !== "all" &&
+      item.disposition !== options.mode
+    )
+      return false;
     if (!query) return true;
     return `${item.body} ${item.target_ref ?? ""} ${item.search_text ?? ""}`
       .toLocaleLowerCase("zh-CN")

@@ -115,6 +115,26 @@ class SubmissionWorkspaceService:
         revision_by_snapshot = {
             item.id: item.revision_number for item in submission.snapshots
         }
+        latest_superseded_case_id = None
+        if (
+            submission.status != SubmissionStatus.CLOSED
+            and submission.current_review_case_id is None
+        ):
+            superseded_cases = (
+                review_case
+                for review_case in submission.review_cases
+                if review_case.decision == ReviewDecision.SUPERSEDED
+            )
+            latest_superseded_case = max(
+                superseded_cases,
+                key=lambda review_case: (
+                    revision_by_snapshot.get(review_case.snapshot_id, 0),
+                    review_case.id,
+                ),
+                default=None,
+            )
+            if latest_superseded_case is not None:
+                latest_superseded_case_id = latest_superseded_case.id
         for review_case in submission.review_cases:
             revision_number = revision_by_snapshot.get(review_case.snapshot_id, 1)
             superseding_revision = next(
@@ -136,9 +156,8 @@ class SubmissionWorkspaceService:
                 elif is_current_action:
                     disposition = SubmissionWorkspaceFeedbackDisposition.CURRENT_ACTION
                 elif (
-                    review_case.decision == ReviewDecision.SUPERSEDED
-                    and submission.status != SubmissionStatus.CLOSED
-                    and submission.current_review_case_id is None
+                    review_case.id == latest_superseded_case_id
+                    and review_case.decision == ReviewDecision.SUPERSEDED
                 ):
                     disposition = SubmissionWorkspaceFeedbackDisposition.AWAITING_RECHECK
                 else:

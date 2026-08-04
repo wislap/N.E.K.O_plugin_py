@@ -245,6 +245,55 @@ async def test_workspace_reports_when_older_activity_is_truncated(
     assert older_activity["total_raw_count"] == activity["total_raw_count"]
 
 
+async def test_activity_cursor_does_not_skip_large_same_timestamp_batches(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "workspace_activity_tie_owner",
+        "workspace-activity-tie-owner@example.com",
+    )
+    submitted = await create_submitted_review(client, owner.username)
+    occurred_at = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    events = [
+        PluginReviewEvent(
+            submission_id=submitted["id"],
+            actor_id=owner.id,
+            event_type=ReviewEventType.DRAFT_UPDATED,
+            payload={"sequence": index},
+            created_at=occurred_at,
+        )
+        for index in range(405)
+    ]
+    db_session.add_all(events)
+    await db_session.commit()
+    expected_ids = {f"event:{event.id}" for event in events}
+
+    cursor = None
+    loaded_ids: set[str] = set()
+    for _ in range(5):
+        response = await client.get(
+            f"/api/v1/review/submissions/{submitted['id']}/workspace",
+            headers=auth(owner.username),
+            params={"activity_cursor": cursor} if cursor else None,
+        )
+        assert response.status_code == 200
+        activity = response.json()["activity"]
+        page_ids = {
+            item["id"]
+            for group in activity["groups"]
+            for item in group["items"]
+        }
+        assert loaded_ids.isdisjoint(page_ids)
+        loaded_ids.update(page_ids)
+        cursor = activity["next_cursor"]
+        if not activity["has_more"]:
+            break
+
+    assert expected_ids <= loaded_ids
+
+
 async def test_previous_revision_feedback_is_visible_without_becoming_a_new_author_task(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -353,6 +402,41 @@ async def test_previous_revision_feedback_is_visible_without_becoming_a_new_auth
     assert historical_feedback["disposition"] == "historical"
     assert historical_feedback["actionable"] is False
     assert historical_feedback["superseded_by_revision"] is None
+
+    second_comment = await client.post(
+        f"/api/v1/admin/review/cases/{recheck.json()['current_review_case_id']}/comments",
+        headers=auth(reviewer.username),
+        json={
+            "severity": "major",
+            "target_area": "metadata",
+            "target_ref": "plugin.json",
+            "body": "请补充第二轮元数据说明。",
+        },
+    )
+    assert second_comment.status_code == 201
+    third_revision = await client.post(
+        f"/api/v1/review/submissions/{submitted['id']}/revision",
+        headers=auth(owner.username),
+        json={
+            "base_snapshot_id": revision.json()["current_snapshot_id"],
+            "description": "第三轮补充元数据说明。",
+            "note": "处理第二轮意见。",
+        },
+    )
+    assert third_revision.status_code == 200
+    third_workspace_response = await client.get(
+        f"/api/v1/review/submissions/{submitted['id']}/workspace",
+        headers=auth(owner.username),
+    )
+    assert third_workspace_response.status_code == 200
+    feedback_by_id = {
+        item["id"]: item for item in third_workspace_response.json()["feedback"]
+    }
+    assert feedback_by_id[comment.json()["id"]]["disposition"] == "historical"
+    assert (
+        feedback_by_id[second_comment.json()["id"]]["disposition"]
+        == "awaiting_recheck"
+    )
 
 
 async def test_activity_folding_preserves_result_transitions_and_unique_group_ids():

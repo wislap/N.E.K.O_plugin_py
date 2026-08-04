@@ -57,6 +57,7 @@ import {
   filterSubmissionActivityGroups,
   filterSubmissionChecks,
   filterSubmissionFeedback,
+  mergeSubmissionActivityGroups,
   type SubmissionActivityPreset,
   type SubmissionFeedbackMode,
   validateSubmissionRevisionDraft,
@@ -354,18 +355,16 @@ export function SubmissionDetailWorkspace({
       setWorkspace((current) => {
         if (!current || current.submission.id !== older.submission.id)
           return current;
-        const knownGroupIds = new Set(
-          current.activity.groups.map((group) => group.id),
-        );
-        const additionalGroups = older.activity.groups.filter(
-          (group) => !knownGroupIds.has(group.id),
+        const groups = mergeSubmissionActivityGroups(
+          current.activity.groups,
+          older.activity.groups,
         );
         return {
           ...current,
           activity: {
             ...older.activity,
-            raw_count: current.activity.raw_count + older.activity.raw_count,
-            groups: [...current.activity.groups, ...additionalGroups],
+            raw_count: groups.reduce((sum, group) => sum + group.raw_count, 0),
+            groups,
           },
         };
       });
@@ -1387,6 +1386,20 @@ function WorkspaceFeedback({
     };
   });
   const visible = filterSubmissionFeedback(searchableFeedback, { mode, query });
+  const feedbackCounts = {
+    current: workspace.feedback.filter(
+      (item) => item.disposition === "current_action",
+    ).length,
+    awaiting_recheck: workspace.feedback.filter(
+      (item) => item.disposition === "awaiting_recheck",
+    ).length,
+    resolved: workspace.feedback.filter(
+      (item) => item.disposition === "resolved",
+    ).length,
+    historical: workspace.feedback.filter(
+      (item) => item.disposition === "historical",
+    ).length,
+  };
   const selected = visible.find((item) => item.id === selectedId) ?? visible[0];
   const selectedIsCurrentReviewTarget = Boolean(
     selected &&
@@ -1418,14 +1431,10 @@ function WorkspaceFeedback({
         <div className="flex max-w-full overflow-x-auto rounded-lg bg-slate-950/50 p-1">
           {(
             [
-              [
-                "current",
-                `当前待处理 ${workspace.overview.current_feedback_action_count}`,
-              ],
-              [
-                "history",
-                `历史记录 ${Math.max(0, workspace.feedback.length - workspace.overview.current_feedback_action_count)}`,
-              ],
+              ["current", `待处理 ${feedbackCounts.current}`],
+              ["awaiting_recheck", `待复核 ${feedbackCounts.awaiting_recheck}`],
+              ["resolved", `已解决 ${feedbackCounts.resolved}`],
+              ["historical", `历史 ${feedbackCounts.historical}`],
               ["all", `全部 ${workspace.feedback.length}`],
             ] as const
           ).map(([key, label]) => (

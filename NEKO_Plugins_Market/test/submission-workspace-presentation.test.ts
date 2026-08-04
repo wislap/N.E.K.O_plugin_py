@@ -5,6 +5,7 @@ import {
   filterSubmissionActivityGroups,
   filterSubmissionChecks,
   filterSubmissionFeedback,
+  mergeSubmissionActivityGroups,
   validateSubmissionRevisionDraft,
 } from "../src/lib/submission-workspace-presentation.js";
 
@@ -77,6 +78,34 @@ test("activity defaults to milestones while technical groups remain searchable",
   );
 });
 
+test("activity pages regroup one repeated result stream across the cursor boundary", () => {
+  const newer = activityGroups[1];
+  const older = {
+    ...activityGroups[1],
+    id: "technical-refresh-older",
+    started_at: "2026-08-04T10:55:00Z",
+    ended_at: "2026-08-04T10:55:00Z",
+    raw_count: 1,
+    items: [
+      {
+        ...activityGroups[1].items[0],
+        id: "job:7:started",
+        occurred_at: "2026-08-04T10:55:00Z",
+        source_id: 7,
+      },
+    ],
+  };
+
+  const merged = mergeSubmissionActivityGroups([newer], [older]);
+
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].raw_count, 2);
+  assert.deepEqual(
+    merged[0].items.map((item) => item.id),
+    ["job:7:started", "job:8:started"],
+  );
+});
+
 test("automatic checks default to non-passing results and search by diagnostic", () => {
   const checks = [
     {
@@ -128,6 +157,7 @@ test("review feedback separates current tasks from history and searches visible 
       target_ref: "README.md",
       is_resolved: false,
       is_current_action: true,
+      disposition: "current_action" as const,
       search_text: "Revision 2 重要问题 安全",
     },
     {
@@ -136,6 +166,7 @@ test("review feedback separates current tasks from history and searches visible 
       target_ref: null,
       is_resolved: true,
       is_current_action: false,
+      disposition: "resolved" as const,
       search_text: "Revision 1 一般建议 协议",
     },
     {
@@ -144,7 +175,17 @@ test("review feedback separates current tasks from history and searches visible 
       target_ref: "plugin.py",
       is_resolved: false,
       is_current_action: false,
+      disposition: "historical" as const,
       search_text: "Revision 1 一般建议 代码",
+    },
+    {
+      id: 4,
+      body: "新版本已提交，等待审核员复核",
+      target_ref: "README.md",
+      is_resolved: false,
+      is_current_action: false,
+      disposition: "awaiting_recheck" as const,
+      search_text: "Revision 2 待复核 文档",
     },
   ];
   assert.deepEqual(
@@ -156,10 +197,24 @@ test("review feedback separates current tasks from history and searches visible 
   );
   assert.deepEqual(
     filterSubmissionFeedback(feedback, {
-      mode: "history",
+      mode: "awaiting_recheck",
       query: "",
     }).map((item) => item.id),
-    [2, 3],
+    [4],
+  );
+  assert.deepEqual(
+    filterSubmissionFeedback(feedback, {
+      mode: "resolved",
+      query: "",
+    }).map((item) => item.id),
+    [2],
+  );
+  assert.deepEqual(
+    filterSubmissionFeedback(feedback, {
+      mode: "historical",
+      query: "",
+    }).map((item) => item.id),
+    [3],
   );
   assert.deepEqual(
     filterSubmissionFeedback(feedback, {
