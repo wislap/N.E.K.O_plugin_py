@@ -190,6 +190,7 @@ test("author check cards distinguish repository setup from Market API failures",
     ["workflow_not_run", "下一步：审核员人工审核"],
     ["github_unavailable", "下一步：Market 自动重试"],
     ["github_request_rejected", "下一步：确认仓库访问状态"],
+    ["review_persistence_failed", "下一步：Market 管理员处理"],
   ] as const;
 
   for (const [diagnosticCode, nextActorLabel] of cases) {
@@ -320,6 +321,37 @@ test("queued and passed checks identify the next responsible party", () => {
   assert.match(checking.guidance, /无需操作/);
   assert.equal(passed.actorLabel, "等待审核员");
   assert.match(passed.guidance, /GitHub Actions 验证已通过/);
+});
+
+test("rechecking keeps the previous result without presenting it as current", () => {
+  const check = presentVerificationCheck({
+    check_id: "plugin.verify",
+    execution_state: "running",
+    conclusion: "passed",
+    finding_count: 0,
+    attempt_count: 1,
+    max_attempts: 10,
+  });
+  const progress = presentSubmissionReviewProgress({
+    phase: "checking",
+    next_actor: "system",
+    title: "自动检查进行中",
+    description: "系统正在检查当前快照。",
+    automated_check: {
+      execution_state: "running",
+      conclusion: "passed",
+      finding_count: 0,
+    },
+  });
+
+  assert.equal(check.reviewTitle, "正在重新读取 GitHub 验证状态");
+  assert.equal(check.executionLabel, "重新读取中");
+  assert.equal(check.conclusionLabel, "上次通过");
+  assert.match(check.summary, /上次结果为通过/);
+  assert.match(check.guidance, /上次结果会保留/);
+  assert.equal(progress.title, "正在重新读取 GitHub 验证状态");
+  assert.match(progress.description, /上次通过结果暂时保留/);
+  assert.match(progress.guidance, /无需重复点击/);
 });
 
 test("author evidence shows only the latest run for each check", () => {

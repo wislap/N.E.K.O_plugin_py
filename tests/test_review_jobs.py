@@ -6,16 +6,19 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import Notification
+from app.models.plugin_submission import PluginSubmissionSnapshot
 from app.models.review_check import PLUGIN_VERIFY_CHECK_ID, RUFF_CHECK_ID
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
 from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.services.review_check_catalog import ReviewCheckCatalog, ReviewCheckDefinition
+from app.services.review_check_matrix import ReviewCheckMatrixService
 from app.services.review_evidence_service import (
     ReviewEvidenceReport,
     ReviewEvidenceService,
 )
 from app.services.review_job_service import ReviewJobService
 from app.services.review_job_worker import ReviewJobWorker
+from app.services.review_notification_service import ReviewNotificationService
 from app.services.review_runner import (
     ReviewTarget,
     RunnerError,
@@ -63,6 +66,11 @@ class FakeRunner:
             completed_at=datetime(2026, 7, 19, 10, 1, tzinfo=UTC),
             retryable=self.retryable,
         )
+
+
+class CompletionFailingNotificationService(ReviewNotificationService):
+    async def automated_check_finished(self, *_args, **_kwargs) -> None:
+        raise RuntimeError("notification storage unavailable")
 
 
 def auth(username: str) -> dict[str, str]:
@@ -185,6 +193,142 @@ async def test_author_can_enqueue_or_reuse_verification_for_current_snapshot(
     jobs = await ReviewJobService().list_for_snapshot(db_session, snapshot_id)
     assert len(jobs) == 1
     assert jobs[0].requested_by == owner.id
+
+
+async def test_repeated_verification_jobs_reuse_the_same_immutable_evidence(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "evidence_reuse_owner",
+        "evidence-reuse-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "evidence_reuse_reviewer",
+        "evidence-reuse-reviewer@example.com",
+    )
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="evidence_reuse_owner",
+        slug="evidence_reuse",
+        commit_sha="7" * 40,
+    )
+    service = ReviewJobService()
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None and snapshot.submission_id == submission_id
+    report = ReviewEvidenceReport(
+        source=ReviewEvidenceSource.DETERMINISTIC,
+        provider="github-actions",
+        external_run_id="30831352206",
+        commit_sha="7" * 40,
+        status=ReviewEvidenceStatus.PASSED,
+        config_version="neko-verifier:a8b7752c",
+        completed_at=datetime(2026, 8, 4, 0, 30, tzinfo=UTC),
+        details_url="https://github.com/example/plugin/actions/runs/30831352206",
+    )
+
+    first = await service.enqueue(
+        db_session,
+        snapshot=snapshot,
+        requested_by=reviewer.id,
+    )
+    first_claim = await service.claim_next(
+        db_session,
+        worker_id="evidence-reuse-worker",
+        now=datetime(2026, 8, 4, 0, 31, tzinfo=UTC),
+        lease_duration=timedelta(minutes=15),
+    )
+    assert first_claim is not None and first_claim.id == first.id
+    assert first_claim.lease_token is not None
+    first_completed = await service.complete_with_report(
+        db_session,
+        job_id=first_claim.id,
+        lease_token=first_claim.lease_token,
+        report=report,
+        now=datetime(2026, 8, 4, 0, 32, tzinfo=UTC),
+    )
+
+    second = await service.enqueue(
+        db_session,
+        snapshot=snapshot,
+        requested_by=reviewer.id,
+    )
+    second_claim = await service.claim_next(
+        db_session,
+        worker_id="evidence-reuse-worker",
+        now=datetime(2026, 8, 4, 0, 33, tzinfo=UTC),
+        lease_duration=timedelta(minutes=15),
+    )
+    assert second_claim is not None and second_claim.id == second.id
+    assert second_claim.lease_token is not None
+    second_completed = await service.complete_with_report(
+        db_session,
+        job_id=second_claim.id,
+        lease_token=second_claim.lease_token,
+        report=report,
+        now=datetime(2026, 8, 4, 0, 34, tzinfo=UTC),
+    )
+
+    assert first_completed.status is ReviewJobStatus.COMPLETED
+    assert second_completed.status is ReviewJobStatus.COMPLETED
+    assert second_completed.evidence_run_id == first_completed.evidence_run_id
+    evidence = await ReviewEvidenceService().list_for_snapshot(
+        db_session,
+        snapshot_id,
+    )
+    assert [run.id for run in evidence] == [first_completed.evidence_run_id]
+
+
+async def test_worker_marks_a_job_failed_when_result_persistence_fails(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "persistence_failure_owner",
+        "persistence-failure-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "persistence_failure_reviewer",
+        "persistence-failure-reviewer@example.com",
+    )
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="persistence_failure_owner",
+        slug="persistence_failure",
+        commit_sha="9" * 40,
+    )
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None
+    job_service = ReviewJobService(
+        notification_service=CompletionFailingNotificationService()
+    )
+    queued = await job_service.enqueue(
+        db_session,
+        snapshot=snapshot,
+        requested_by=reviewer.id,
+    )
+
+    resolved = await ReviewJobWorker(
+        runner=FakeRunner(),
+        job_service=job_service,
+        clock=lambda: datetime(2026, 8, 4, 0, 45, tzinfo=UTC),
+    ).run_once(db_session, worker_id="persistence-failure-worker")
+
+    assert resolved is not None and resolved.id == queued.id
+    assert resolved.status is ReviewJobStatus.FAILED
+    assert resolved.diagnostic_code == "review_persistence_failed"
+    assert resolved.evidence_run_id is None
+    matrix = await ReviewCheckMatrixService().evaluate(
+        db_session,
+        snapshot=snapshot,
+    )
+    assert matrix.checks[0].diagnostic_message == (
+        "Market 保存验证结果失败，请稍后重新读取"
+    )
 
 
 async def test_final_check_failure_notifies_author_and_infrastructure_failure_notifies_assigned_reviewer(

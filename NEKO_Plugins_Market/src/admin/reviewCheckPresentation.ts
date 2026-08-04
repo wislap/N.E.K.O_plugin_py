@@ -2,6 +2,11 @@ import type {
   ReviewCheckConclusion,
   ReviewCheckExecutionState
 } from "./reviewCheckState.js";
+import {
+  isDegradedPluginVerification,
+  presentVerificationCheck,
+  type VerificationCheckPresentationInput,
+} from "../lib/submission-review-presentation.js";
 
 const executionPresentation: Record<ReviewCheckExecutionState, { label: string; className: string }> = {
   idle: { label: "空闲", className: "border-slate-500/30 bg-slate-500/10 text-slate-300" },
@@ -25,6 +30,32 @@ export function reviewCheckConclusionPresentation(conclusion: ReviewCheckConclus
   return conclusion == null
     ? { label: "尚无结论", className: "border-slate-500/30 bg-slate-500/10 text-slate-300" }
     : conclusionPresentation[conclusion];
+}
+
+export function reviewCheckBadgePresentation(
+  check: VerificationCheckPresentationInput,
+) {
+  const diagnostic = presentVerificationCheck(check);
+  const verificationDegraded = isDegradedPluginVerification(check);
+  const execution = verificationDegraded
+    ? {
+        label: "状态已读取",
+        className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
+      }
+    : reviewCheckExecutionPresentation(check.execution_state);
+  const conclusion = verificationDegraded
+    ? {
+        label: "未自动验证",
+        className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
+      }
+    : reviewCheckConclusionPresentation(check.conclusion);
+
+  return {
+    diagnostic,
+    verificationDegraded,
+    execution: { ...execution, label: diagnostic.executionLabel },
+    conclusion: { ...conclusion, label: diagnostic.conclusionLabel },
+  };
 }
 
 export function reviewCheckAction(

@@ -44,6 +44,17 @@ const degradedVerificationDiagnostics = new Set([
   "workflow_not_run",
 ]);
 
+function verificationConclusionLabel(
+  conclusion: VerificationCheckPresentationInput["conclusion"],
+) {
+  if (conclusion === "passed") return "通过";
+  if (conclusion === "failed") return "未通过";
+  if (conclusion === "error") return "运行异常";
+  if (conclusion === "waived") return "已豁免";
+  if (conclusion === "stale") return "结果已过期";
+  return null;
+}
+
 export function isDegradedPluginVerification(
   check: Pick<
     VerificationCheckPresentationInput,
@@ -65,6 +76,10 @@ export function presentSubmissionReviewProgress(
     diagnostic_code?: string | null;
   }
 ) {
+  const previousConclusion = progress.phase === "checking"
+    ? verificationConclusionLabel(progress.automated_check?.conclusion ?? null)
+    : null;
+  const isRechecking = previousConclusion !== null;
   const acceptsVerificationDiagnostic = progress.phase === "checking"
     || progress.phase === "author_action"
     || progress.phase === "system_attention"
@@ -92,6 +107,9 @@ export function presentSubmissionReviewProgress(
     if (progress.phase === "system_attention") {
       return "验证状态异常时无需盲目修改代码；请按下方 GitHub Actions 验证卡片标注的责任归属处理。";
     }
+    if (isRechecking) {
+      return `Market 正在重新读取当前 commit 的 GitHub Actions 验证状态；上次结果为${previousConclusion}，读取完成前会继续保留。你无需重复点击。`;
+    }
     if (progress.phase === "checking") {
       return "Market 正在读取当前 commit 的 GitHub Actions 验证状态，你暂时无需操作。";
     }
@@ -111,11 +129,17 @@ export function presentSubmissionReviewProgress(
 
   return {
     title: diagnostic?.reviewTitle
-      ?? (awaitsInitialVerificationRead ? "等待读取仓库验证状态" : progress.title),
+      ?? (awaitsInitialVerificationRead
+        ? "等待读取仓库验证状态"
+        : isRechecking
+          ? "正在重新读取 GitHub 验证状态"
+          : progress.title),
     description: diagnostic?.guidance
       ?? (awaitsInitialVerificationRead
         ? "当前 commit 尚未读取验证状态；标准 GitHub Actions 不是投稿前提。"
-        : progress.description),
+        : isRechecking
+          ? `Market 正在重新读取当前 commit；上次${previousConclusion}结果暂时保留。`
+          : progress.description),
     actorLabel: diagnostic?.progressActorLabel
       ?? (awaitsInitialVerificationRead
         ? "等待状态读取"
@@ -242,6 +266,13 @@ const diagnosticGuidance: Record<string, VerificationGuidance> = {
       guidance: "请确认仓库可访问且 Actions 已启用；若设置无误，请联系 Market 管理员检查 GitHub 权限。",
       diagnosticTone: "danger",
   },
+  review_persistence_failed: {
+      reviewTitle: "Market 保存验证结果失败",
+      nextActorLabel: "下一步：Market 管理员处理",
+      progressActorLabel: "需要 Market 处理",
+      guidance: "GitHub 验证已经返回，但 Market 未能保存可信结果。这是平台问题，你无需修改插件代码。",
+      diagnosticTone: "danger",
+  },
   verification_error: {
       reviewTitle: "GitHub 验证状态异常",
       nextActorLabel: "下一步：Market 管理员处理",
@@ -268,6 +299,16 @@ function verificationGuidance(check: VerificationCheckPresentationInput): Verifi
     return diagnosticGuidance[check.diagnostic_code];
   }
   if (check.execution_state === "queued" || check.execution_state === "running") {
+    const previousConclusion = verificationConclusionLabel(check.conclusion);
+    if (previousConclusion) {
+      return {
+        reviewTitle: "正在重新读取 GitHub 验证状态",
+        nextActorLabel: "下一步：等待 Market 读取结果",
+        progressActorLabel: "系统处理中",
+        guidance: `Market 正在重新读取当前 commit；上次结果会保留为${previousConclusion}，直到新的可信结果写入。`,
+        diagnosticTone: "info",
+      };
+    }
     return {
       reviewTitle: "正在读取 GitHub 验证状态",
       nextActorLabel: "下一步：等待 Market 读取结果",
@@ -305,6 +346,12 @@ function verificationGuidance(check: VerificationCheckPresentationInput): Verifi
 
 export function presentVerificationCheck(check: VerificationCheckPresentationInput) {
   const verificationDegraded = isDegradedPluginVerification(check);
+  const isActive = check.execution_state === "queued"
+    || check.execution_state === "running";
+  const previousConclusion = isActive
+    ? verificationConclusionLabel(check.conclusion)
+    : null;
+  const currentConclusion = verificationConclusionLabel(check.conclusion);
   const attemptCount = check.attempt_count ?? 0;
   const maxAttempts = check.max_attempts ?? 0;
   const workflowDiscoverySummary = check.diagnostic_code === "workflow_not_run"
@@ -324,6 +371,10 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
       : null;
   const executionLabel = verificationDegraded
     ? "状态已读取"
+    : previousConclusion && check.execution_state === "queued"
+      ? "重新读取排队中"
+      : previousConclusion && check.execution_state === "running"
+        ? "重新读取中"
     : check.execution_state === "queued"
     ? "排队中"
     : check.execution_state === "running"
@@ -331,17 +382,9 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
       : "空闲";
   const conclusionLabel = verificationDegraded
     ? "未自动验证"
-    : check.conclusion === "passed"
-    ? "通过"
-    : check.conclusion === "failed"
-      ? "未通过"
-      : check.conclusion === "error"
-        ? "运行异常"
-        : check.conclusion === "waived"
-          ? "已豁免"
-          : check.conclusion === "stale"
-            ? "结果已过期"
-            : "尚无结论";
+    : previousConclusion
+      ? `上次${previousConclusion}`
+      : currentConclusion ?? "尚无结论";
   const tone = verificationDegraded
     ? "warning"
     : check.execution_state === "queued" || check.execution_state === "running"
@@ -354,6 +397,9 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
           ? "danger"
           : "neutral";
   const guidance = verificationGuidance(check);
+  const recheckSummary = previousConclusion
+    ? `Market 正在重新读取当前 commit 的 GitHub Actions 验证状态；上次结果为${previousConclusion}。`
+    : null;
   const diagnosticSummary = check.diagnostic_message
     ? workflowDiscoverySummary
       ? [check.diagnostic_message, workflowDiscoverySummary].join("；")
@@ -373,8 +419,8 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
     guidance: guidance.guidance,
     diagnosticTone: guidance.diagnosticTone,
     refreshLabel: check.conclusion == null ? "读取验证状态" : "重新读取验证状态",
-    summary: diagnosticSummary ?? (check.execution_state === "queued" || check.execution_state === "running"
-      ? "Market 正在读取当前 commit 的 GitHub Actions 验证状态，你暂时无需操作。"
+    summary: diagnosticSummary ?? (isActive
+      ? recheckSummary ?? "Market 正在读取当前 commit 的 GitHub Actions 验证状态，你暂时无需操作。"
       : check.conclusion === "failed"
         ? `发现 ${check.finding_count} 项问题，请查看下方明细并提交修复后的 commit。`
         : check.conclusion === "error" || check.conclusion === "stale"

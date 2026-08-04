@@ -91,6 +91,19 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
         text=True,
     )
     with sqlite3.connect(database) as connection:
+        connection.execute(
+            """
+            insert into plugin_review_jobs (
+                id, snapshot_id, requested_by, evidence_run_id, check_id,
+                status, attempt_count, created_at, updated_at, completed_at
+            ) values (
+                105, 999, 998, 101, 'python.ruff', 'COMPLETED', 1,
+                '2026-08-04 00:00:00', '2026-08-04 00:00:00',
+                '2026-08-04 00:00:00'
+            )
+            """
+        )
+        connection.commit()
         tables = {
             row[0]
             for row in connection.execute(
@@ -107,12 +120,21 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
                 "pragma table_info(plugin_review_evidence_runs)"
             )
         }
+        job_indexes = {
+            row[1]: row[2]
+            for row in connection.execute(
+                "pragma index_list(plugin_review_jobs)"
+            )
+        }
         migrated_job_check = connection.execute(
             "select check_id from plugin_review_jobs where id = 102"
         ).fetchone()
         migrated_evidence_check = connection.execute(
             "select check_id from plugin_review_evidence_runs where id = 101"
         ).fetchone()
+        reused_evidence_jobs = connection.execute(
+            "select id from plugin_review_jobs where evidence_run_id = 101 order by id"
+        ).fetchall()
         retired_active_jobs = connection.execute(
             """
             select id, check_id, status, lease_token, lease_owner,
@@ -135,8 +157,10 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
     assert "diagnostic_code" in job_columns
     assert "details_url" in job_columns
     assert "check_id" in evidence_columns
+    assert job_indexes["ix_plugin_review_jobs_evidence_run_id"] == 0
     assert migrated_job_check == ("python.ruff",)
     assert migrated_evidence_check == ("python.ruff",)
+    assert reused_evidence_jobs == [(102,), (105,)]
     assert [row[:-1] for row in retired_active_jobs] == [
         (
             103,
