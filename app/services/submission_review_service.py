@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from urllib.parse import urlparse
 
 from sqlalchemy import and_, desc, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -83,6 +84,10 @@ class OpenSubmissionExistsError(ValueError):
         )
 
 
+class StaleSubmissionRevisionError(ValueError):
+    pass
+
+
 class SubmissionReviewService:
     """GitHub-centered plugin submission and review workspace contract."""
 
@@ -101,7 +106,6 @@ class SubmissionReviewService:
         review_job_service: ReviewJobService | None = None,
         approval_policy: ReviewApprovalPolicy = review_approval_policy,
         auto_enqueue_on_submit: bool | None = None,
-        auto_enqueue_on_revision: bool | None = None,
         check_matrix_service: ReviewCheckMatrixService = review_check_matrix_service,
         notification_service: ReviewNotificationService = review_notification_service,
     ):
@@ -119,11 +123,6 @@ class SubmissionReviewService:
             settings.REVIEW_AUTO_ENQUEUE_ON_SUBMIT
             if auto_enqueue_on_submit is None
             else auto_enqueue_on_submit
-        )
-        self.auto_enqueue_on_revision = (
-            settings.REVIEW_AUTO_ENQUEUE_ON_REVISION
-            if auto_enqueue_on_revision is None
-            else auto_enqueue_on_revision
         )
 
     async def create_draft(
@@ -197,7 +196,7 @@ class SubmissionReviewService:
             tags=data.tags if data.tags is not None else list(base.tags or []),
             submitted_ref=data.submitted_ref if data.submitted_ref is not None else base.submitted_ref,
             resolved_commit=data.resolved_commit if data.resolved_commit is not None else base.resolved_commit,
-            commit_url=data.commit_url if data.commit_url is not None else base.commit_url,
+            commit_url=base.commit_url,
             license_name=data.license_name if data.license_name is not None else base.license_name,
             metadata=data.metadata if data.metadata is not None else dict(base.snapshot_metadata or {}),
         )
@@ -232,30 +231,51 @@ class SubmissionReviewService:
             raise ValueError("已关闭的申请不能提交更新")
         if submission.current_snapshot is None:
             raise ValueError("申请缺少当前快照")
+        if data.base_snapshot_id != submission.current_snapshot_id:
+            raise StaleSubmissionRevisionError(
+                "申请已更新，请刷新后重新提交 Revision"
+            )
 
         base = submission.current_snapshot
+        supplied = data.model_fields_set
         merged = SubmissionDraftCreate(
             repo_url=data.repo_url if data.repo_url is not None else base.repo_url,
             plugin_name=data.plugin_name if data.plugin_name is not None else base.plugin_name,
             plugin_slug=data.plugin_slug if data.plugin_slug is not None else base.plugin_slug,
-            description=data.description if data.description is not None else base.description,
-            short_description=data.short_description if data.short_description is not None else base.short_description,
-            zone_slug=data.zone_slug if data.zone_slug is not None else base.zone_slug,
+            description=(
+                data.description if "description" in supplied else base.description
+            ),
+            short_description=(
+                data.short_description
+                if "short_description" in supplied
+                else base.short_description
+            ),
+            zone_slug=data.zone_slug if "zone_slug" in supplied else base.zone_slug,
             tags=data.tags if data.tags is not None else list(base.tags or []),
             submitted_ref=data.submitted_ref if data.submitted_ref is not None else base.submitted_ref,
             resolved_commit=data.resolved_commit if data.resolved_commit is not None else base.resolved_commit,
-            commit_url=data.commit_url if data.commit_url is not None else base.commit_url,
-            license_name=data.license_name if data.license_name is not None else base.license_name,
+            commit_url=base.commit_url,
+            license_name=(
+                data.license_name if "license_name" in supplied else base.license_name
+            ),
             metadata=data.metadata if data.metadata is not None else dict(base.snapshot_metadata or {}),
         )
         self._validate_repo(merged.repo_url)
         self._validate_slug_matches_repo(merged.repo_url, merged.plugin_slug)
 
-        code_target_changed = any(
-            value is not None
-            for value in (data.repo_url, data.submitted_ref, data.resolved_commit)
+        repository_target_requested = (
+            (data.repo_url is not None and data.repo_url != base.repo_url)
+            or (
+                data.submitted_ref is not None
+                and data.submitted_ref != base.submitted_ref
+            )
+            or (
+                data.resolved_commit is not None
+                and data.resolved_commit.lower()
+                != (base.resolved_commit or "").lower()
+            )
         )
-        if code_target_changed:
+        if repository_target_requested:
             target = await self.repository_target_resolver.resolve(
                 merged.repo_url,
                 submitted_ref=merged.submitted_ref,
@@ -263,14 +283,34 @@ class SubmissionReviewService:
             )
             merged = self._apply_verified_target(merged, target)
 
+        if not self._revision_differs(base, merged):
+            raise ValueError("Revision 没有包含任何实际变更")
+
+        base_repo = self._parse_github_repo(base.repo_url)
+        merged_repo = self._parse_github_repo(merged.repo_url)
+        code_target_changed = (
+            tuple(value.lower() if value else None for value in base_repo)
+            != tuple(value.lower() if value else None for value in merged_repo)
+            or (base.resolved_commit or "").lower()
+            != (merged.resolved_commit or "").lower()
+        )
+
         next_revision = len(submission.snapshots or []) + 1
         async with commit_or_rollback(db):
             snapshot = self._build_snapshot(submission.id, next_revision, merged)
             db.add(snapshot)
-            await db.flush()
+            try:
+                await db.flush()
+            except IntegrityError as error:
+                raise StaleSubmissionRevisionError(
+                    "申请已更新，请刷新后重新提交 Revision"
+                ) from error
 
             review_job = None
-            if self.auto_enqueue_on_revision and code_target_changed:
+            # A code-target Revision is not complete until the new immutable
+            # commit has its own check job. Metadata-only revisions deliberately
+            # reuse commit-bound evidence and do not enqueue.
+            if code_target_changed:
                 review_job = await self.review_job_service.stage_enqueue(
                     db,
                     snapshot=snapshot,
@@ -852,18 +892,22 @@ class SubmissionReviewService:
             snapshots=snapshots,
         )
         for submission in submissions:
-            self.enrich_submission(submission)
             matrix = (
                 matrices.get(submission.current_snapshot_id)
                 if submission.current_snapshot_id is not None
                 else None
             )
-            setattr(
-                submission,
-                "review_progress",
-                self._review_progress(submission, matrix),
-            )
+            self.enrich_submission_with_progress(submission, matrix)
         return submissions
+
+    def enrich_submission_with_progress(
+        self,
+        submission: PluginSubmission,
+        matrix: ReviewCheckMatrix | None,
+    ) -> PluginSubmission:
+        self.enrich_submission(submission)
+        setattr(submission, "review_progress", self._review_progress(submission, matrix))
+        return submission
 
     @staticmethod
     def _review_progress(
@@ -1074,6 +1118,28 @@ class SubmissionReviewService:
         db.add(plugin)
         await db.flush()
         return plugin
+
+    @staticmethod
+    def _revision_differs(
+        base: PluginSubmissionSnapshot,
+        merged: SubmissionDraftCreate,
+    ) -> bool:
+        return any(
+            (
+                base.repo_url != merged.repo_url,
+                base.plugin_name != merged.plugin_name,
+                base.plugin_slug != merged.plugin_slug,
+                base.description != merged.description,
+                base.short_description != merged.short_description,
+                base.zone_slug != merged.zone_slug,
+                list(base.tags or []) != list(merged.tags),
+                base.submitted_ref != merged.submitted_ref,
+                (base.resolved_commit or "").lower()
+                != (merged.resolved_commit or "").lower(),
+                base.license_name != merged.license_name,
+                dict(base.snapshot_metadata or {}) != dict(merged.metadata),
+            )
+        )
 
     @staticmethod
     def _apply_verified_target(

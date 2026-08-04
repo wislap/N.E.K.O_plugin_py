@@ -4,7 +4,6 @@ from collections import defaultdict, deque
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.models.plugin_submission import PluginSubmissionSnapshot
 from app.models.review_evidence import (
@@ -18,9 +17,20 @@ from app.schemas.review_finding_diff import (
     ReviewFindingDiff,
     ReviewFindingDiffItem,
 )
+from app.services.review_evidence_service import (
+    ReviewEvidenceService,
+    review_evidence_service,
+)
 
 
 class ReviewFindingDiffService:
+    def __init__(
+        self,
+        *,
+        evidence_service: ReviewEvidenceService = review_evidence_service,
+    ) -> None:
+        self.evidence_service = evidence_service
+
     async def compare(
         self,
         db: AsyncSession,
@@ -51,29 +61,22 @@ class ReviewFindingDiffService:
             .limit(1)
         )
         previous = previous_result.scalar_one_or_none()
-        snapshot_ids = [current.id]
-        if previous is not None:
-            snapshot_ids.append(previous.id)
-        runs_result = await db.execute(
-            select(ReviewEvidenceRun)
-            .where(ReviewEvidenceRun.snapshot_id.in_(snapshot_ids))
-            .options(selectinload(ReviewEvidenceRun.findings))
-            .order_by(
-                ReviewEvidenceRun.snapshot_id,
-                ReviewEvidenceRun.check_id,
-                ReviewEvidenceRun.completed_at.desc(),
-                ReviewEvidenceRun.id.desc(),
-            )
+        current_source_id, _, current_runs = (
+            await self.evidence_service.list_for_target(db, current)
         )
+        previous_source_id = None
+        previous_runs = []
+        if previous is not None:
+            previous_source_id, _, previous_runs = (
+                await self.evidence_service.list_for_target(db, previous)
+            )
         latest: dict[tuple[int, str], ReviewEvidenceRun] = {}
-        for run in runs_result.scalars().all():
+        for run in [*current_runs, *previous_runs]:
             latest.setdefault((run.snapshot_id, run.check_id), run)
 
         check_ids = sorted(
             {
-                check_id
-                for (run_snapshot_id, check_id) in latest
-                if run_snapshot_id in snapshot_ids
+                run.check_id for run in [*current_runs, *previous_runs]
             }
         )
         checks = [
@@ -81,9 +84,11 @@ class ReviewFindingDiffService:
                 check_id=check_id,
                 current_snapshot=current,
                 previous_snapshot=previous,
-                current_run=latest.get((current.id, check_id)),
+                current_run=latest.get((current_source_id, check_id)),
                 previous_run=(
-                    latest.get((previous.id, check_id)) if previous is not None else None
+                    latest.get((previous_source_id, check_id))
+                    if previous_source_id is not None
+                    else None
                 ),
             )
             for check_id in check_ids

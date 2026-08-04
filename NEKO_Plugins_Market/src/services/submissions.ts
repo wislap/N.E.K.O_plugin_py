@@ -33,6 +33,7 @@ export interface RepositoryPreview {
 }
 
 export interface SubmissionRevisionRequest {
+  base_snapshot_id: number;
   repo_url?: string;
   plugin_name?: string;
   plugin_slug?: string;
@@ -45,7 +46,7 @@ export interface SubmissionRevisionRequest {
   commit_url?: string | null;
   license_name?: string | null;
   metadata?: Record<string, unknown>;
-  note?: string | null;
+  note: string;
 }
 
 export interface PluginSubmissionSnapshot {
@@ -67,6 +68,7 @@ export interface PluginSubmissionSnapshot {
   short_description?: string | null;
   zone_slug?: string | null;
   tags: string[];
+  metadata?: Record<string, unknown>;
   created_at: string;
 }
 
@@ -100,6 +102,8 @@ export interface SubmissionReviewEvidenceRun {
 
 export interface SubmissionReviewEvidenceCollection {
   snapshot_id: number;
+  source_snapshot_id: number;
+  reuse_reason?: "same_target_metadata_revision" | null;
   commit_sha?: string | null;
   runs: SubmissionReviewEvidenceRun[];
 }
@@ -135,7 +139,16 @@ export interface SubmissionReviewComment {
   case_id: number;
   author_id: number;
   severity: "critical" | "major" | "minor" | "nitpick";
-  target_area: "ownership" | "metadata" | "code" | "security" | "packaging" | "license" | "docs" | "release" | "other";
+  target_area:
+    | "ownership"
+    | "metadata"
+    | "code"
+    | "security"
+    | "packaging"
+    | "license"
+    | "docs"
+    | "release"
+    | "other";
   target_ref?: string | null;
   body: string;
   is_resolved: boolean;
@@ -193,6 +206,74 @@ export interface PluginSubmissionDetail extends PluginSubmission {
   events: SubmissionReviewEvent[];
 }
 
+export interface SubmissionWorkspaceOverview {
+  action_required: boolean;
+  action_count: number;
+  automatic_action_count: number;
+  current_feedback_action_count: number;
+  automatic_attention_count: number;
+  unresolved_feedback_count: number;
+  current_revision: number;
+  next_actor: "system" | "author" | "reviewer" | "none";
+  last_meaningful_at?: string | null;
+}
+
+export interface SubmissionWorkspaceFeedbackItem {
+  id: number;
+  case_id: number;
+  snapshot_id: number;
+  revision_number: number;
+  severity: SubmissionReviewComment["severity"];
+  target_area: SubmissionReviewComment["target_area"];
+  target_ref?: string | null;
+  body: string;
+  is_resolved: boolean;
+  disposition:
+    "current_action" | "awaiting_recheck" | "resolved" | "historical";
+  actionable: boolean;
+  superseded_by_revision?: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubmissionWorkspaceRevision {
+  snapshot: PluginSubmissionSnapshot;
+  review_status?: "open" | "closed" | null;
+  decision?: PluginSubmission["decision"];
+  decision_summary?: string | null;
+  unresolved_feedback_count: number;
+}
+
+export interface SubmissionWorkspaceActivityGroup {
+  id: string;
+  importance: "important" | "technical";
+  kind: ReviewTimelineItem["kind"];
+  actor_role: ReviewTimelineItem["actor_role"];
+  started_at: string;
+  ended_at: string;
+  raw_count: number;
+  items: ReviewTimelineItem[];
+}
+
+export interface SubmissionWorkspace {
+  submission: PluginSubmission;
+  overview: SubmissionWorkspaceOverview;
+  automated_review: {
+    matrix?: SubmissionReviewCheckMatrix | null;
+    evidence?: SubmissionReviewEvidenceCollection | null;
+    finding_diff?: ReviewFindingDiff | null;
+  };
+  feedback: SubmissionWorkspaceFeedbackItem[];
+  revisions: SubmissionWorkspaceRevision[];
+  activity: {
+    raw_count: number;
+    total_raw_count: number;
+    has_more: boolean;
+    next_cursor?: string | null;
+    groups: SubmissionWorkspaceActivityGroup[];
+  };
+}
+
 export const submissionsApi = {
   repositoryPreview(repoUrl: string, submittedRef?: string) {
     return post<RepositoryPreview>("/review/submissions/repository-preview", {
@@ -206,60 +287,83 @@ export const submissionsApi = {
   },
 
   submit(submissionId: number, note?: string) {
-    return post<PluginSubmission>(`/review/submissions/${submissionId}/submit`, { note: note || null });
+    return post<PluginSubmission>(
+      `/review/submissions/${submissionId}/submit`,
+      { note: note || null },
+    );
   },
 
   mine() {
-    return request<PaginatedResponse<PluginSubmission>>("/review/submissions/mine?page_size=100");
+    return request<PaginatedResponse<PluginSubmission>>(
+      "/review/submissions/mine?page_size=100",
+    );
   },
 
   detail(submissionId: number) {
-    return request<PluginSubmissionDetail>(`/review/submissions/${submissionId}`);
+    return request<PluginSubmissionDetail>(
+      `/review/submissions/${submissionId}`,
+    );
   },
 
-  timeline(submissionId: number, limit = 200) {
+  workspace(submissionId: number, activityCursor?: string | null) {
+    const query = activityCursor
+      ? `?activity_cursor=${encodeURIComponent(activityCursor)}`
+      : "";
+    return request<SubmissionWorkspace>(
+      `/review/submissions/${submissionId}/workspace${query}`,
+    );
+  },
+
+  timeline(submissionId: number, limit = 200, cursor?: string | null) {
+    const cursorQuery = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
     return request<ReviewTimelineItem[]>(
-      `/review/submissions/${submissionId}/timeline?limit=${limit}`
+      `/review/submissions/${submissionId}/timeline?limit=${limit}${cursorQuery}`,
     );
   },
 
   createRevision(submissionId: number, data: SubmissionRevisionRequest) {
-    return post<PluginSubmissionDetail>(`/review/submissions/${submissionId}/revision`, data);
+    return post<PluginSubmissionDetail>(
+      `/review/submissions/${submissionId}/revision`,
+      data,
+    );
   },
 
   evidence(submissionId: number, snapshotId: number) {
     return request<SubmissionReviewEvidenceCollection>(
-      `/review/submissions/${submissionId}/snapshots/${snapshotId}/evidence`
+      `/review/submissions/${submissionId}/snapshots/${snapshotId}/evidence`,
     );
   },
 
   findingDiff(submissionId: number, snapshotId: number) {
     return request<ReviewFindingDiff>(
-      `/review/submissions/${submissionId}/snapshots/${snapshotId}/finding-diff`
+      `/review/submissions/${submissionId}/snapshots/${snapshotId}/finding-diff`,
     );
   },
 
   checkMatrix(submissionId: number, snapshotId: number) {
     return request<SubmissionReviewCheckMatrix>(
-      `/review/submissions/${submissionId}/snapshots/${snapshotId}/check-matrix`
+      `/review/submissions/${submissionId}/snapshots/${snapshotId}/check-matrix`,
     );
   },
 
   enqueueCheck(submissionId: number, snapshotId: number, checkId: string) {
     return post<SubmissionReviewCheckMatrix>(
       `/review/submissions/${submissionId}/snapshots/${snapshotId}/checks/${encodeURIComponent(checkId)}/jobs`,
-      {}
+      {},
     );
   },
 
   withdraw(submissionId: number, note?: string) {
-    return post<PluginSubmission>(`/review/submissions/${submissionId}/withdraw`, {
-      note: note || null
-    });
+    return post<PluginSubmission>(
+      `/review/submissions/${submissionId}/withdraw`,
+      {
+        note: note || null,
+      },
+    );
   },
 
   async createAndSubmit(data: SubmissionDraftCreateRequest, note?: string) {
     const draft = await this.createDraft(data);
     return this.submit(draft.id, note);
-  }
+  },
 };

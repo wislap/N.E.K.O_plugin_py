@@ -19,6 +19,7 @@
     "src/admin/reviewWorkspaceSelection.ts",
     "src/lib/review-progress.ts",
     "src/lib/review-timeline-presentation.ts",
+    "src/lib/submission-workspace-presentation.ts",
     "src/lib/submission-review-presentation.ts",
     "src/services/reviewTimeline.ts",
     "src/services/auth-session.ts",

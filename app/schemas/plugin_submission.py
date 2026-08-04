@@ -2,7 +2,7 @@ import enum
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.plugin_submission import (
     ReviewCaseStatus,
@@ -64,7 +64,16 @@ class SubmissionDraftUpdate(BaseModel):
 
 
 class SubmissionRevisionCreate(SubmissionDraftUpdate):
-    note: str | None = Field(None, max_length=1000)
+    base_snapshot_id: int = Field(..., gt=0)
+    note: str = Field(..., min_length=1, max_length=1000)
+
+    @field_validator("note")
+    @classmethod
+    def validate_note(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("修复说明不能为空")
+        return stripped
 
 
 class SubmitRequest(BaseModel):

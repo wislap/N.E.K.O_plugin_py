@@ -58,10 +58,10 @@ cp .env.production.example .env.production
 - Set `GITHUB_TOKEN` to avoid API rate limits and allow reading Actions metadata.
 - Keep `REVIEW_WORKER_ID` stable across restarts. Assign a unique value to each
   instance before horizontally scaling the worker service.
-- Set `REVIEW_AUTO_ENQUEUE_ON_SUBMIT=true` and
-  `REVIEW_AUTO_ENQUEUE_ON_REVISION=true` to queue GitHub Actions verification for
-  initial submissions and code-bearing revisions. These switches do not
-  disable the administrator's manual run/retry action.
+- Set `REVIEW_AUTO_ENQUEUE_ON_SUBMIT=true` to queue GitHub Actions verification
+  for initial submissions. Code-bearing revisions always queue verification;
+  metadata-only revisions reuse evidence for the same immutable commit. The
+  administrator can still manually run or retry the current snapshot.
 
 Example:
 
@@ -75,7 +75,6 @@ DATABASE_URL=sqlite+aiosqlite:////data/plugin_market.db
 DEV_AUTO_CREATE_TABLES=false
 GITHUB_TOKEN=github_pat_or_token
 REVIEW_AUTO_ENQUEUE_ON_SUBMIT=true
-REVIEW_AUTO_ENQUEUE_ON_REVISION=true
 REVIEW_JOB_MAX_ATTEMPTS=10
 REVIEW_JOB_RETRY_DELAY_SECONDS=60
 REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS=3

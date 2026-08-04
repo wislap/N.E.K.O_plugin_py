@@ -1,6 +1,17 @@
 import enum
 
-from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    JSON,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -106,6 +117,13 @@ class PluginSubmission(Base):
 
 class PluginSubmissionSnapshot(Base):
     __tablename__ = "plugin_submission_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "submission_id",
+            "revision_number",
+            name="uq_submission_snapshot_revision",
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     submission_id = Column(Integer, ForeignKey("plugin_submissions.id"), nullable=False, index=True)

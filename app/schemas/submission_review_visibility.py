@@ -1,5 +1,7 @@
 from datetime import UTC, datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.plugin_submission import ReviewCommentSeverity
@@ -80,5 +82,7 @@ class AuthorReviewEvidenceRun(BaseModel):
 
 class AuthorReviewEvidenceCollection(BaseModel):
     snapshot_id: int
+    source_snapshot_id: int
+    reuse_reason: Literal["same_target_metadata_revision"] | None = None
     commit_sha: str | None
     runs: list[AuthorReviewEvidenceRun] = Field(default_factory=list)
