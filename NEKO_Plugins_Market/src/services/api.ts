@@ -1,4 +1,5 @@
 export { authApi } from "./auth";
+export { authorsApi } from "./authors";
 export { marketApi } from "./market";
 export { meInstallsApi } from "./meInstalls";
 export { notificationsApi } from "./notifications";
@@ -19,6 +20,7 @@ export type {
   PaginatedResponse,
   PasswordChangeRequest,
   Plugin,
+  PublicAuthor,
   PluginQuery,
   RegisterRequest,
   RequestBody,

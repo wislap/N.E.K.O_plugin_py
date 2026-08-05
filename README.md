@@ -140,7 +140,8 @@ Market 的 `Auth SDK integration` workflow 从公开仓库 `Project-N-E-K-O/neko
 
 ### 6. 运行测试
 
-后端测试使用内存 SQLite，不会修改本地 `plugin_market.db`：
+后端测试使用隔离的内存或临时文件 SQLite，不会修改本地
+`plugin_market.db`：
 
 ```bash
 cd /home/yun_wan/python_programe/neko_plugin_market/N.E.K.O_plugin_py
@@ -279,6 +280,13 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 | PUT | `/api/v1/plugins/{id}` | 更新插件 | 是（所有者/管理员） |
 | DELETE | `/api/v1/plugins/{id}` | 删除插件 | 是（所有者/管理员） |
 | POST | `/api/v1/plugins/{id}/download` | 记录下载 | 否 |
+
+### 作者资料
+
+| 方法 | 路径 | 描述 | 认证 |
+|------|------|------|------|
+| GET | `/api/v1/authors/{id}` | 获取有公开插件的作者资料与统计 | 否 |
+| GET | `/api/v1/authors/{id}/plugins` | 分页获取作者的公开插件 | 否 |
 
 ### 插件投稿与审核
 

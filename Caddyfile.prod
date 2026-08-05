@@ -7,6 +7,10 @@
         Referrer-Policy strict-origin-when-cross-origin
     }
 
+    request_body {
+        max_size {$MAX_REQUEST_BODY_BYTES:262144}
+    }
+
     handle /api/* {
         reverse_proxy backend:8000
     }

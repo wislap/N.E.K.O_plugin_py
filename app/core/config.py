@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     # 分页配置
     DEFAULT_PAGE_SIZE: int = 20
     MAX_PAGE_SIZE: int = 100
+    MAX_REQUEST_BODY_BYTES: int = 262_144
     
     # 签名配置 - 统一私钥（从环境变量或配置文件读取）
     # 如果设置了 SIGNING_PRIVATE_KEY，则使用统一的私钥
@@ -139,6 +140,8 @@ class Settings(BaseSettings):
             )
         if self.REVIEW_KEEP_RUNS_PER_SNAPSHOT < 1:
             raise ValueError("REVIEW_KEEP_RUNS_PER_SNAPSHOT 必须至少为 1！")
+        if self.MAX_REQUEST_BODY_BYTES < 1:
+            raise ValueError("MAX_REQUEST_BODY_BYTES 必须至少为 1！")
         if self.REVIEW_JOB_MAX_ATTEMPTS < 1:
             raise ValueError("REVIEW_JOB_MAX_ATTEMPTS 必须至少为 1！")
         if self.REVIEW_JOB_MAX_ATTEMPTS > MAX_REVIEW_JOB_ATTEMPTS:

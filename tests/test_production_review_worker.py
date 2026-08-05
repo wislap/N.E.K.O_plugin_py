@@ -105,6 +105,15 @@ def test_production_caddy_sets_baseline_browser_security_headers():
     assert "Referrer-Policy strict-origin-when-cross-origin" in caddyfile
 
 
+def test_production_caddy_and_backend_share_the_request_body_limit():
+    caddyfile = (REPOSITORY / "Caddyfile.prod").read_text()
+    environment = (REPOSITORY / ".env.production.example").read_text()
+
+    assert "request_body" in caddyfile
+    assert "max_size {$MAX_REQUEST_BODY_BYTES:262144}" in caddyfile
+    assert "MAX_REQUEST_BODY_BYTES=262144" in environment
+
+
 def test_production_readiness_bypasses_spa_and_drives_backend_healthcheck():
     caddyfile = (REPOSITORY / "Caddyfile.prod").read_text()
     compose = (REPOSITORY / "docker-compose.prod.yml").read_text()

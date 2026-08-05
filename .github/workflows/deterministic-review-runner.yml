@@ -54,6 +54,14 @@ jobs:
       - name: Verify backend contracts
         run: uv run pytest -q
 
+      - name: Verify Alembic head matches ORM metadata
+        env:
+          ENVIRONMENT: development
+          DATABASE_URL: sqlite+aiosqlite:///${{ runner.temp }}/market-schema-drift.db
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+
       - name: Build the dedicated production review worker
         run: |
           docker build \

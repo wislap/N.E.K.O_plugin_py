@@ -22,24 +22,28 @@ const CLIENT_ID = process.env.VITE_OAUTH_CLIENT_ID ?? "neko-plugin-market-web-de
 
 const testIdentities = [
   {
+    username: "alice",
     email: "alice@neko-demo.com",
     displayName: "Alice Demo",
     password: "password123",
     emailVerified: true,
   },
   {
+    username: "pending",
     email: "pending@neko-demo.com",
     displayName: "Pending Demo",
     password: "password123",
     emailVerified: false,
   },
   {
+    username: "reviewer",
     email: "reviewer@neko-demo.com",
     displayName: "Reviewer Demo",
     password: "password123",
     emailVerified: true,
   },
   {
+    username: "root",
     email: "root@example.com",
     displayName: "Root",
     password: "password",
@@ -168,6 +172,7 @@ async function createIdentity(identity: (typeof testIdentities)[number]) {
     body: JSON.stringify({
       schema_id: "default",
       traits: {
+        username: identity.username,
         email: identity.email,
         display_name: identity.displayName,
       },
@@ -205,6 +210,7 @@ async function resolveAuthUser(identity: (typeof testIdentities)[number], kratos
       kratosIdentityId,
       emailVerified: identity.emailVerified,
       traits: {
+        username: identity.username,
         email: identity.email,
         display_name: identity.displayName,
       },

@@ -398,9 +398,16 @@ export function PluginDetail() {
                 </Avatar>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-white font-medium">
-                      {plugin.author.name}
-                    </span>
+                    {pluginAuthorId ? (
+                      <Link
+                        to={`/authors/${pluginAuthorId}`}
+                        className="font-medium text-white hover:text-primary"
+                      >
+                        {plugin.author.name}
+                      </Link>
+                    ) : (
+                      <span className="font-medium text-white">{plugin.author.name}</span>
+                    )}
                     <a
                       href={plugin.author.github}
                       target="_blank"

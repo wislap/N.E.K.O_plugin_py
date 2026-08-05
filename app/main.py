@@ -33,6 +33,7 @@ from app.routers.admin import signatures as admin_signatures
 from app.routers.admin import users as admin_users
 from app.routers.admin import zones as admin_zones
 from app.middleware.request_id import request_id_middleware
+from app.middleware.request_body_limit import RequestBodyLimitMiddleware
 from app.middleware.sensitive_response import sensitive_response_middleware
 from app.services.readiness_service import check_readiness
 
@@ -56,6 +57,10 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+app.add_middleware(
+    RequestBodyLimitMiddleware,
+    max_bytes=settings.MAX_REQUEST_BODY_BYTES,
+)
 app.middleware("http")(request_id_middleware)
 app.middleware("http")(sensitive_response_middleware)
 
