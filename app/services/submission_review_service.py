@@ -143,7 +143,7 @@ class SubmissionReviewService:
         self._validate_slug_matches_repo(data.repo_url, data.plugin_slug)
         repository_identity = parse_github_repository(data.repo_url)
         owner, repository = repository_identity.owner, repository_identity.repository
-        owner_key, repository_key = repository_identity.key
+        owner_key, repository_key = repository_identity.comparison_key
         async with self._draft_creation_lock:
             async with commit_or_rollback(db):
                 existing_id = await db.scalar(

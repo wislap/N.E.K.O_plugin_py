@@ -53,7 +53,10 @@ export function VersionList({
       setLoading(true);
       setError("");
       try {
-        const items = await versionsApi.list(pluginId, {
+        const listVersions = canManage
+          ? versionsApi.listForManagement
+          : versionsApi.list;
+        const items = await listVersions(pluginId, {
           channel: channelFilter === "all" ? undefined : channelFilter,
           includeYanked,
         });
@@ -74,7 +77,7 @@ export function VersionList({
         setLoading(false);
       }
     },
-    [pluginId, channelFilter, includeYanked],
+    [pluginId, channelFilter, includeYanked, canManage],
   );
 
   useEffect(() => {

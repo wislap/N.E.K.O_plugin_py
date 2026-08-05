@@ -116,7 +116,9 @@ async def test_review_comment_target_ref_rejects_active_content_schemes(
 
     for target_ref in (
         "javascript:alert(1)",
+        "javascript:1",
         "data:text/html,<script>alert(1)</script>",
+        "data:1",
         "vbscript:msgbox(1)",
         "//attacker.invalid/payload",
         "https://attacker.invalid/payload",

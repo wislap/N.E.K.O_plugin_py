@@ -133,7 +133,7 @@ def _validate_review_target_ref(value: str | None) -> str | None:
     if scheme_match:
         scheme = scheme_match.group(1).casefold()
         line_reference = re.fullmatch(
-            r"(?:[^/\\:]+/)*[^/\\:]+:\d+(?::\d+)?",
+            r"(?=[^:]*[./])(?:[^/\\:]+/)*[^/\\:]+:\d+(?::\d+)?",
             target_ref,
         )
         if line_reference:

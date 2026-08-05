@@ -1,6 +1,9 @@
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from app.core.cors import configure_cors
 
 
 def production_settings(**overrides) -> Settings:
@@ -52,6 +55,38 @@ def test_development_rejects_wildcard_credentialed_cors() -> None:
             ENVIRONMENT="development",
             ALLOWED_HOSTS=["*"],
         )
+
+
+def test_production_cors_preflight_allows_trusted_origins_and_rejects_attacker() -> None:
+    configured = production_settings(
+        ALLOWED_HOSTS=[
+            "https://market.example.test",
+            "https://auth.example.test",
+        ]
+    )
+    application = FastAPI()
+    configure_cors(application, configured)
+    client = TestClient(application)
+    headers = {
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "Authorization",
+    }
+
+    for origin in configured.ALLOWED_HOSTS:
+        response = client.options(
+            "/api/v1/plugins",
+            headers={"Origin": origin, **headers},
+        )
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == origin
+        assert response.headers["access-control-allow-credentials"] == "true"
+
+    attacker = client.options(
+        "/api/v1/plugins",
+        headers={"Origin": "https://attacker.invalid", **headers},
+    )
+    assert attacker.status_code == 400
+    assert "access-control-allow-origin" not in attacker.headers
 
 
 @pytest.mark.parametrize(

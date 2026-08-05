@@ -1,10 +1,12 @@
 """版本管理 HTTP 路由（重构后）。
 
-仅保留 4 个端点：
+版本公开读取与受保护管理使用不同端点：
 - `POST /plugins/{id}/versions/publish-from-release` 作者发版
 - `POST /plugins/{id}/versions/{version_id}/yank` 撤回
-- `GET /plugins/{id}/versions` 列表（支持 channel / include_yanked）
-- `GET /plugins/{id}/versions/latest` 当前最新（仅 is_latest=true & 非 yanked）
+- `GET /plugins/{id}/versions` 公开列表（仅公开插件）
+- `GET /plugins/{id}/versions/latest` 公开最新版本（仅公开插件）
+- `GET /plugins/{id}/versions/manage` 作者/管理员列表（含非公开插件）
+- `GET /plugins/{id}/versions/release-candidates` 作者/管理员候选发布版本
 
 旧的 `POST /versions`（手填 sha256）/ `DELETE /versions/{id}` 已删除；
 任何对它们的调用 FastAPI 自动返 404 / 405（spec R8）。
@@ -100,6 +102,28 @@ async def list_plugin_versions(
     db: AsyncSession = Depends(get_db),
 ):
     plugin = await _ensure_public_plugin(db, plugin_id)
+    return await VersionService.list_versions(
+        db,
+        plugin.id,
+        channel=channel,
+        include_yanked=include_yanked,
+    )
+
+
+@router.get(
+    "/plugins/{plugin_id}/versions/manage",
+    response_model=List[VersionSchema],
+)
+async def list_plugin_versions_for_management(
+    plugin_id: int,
+    channel: Optional[Literal["stable", "beta"]] = Query(default=None),
+    include_yanked: bool = Query(default=True),
+    current_user: User = Depends(require_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """作者或管理员读取版本管理数据，包括非公开插件。"""
+    plugin = await _ensure_plugin(db, plugin_id)
+    _ensure_can_manage_versions(plugin, current_user)
     return await VersionService.list_versions(
         db,
         plugin.id,

@@ -326,12 +326,19 @@ async def test_disabled_plugin_hides_public_versions_but_owner_can_manage(
         "disabled-version-member",
         "disabled-version-member@example.com",
     )
+    administrator = await create_test_user(
+        db_session,
+        "disabled-version-admin",
+        "disabled-version-admin@example.com",
+        is_admin=True,
+    )
     plugin = await make_plugin(
         author=author,
         repo_url="https://github.com/alice/disabled-version-plugin",
     )
     author_token = await login(client, author.username)
     member_token = await login(client, member.username)
+    admin_token = await login(client, administrator.username)
     release_url, _ = mock_github_release(
         asset_bytes=build_zip_with_metadata(b"disabled"),
         tag="v1.0.0",
@@ -358,6 +365,19 @@ async def test_disabled_plugin_hides_public_versions_but_owner_can_manage(
         )
         assert versions.status_code == 404
         assert latest.status_code == 404
+
+    member_management = await client.get(
+        f"/api/v1/plugins/{plugin.id}/versions/manage",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert member_management.status_code == 403
+    for token in (author_token, admin_token):
+        management = await client.get(
+            f"/api/v1/plugins/{plugin.id}/versions/manage",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert management.status_code == 200
+        assert [item["id"] for item in management.json()] == [version["id"]]
 
     managed = await client.post(
         f"/api/v1/plugins/{plugin.id}/versions/{version['id']}/yank",

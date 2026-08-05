@@ -14,7 +14,7 @@ class CanonicalGitHubRepository:
     repository: str
 
     @property
-    def key(self) -> tuple[str, str]:
+    def comparison_key(self) -> tuple[str, str]:
         return self.owner.casefold(), self.repository.casefold()
 
 

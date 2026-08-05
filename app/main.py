@@ -1,9 +1,9 @@
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 
 from app.core.config import settings
+from app.core.cors import configure_cors
 from app.core.database import engine, ensure_development_schema
 from app.errors.version_errors import VersionDomainError, ERROR_CODE_TO_HTTP
 from app.routers import (
@@ -30,7 +30,7 @@ from app.routers.admin import settings as admin_settings
 from app.routers.admin import signatures as admin_signatures
 from app.routers.admin import users as admin_users
 from app.routers.admin import zones as admin_zones
-from app.middleware.request_id import REQUEST_ID_HEADER, request_id_middleware
+from app.middleware.request_id import request_id_middleware
 from app.middleware.sensitive_response import sensitive_response_middleware
 
 
@@ -72,15 +72,7 @@ async def _version_domain_exception_handler(request, exc: VersionDomainError):
 
 
 # 配置 CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.ALLOWED_HOSTS,
-    allow_origin_regex=settings.DESKTOP_LOOPBACK_ORIGIN_REGEX,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=[REQUEST_ID_HEADER],
-)
+configure_cors(app, settings)
 
 # 注册路由
 app.include_router(auth.router, prefix="/api/v1", tags=["auth"])
