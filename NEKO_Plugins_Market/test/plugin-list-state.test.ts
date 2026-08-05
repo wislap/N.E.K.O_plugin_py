@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  beginPluginSearchNavigation,
   clampPluginListPage,
   filterAndSortPlugins,
   parsePluginListQuery,
   pluginRouteSearchQuery,
   pluginListPageNeedsCanonicalization,
+  observePluginSearchNavigation,
   updatePluginListSearchParams,
 } from "../src/lib/plugin-list-state.js";
 import type { Plugin } from "../src/types/index.js";
@@ -72,5 +74,40 @@ describe("plugin list URL state", () => {
       pluginListPageNeedsCanonicalization(new URLSearchParams(), 1),
       false,
     );
+  });
+
+  it("preserves the previous query as one browser-history entry", () => {
+    const idle = { editing: false, expectedLocation: null };
+    const noChange = beginPluginSearchNavigation(
+      idle,
+      "/plugins?search=old",
+      "/plugins?search=old",
+    );
+    assert.equal(noChange.changed, false);
+    assert.equal(noChange.session.editing, false);
+
+    const firstEdit = beginPluginSearchNavigation(
+      idle,
+      "/plugins?search=old",
+      "/plugins?search=n",
+    );
+    assert.equal(firstEdit.replace, false);
+
+    const editing = observePluginSearchNavigation(
+      firstEdit.session,
+      "/plugins?search=n",
+    );
+    const continuedEdit = beginPluginSearchNavigation(
+      editing,
+      "/plugins?search=n",
+      "/plugins?search=new",
+    );
+    assert.equal(continuedEdit.replace, true);
+
+    const afterBack = observePluginSearchNavigation(
+      continuedEdit.session,
+      "/plugins?search=old",
+    );
+    assert.equal(afterBack.editing, false);
   });
 });

@@ -11,6 +11,17 @@ export interface PluginListQuery {
 
 type PluginListQueryUpdate = Partial<PluginListQuery>;
 
+export interface PluginSearchHistorySession {
+  editing: boolean;
+  expectedLocation: string | null;
+}
+
+interface PluginSearchNavigation {
+  changed: boolean;
+  replace: boolean;
+  session: PluginSearchHistorySession;
+}
+
 const sortOptions = new Set<PluginSortOption>([
   "default",
   "downloads",
@@ -52,6 +63,38 @@ export function pluginListPageNeedsCanonicalization(
     return visiblePage !== 1;
   }
   return requestedPage !== String(visiblePage);
+}
+
+export function beginPluginSearchNavigation(
+  session: PluginSearchHistorySession,
+  currentLocation: string,
+  targetLocation: string,
+): PluginSearchNavigation {
+  if (currentLocation === targetLocation) {
+    return {
+      changed: false,
+      replace: session.editing,
+      session,
+    };
+  }
+  return {
+    changed: true,
+    replace: session.editing,
+    session: {
+      editing: true,
+      expectedLocation: targetLocation,
+    },
+  };
+}
+
+export function observePluginSearchNavigation(
+  session: PluginSearchHistorySession,
+  currentLocation: string,
+): PluginSearchHistorySession {
+  if (session.expectedLocation === currentLocation) {
+    return { ...session, expectedLocation: null };
+  }
+  return { editing: false, expectedLocation: null };
 }
 
 export function updatePluginListSearchParams(

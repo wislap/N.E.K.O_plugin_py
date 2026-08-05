@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -33,6 +33,8 @@ import {
   stopNotificationDismissEvent
 } from '@/lib/notification-dismissal';
 import {
+  beginPluginSearchNavigation,
+  observePluginSearchNavigation,
   pluginRouteSearchQuery,
   updatePluginListSearchParams,
 } from '@/lib/plugin-list-state';
@@ -54,6 +56,18 @@ export function Header() {
   const location = useLocation();
   const routeSearchQuery = pluginRouteSearchQuery(location.pathname, location.search);
   const visibleSearchQuery = routeSearchQuery ?? searchQuery;
+  const searchHistorySession = useRef({
+    editing: false,
+    expectedLocation: null as string | null,
+  });
+  const currentSearchLocation = `${location.pathname}${location.search}`;
+
+  useEffect(() => {
+    searchHistorySession.current = observePluginSearchNavigation(
+      searchHistorySession.current,
+      currentSearchLocation,
+    );
+  }, [currentSearchLocation]);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -248,9 +262,20 @@ export function Header() {
       new URLSearchParams(location.search),
       { search: value },
     );
+    const nextSearch = params.toString();
+    const targetLocation = `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+    const navigation = beginPluginSearchNavigation(
+      searchHistorySession.current,
+      currentSearchLocation,
+      targetLocation,
+    );
+    searchHistorySession.current = navigation.session;
+    if (!navigation.changed) {
+      return;
+    }
     navigate(
-      { pathname: location.pathname, search: params.toString() },
-      { replace: true },
+      { pathname: location.pathname, search: nextSearch },
+      { replace: navigation.replace },
     );
   };
 
