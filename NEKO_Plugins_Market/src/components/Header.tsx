@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Search, Github, Menu, X, Cat, LogOut, Package, Upload, ShieldCheck, Bell, Settings } from 'lucide-react';
+import { Search, Github, Menu, X, LogOut, Package, Upload, ShieldCheck, Bell, Settings } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,6 +32,7 @@ import {
   notificationStateAfterDismiss,
   stopNotificationDismissEvent
 } from '@/lib/notification-dismissal';
+import projectNekoChineseLogo from '@/assets/brand/project-neko-zh.png';
 
 const AUTH_CHECK_TIMEOUT_MS = 5000;
 
@@ -371,16 +372,18 @@ export function Header() {
               transition={isMobileMenuOpen ? drawerTransition : drawerExitTransition}
             >
               <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/10 px-4">
-                <Link to="/" onClick={closeMobileMenu} className="flex min-w-0 items-center gap-2">
-                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-accent">
-                    <Cat className="h-6 w-6 text-white" />
-                  </div>
-                  <span
+                <Link
+                  to="/"
+                  onClick={closeMobileMenu}
+                  className="flex min-w-0 items-center transition-opacity hover:opacity-90"
+                  aria-label="猫娘计划首页"
+                >
+                  <img
                     id="mobile-navigation-title"
-                    className="truncate text-xl font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent"
-                  >
-                    N.E.K.O.
-                  </span>
+                    src={projectNekoChineseLogo}
+                    alt="猫娘计划"
+                    className="h-7 w-auto max-w-[12rem]"
+                  />
                 </Link>
                 <button
                   type="button"
@@ -536,13 +539,16 @@ export function Header() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
             {/* Logo */}
-            <Link to="/" className="flex items-center gap-2 group">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center group-hover:shadow-[0_0_20px_oklch(var(--primary)/0.5)] transition-shadow">
-                <Cat className="w-6 h-6 text-white" />
-              </div>
-              <span className="text-xl font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
-                N.E.K.O.
-              </span>
+            <Link
+              to="/"
+              className="flex items-center transition-[filter,opacity] hover:opacity-90 hover:drop-shadow-[0_0_14px_rgba(64,197,241,0.34)]"
+              aria-label="猫娘计划首页"
+            >
+              <img
+                src={projectNekoChineseLogo}
+                alt="猫娘计划"
+                className="h-8 w-auto sm:h-9"
+              />
             </Link>
 
             {/* Desktop Search */}
