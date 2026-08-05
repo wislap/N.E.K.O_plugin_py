@@ -32,6 +32,7 @@ from app.services.review_finding_diff_service import review_finding_diff_service
 from app.services.review_job_service import review_job_service
 from app.services.review_timeline_service import review_timeline_service
 from app.services.submission_review_service import (
+    ConcurrentSubmissionTransitionError,
     OpenSubmissionExistsError,
     StaleSubmissionRevisionError,
     SubmissionFilters,
@@ -310,6 +311,8 @@ async def update_submission_draft(
     try:
         updated = await service.update_draft(db, submission=submission, actor_id=current_user.id, data=data)
         return (await service.enrich_submissions_with_progress(db, [updated]))[0]
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 
@@ -356,6 +359,8 @@ async def submit_submission(
             note=data.note if data else None,
         )
         return (await service.enrich_submissions_with_progress(db, [submitted]))[0]
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 

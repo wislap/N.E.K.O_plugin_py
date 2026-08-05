@@ -19,6 +19,10 @@ def auth(username: str) -> dict[str, str]:
     return {"Authorization": f"Bearer test-ory-token:{username}"}
 
 
+def has_explicit_utc_offset(value: str) -> bool:
+    return value.endswith(("Z", "+00:00"))
+
+
 async def create_submitted_review(client: AsyncClient, username: str) -> dict:
     draft = await client.post(
         "/api/v1/review/submissions/drafts",
@@ -105,6 +109,67 @@ async def test_author_workspace_consolidates_current_review_state(
     assert revision_event["metadata"]["commit_sha"] == "a" * 40
     assert revision_event["metadata"]["submitted_ref"] == "main"
     assert revision_event["metadata"]["revision_number"] == 1
+
+
+async def test_workspace_timestamps_include_an_explicit_utc_offset(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "workspace_utc_owner",
+        "workspace-utc-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "workspace_utc_reviewer",
+        "workspace-utc-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submitted = await create_submitted_review(client, owner.username)
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(reviewer.username),
+        json={"note": "Review UTC response contract."},
+    )
+    assert started.status_code == 200
+    comment = await client.post(
+        f"/api/v1/admin/review/cases/{started.json()['current_review_case_id']}/comments",
+        headers=auth(reviewer.username),
+        json={
+            "severity": "minor",
+            "target_area": "docs",
+            "body": "Check timestamp serialization.",
+        },
+    )
+    assert comment.status_code == 201
+    await record_deterministic_review_evidence(
+        db_session,
+        submitted["current_snapshot_id"],
+        status=ReviewEvidenceStatus.PASSED,
+        external_run_id="workspace-utc-pass",
+    )
+
+    response = await client.get(
+        f"/api/v1/review/submissions/{submitted['id']}/workspace",
+        headers=auth(owner.username),
+    )
+
+    assert response.status_code == 200
+    workspace = response.json()
+    assert has_explicit_utc_offset(workspace["overview"]["last_meaningful_at"])
+    assert has_explicit_utc_offset(workspace["feedback"][0]["created_at"])
+    assert has_explicit_utc_offset(workspace["feedback"][0]["updated_at"])
+    check = workspace["automated_review"]["matrix"]["checks"][0]
+    assert has_explicit_utc_offset(check["completed_at"])
+    evidence_run = workspace["automated_review"]["evidence"]["runs"][0]
+    assert has_explicit_utc_offset(evidence_run["completed_at"])
+    assert workspace["activity"]["groups"]
+    assert all(
+        has_explicit_utc_offset(group[field])
+        for group in workspace["activity"]["groups"]
+        for field in ("started_at", "ended_at")
+    )
 
 
 async def test_workspace_state_matrix_failed_check_then_withdrawn(

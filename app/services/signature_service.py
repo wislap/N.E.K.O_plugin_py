@@ -302,7 +302,18 @@ class SignatureService:
         return result.scalar_one_or_none()
     
     # ========== 签名验证 ==========
-    
+
+    @staticmethod
+    def _invalid_verification(message: str) -> Dict[str, Any]:
+        return {
+            "valid": False,
+            "message": message,
+            "files_hash": None,
+            "expected_hash": None,
+            "hash_match": False,
+            "signature_info": None,
+        }
+
     async def verify_signature(
         self,
         db: AsyncSession,
@@ -345,24 +356,14 @@ class SignatureService:
             )
         )
         sig_record = result.scalar_one_or_none()
-        
+
         if not sig_record:
-            return {
-                "valid": False,
-                "message": "未找到匹配的签名记录",
-                "files_hash": None,
-                "signature_info": None
-            }
+            return self._invalid_verification("未找到匹配的签名记录")
         
         # 获取签名时使用的公钥
         keypair = await self.get_keypair_by_id(db, sig_record.keypair_id)
         if not keypair:
-            return {
-                "valid": False,
-                "message": "签名使用的密钥对不存在",
-                "files_hash": None,
-                "signature_info": None
-            }
+            return self._invalid_verification("签名使用的密钥对不存在")
         
         # 验证签名
         is_valid = self.crypto_service.verify_plugin(

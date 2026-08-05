@@ -1,8 +1,8 @@
 import enum
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from app.models.plugin_submission import (
     ReviewCaseStatus,
@@ -13,6 +13,33 @@ from app.models.plugin_submission import (
     SubmissionStatus,
 )
 from app.schemas.review_check import ReviewCheckConclusion, ReviewCheckExecutionState
+
+
+def _as_explicit_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+class UtcSubmissionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer(
+        "created_at",
+        "updated_at",
+        "submitted_at",
+        "closed_at",
+        "opened_at",
+        "resolved_at",
+        "last_meaningful_at",
+        "started_at",
+        "ended_at",
+        check_fields=False,
+    )
+    def serialize_datetime_as_utc(self, value: datetime | None):
+        return _as_explicit_utc(value)
 
 
 class SubmissionDraftCreate(BaseModel):
@@ -103,8 +130,7 @@ class ReviewCommentUpdate(BaseModel):
     target_ref: str | None = Field(None, max_length=500)
 
 
-class SubmissionSnapshot(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class SubmissionSnapshot(UtcSubmissionResponse):
 
     id: int
     submission_id: int
@@ -128,8 +154,7 @@ class SubmissionSnapshot(BaseModel):
     created_at: datetime
 
 
-class ReviewComment(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class ReviewComment(UtcSubmissionResponse):
 
     id: int
     case_id: int
@@ -145,8 +170,7 @@ class ReviewComment(BaseModel):
     updated_at: datetime
 
 
-class ReviewEvent(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class ReviewEvent(UtcSubmissionResponse):
 
     id: int
     submission_id: int
@@ -157,8 +181,7 @@ class ReviewEvent(BaseModel):
     created_at: datetime
 
 
-class ReviewCase(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class ReviewCase(UtcSubmissionResponse):
 
     id: int
     submission_id: int
@@ -212,8 +235,7 @@ class ReviewProgress(BaseModel):
     automated_check: ReviewProgressAutomatedCheck | None = None
 
 
-class PluginSubmission(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class PluginSubmission(UtcSubmissionResponse):
 
     id: int
     plugin_id: int | None
@@ -231,7 +253,6 @@ class PluginSubmission(BaseModel):
     review_counts: ReviewCounts = Field(default_factory=ReviewCounts)
     author_name: str | None = None
     review_progress: ReviewProgress | None = None
-
 
 class PluginSubmissionDetail(PluginSubmission):
     snapshots: list[SubmissionSnapshot] = Field(default_factory=list)

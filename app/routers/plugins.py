@@ -7,7 +7,8 @@ from app.core.security import get_current_user, get_current_user_optional, requi
 from app.models.user import User
 from app.schemas.plugin import (
     PluginUpdate, PluginList, PluginDetail,
-    PluginSearchParams, Plugin as PluginSchema, PluginLikeState
+    PluginSearchParams, Plugin as PluginSchema, PluginLikeState,
+    PluginSortBy, PluginSortOrder,
 )
 from app.schemas.common import PaginatedResponse, MessageResponse
 from app.services.plugin_projection import (
@@ -27,8 +28,8 @@ async def list_plugins(
     category: Optional[str] = Query(None, description="分类slug"),
     author: Optional[str] = Query(None, description="作者名"),
     plugin_status: Optional[PluginStatus] = Query(None, alias="status", description="插件状态"),
-    sort_by: Optional[str] = Query("created_at", description="排序字段"),
-    sort_order: Optional[str] = Query("desc", description="排序方向: asc/desc"),
+    sort_by: PluginSortBy = Query("created_at", description="排序字段"),
+    sort_order: PluginSortOrder = Query("desc", description="排序方向: asc/desc"),
     featured_only: bool = Query(False, description="仅显示推荐插件"),
     channel: LatestChannel = Query("stable", description="latest_version channel"),
     page: int = Query(1, ge=1, description="页码"),

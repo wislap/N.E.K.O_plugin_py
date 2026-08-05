@@ -1,8 +1,12 @@
 from pydantic import BaseModel, ConfigDict, Field
-from typing import Optional, List
+from typing import Literal, Optional, List
 from datetime import datetime
 
 from app.models.plugin import PluginStatus
+
+
+PluginSortBy = Literal["created_at", "download_count", "likes", "name"]
+PluginSortOrder = Literal["asc", "desc"]
 
 
 class LatestVersionPublic(BaseModel):
@@ -136,11 +140,8 @@ class PluginSearchParams(BaseModel):
     q: Optional[str] = None
     category: Optional[str] = None
     author: Optional[str] = None
-    sort_by: Optional[str] = Field(
-        "created_at",
-        pattern="^(created_at|download_count|likes|name)$",
-    )
-    sort_order: Optional[str] = Field("desc", pattern="^(asc|desc)$")
+    sort_by: PluginSortBy = "created_at"
+    sort_order: PluginSortOrder = "desc"
     status: Optional[PluginStatus] = None
     featured_only: Optional[bool] = False
 
