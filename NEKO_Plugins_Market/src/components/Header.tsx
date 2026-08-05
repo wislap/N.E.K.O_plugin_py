@@ -36,6 +36,7 @@ import {
   beginPluginSearchNavigation,
   observePluginSearchNavigation,
   pluginRouteSearchQuery,
+  pluginSearchSubmitTarget,
   updatePluginListSearchParams,
 } from '@/lib/plugin-list-state';
 import projectNekoChineseLogo from '@/assets/brand/project-neko-zh.png';
@@ -246,10 +247,15 @@ export function Header() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    const query = visibleSearchQuery.trim();
-    if (query) {
+    const target = pluginSearchSubmitTarget(
+      location.pathname,
+      visibleSearchQuery,
+    );
+    if (target) {
       setIsMobileMenuOpen(false);
-      navigate(`/plugins?search=${encodeURIComponent(query)}`);
+      navigate(target);
+    } else if (routeSearchQuery !== null) {
+      setIsMobileMenuOpen(false);
     }
   };
 

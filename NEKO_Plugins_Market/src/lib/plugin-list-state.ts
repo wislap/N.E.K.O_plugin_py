@@ -50,6 +50,17 @@ export function pluginRouteSearchQuery(
   return parsePluginListQuery(new URLSearchParams(search)).search;
 }
 
+export function pluginSearchSubmitTarget(
+  pathname: string,
+  searchQuery: string,
+): string | null {
+  const query = searchQuery.trim();
+  if (pathname === "/plugins" || !query) {
+    return null;
+  }
+  return `/plugins?search=${encodeURIComponent(query)}`;
+}
+
 export function clampPluginListPage(requestedPage: number, totalPages: number): number {
   return Math.min(Math.max(requestedPage, 1), Math.max(totalPages, 1));
 }

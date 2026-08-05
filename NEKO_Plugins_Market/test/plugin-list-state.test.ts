@@ -9,6 +9,7 @@ import {
   pluginRouteSearchQuery,
   pluginListPageNeedsCanonicalization,
   observePluginSearchNavigation,
+  pluginSearchSubmitTarget,
   updatePluginListSearchParams,
 } from "../src/lib/plugin-list-state.js";
 import type { Plugin } from "../src/types/index.js";
@@ -109,5 +110,14 @@ describe("plugin list URL state", () => {
       "/plugins?search=old",
     );
     assert.equal(afterBack.editing, false);
+  });
+
+  it("does not duplicate history when the live search form is submitted", () => {
+    assert.equal(pluginSearchSubmitTarget("/plugins", "new"), null);
+    assert.equal(
+      pluginSearchSubmitTarget("/upload", " new "),
+      "/plugins?search=new",
+    );
+    assert.equal(pluginSearchSubmitTarget("/upload", "   "), null);
   });
 });
