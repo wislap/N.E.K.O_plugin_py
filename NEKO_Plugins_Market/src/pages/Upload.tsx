@@ -4,7 +4,6 @@ import {
   Send,
   Github,
   Info,
-  CheckCircle,
   AlertCircle,
   LoaderCircle,
   ChevronLeft,
@@ -227,7 +226,7 @@ export function Upload() {
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-white mb-2">提交插件申请</h1>
           <p className="text-slate-400">
-            提交 GitHub 仓库和插件信息，进入 N.E.K.O. 插件审核队列。
+            填写 GitHub 仓库地址和展示信息。提交后，你可以在“我的插件”中查看检查结果和审核进度。
           </p>
         </div>
 
@@ -235,16 +234,25 @@ export function Upload() {
         <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-4 mb-8">
           <div className="flex items-start gap-3">
             <Info className="w-5 h-5 text-blue-400 mt-0.5" />
-            <div>
-              <h3 className="text-blue-400 font-medium mb-1">提交须知</h3>
-              <ul className="text-sm text-slate-400 space-y-1">
-                <li>• 插件必须是独立 GitHub 仓库，仓库名固定为 n.e.k.o_plugin_&lt;plugin_id&gt;</li>
-                <li>• 推荐使用 neko-plugin init-repo &lt;plugin_id&gt; 生成仓库骨架</li>
-                <li>• {submissionPreparationCopy.beforeReview}</li>
-                <li>• {submissionPreparationCopy.afterApproval}</li>
-                <li>• 审核员会围绕代码、命名、描述、仓库可信度留下意见</li>
-                <li>• 你可以在“我的插件”里持续查看申请状态</li>
+            <div className="min-w-0">
+              <h3 className="text-blue-300 font-medium mb-1">提交前准备</h3>
+              <p className="text-sm leading-6 text-slate-300">
+                {submissionPreparationCopy.intro}
+              </p>
+              <ul className="mt-3 space-y-1 text-sm text-slate-400">
+                {submissionPreparationCopy.requirements.map((requirement) => (
+                  <li key={requirement}>• {requirement}</li>
+                ))}
               </ul>
+              <p className="mt-3 text-sm text-slate-300">
+                {submissionPreparationCopy.localCheck}
+              </p>
+              <div className="mt-3 rounded-lg border border-blue-400/15 bg-[#0F0F1A]/60 px-3 py-2 text-xs text-slate-400">
+                <p>第一次创建插件仓库？请在 N.E.K.O 本体目录中打开终端，使用内置 Plugin CLI：</p>
+                <code className="mt-1 block break-all font-mono text-slate-200">
+                  uv run neko-plugin init-repo &lt;plugin_id&gt;
+                </code>
+              </div>
             </div>
           </div>
         </div>
@@ -318,7 +326,7 @@ export function Upload() {
                     {isPreviewing ? '正在读取...' : '读取仓库信息'}
                   </Button>
                   <span className="text-xs text-slate-500">
-                    仅通过 GitHub API 读取元数据，不下载插件源码
+                    通过 GitHub API 读取投稿所需信息，不会克隆仓库或运行插件代码
                   </span>
                 </div>
                 {previewError && (
@@ -369,15 +377,6 @@ export function Upload() {
                     </div>
                   );
                 })()}
-                <div className="mt-4 rounded-xl border border-slate-800 bg-[#0F0F1A] p-4 text-sm text-slate-400">
-                  <p className="mb-2 text-slate-300">推荐准备流程：</p>
-                  <pre className="whitespace-pre-wrap font-mono text-xs leading-5 text-slate-300">
-{`neko-plugin init-repo ${repoPluginId || '<plugin_id>'}
-git remote add origin https://github.com/<owner>/n.e.k.o_plugin_${repoPluginId || '<plugin_id>'}
-neko-plugin check --release .
-git push origin main`}
-                  </pre>
-                </div>
               </div>
             </div>
           </div>
@@ -390,7 +389,7 @@ git push origin main`}
               </div>
               <div>
                 <h3 className="text-lg font-semibold text-white">插件信息</h3>
-                <p className="text-sm text-slate-500">这些内容会生成本次审核申请快照</p>
+                <p className="text-sm text-slate-500">这些内容会显示在本次审核申请中</p>
               </div>
             </div>
             <div className="space-y-4">
@@ -409,12 +408,12 @@ git push origin main`}
                 />
                 {pluginName.trim() && (
                   <p className="mt-2 text-sm text-slate-500">
-                    市场 slug / plugin.toml id: {pluginSlug || '-'}
+                    插件标识：{pluginSlug || '-'}
                   </p>
                 )}
                 {repoPluginId && slugify(pluginName) && slugify(pluginName) !== repoPluginId && (
                   <p className="mt-2 text-sm text-amber-400">
-                    展示名称可与 slug 不同；安装与识别以仓库 plugin_id「{repoPluginId}」为准。
+                    展示名称可以与插件标识不同；安装时会使用仓库中的标识「{repoPluginId}」。
                   </p>
                 )}
               </div>
@@ -495,15 +494,15 @@ git push origin main`}
           </div>
 
           {/* Submit */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-slate-500">
-              <AlertCircle className="w-4 h-4" />
-              <span className="text-sm">提交后会创建一条可追踪的审核申请</span>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2 text-slate-500 sm:items-center">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0" />
+              <span className="text-sm">提交前请确认仓库信息、插件名称和分类无误</span>
             </div>
             <Button
               type="submit"
               disabled={!isFormValid || isSubmitting}
-              className="bg-gradient-to-r from-primary to-accent hover:opacity-95 text-primary-foreground px-8 py-6 text-lg disabled:opacity-50"
+              className="w-full bg-gradient-to-r from-primary to-accent px-8 py-6 text-lg text-primary-foreground hover:opacity-95 disabled:opacity-50 sm:w-auto"
             >
               {isSubmitting ? (
                 <>
@@ -520,64 +519,32 @@ git push origin main`}
           </div>
         </form>
 
-        {/* Requirements */}
+        {/* Review journey */}
         <Separator className="my-12 bg-slate-800/50" />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          <div>
-            <h3 className="text-lg font-semibold text-white mb-4">
-              申请前检查
-            </h3>
-            <ul className="space-y-2 text-slate-400">
-              <li className="flex items-start gap-2">
-                <CheckCircle className="w-4 h-4 text-green-500 mt-1" />
-                <span>仓库名是 n.e.k.o_plugin_&lt;plugin_id&gt;，plugin.toml 中的 id 与后缀一致</span>
+        <div className="rounded-2xl border border-slate-800/50 bg-[#1A1A2E] p-6">
+          <h3 className="text-lg font-semibold text-white">提交后会发生什么？</h3>
+          <p className="mt-1 text-sm leading-6 text-slate-400">
+            {submissionPreparationCopy.afterSubmitIntro}
+          </p>
+          <ol className="mt-5 grid gap-3 md:grid-cols-2">
+            {submissionPreparationCopy.afterSubmit.map((step, index) => (
+              <li
+                key={step.title}
+                className="rounded-xl border border-slate-800 bg-[#0F0F1A]/55 p-4"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-semibold text-primary">
+                    {index + 1}
+                  </span>
+                  <h4 className="text-sm font-medium text-slate-100">{step.title}</h4>
+                </div>
+                <p className="mt-2 pl-10 text-sm leading-5 text-slate-400">
+                  {step.description}
+                </p>
               </li>
-              <li className="flex items-start gap-2">
-                <CheckCircle className="w-4 h-4 text-green-500 mt-1" />
-                <span>根目录包含 plugin.toml、README.md、pyproject.toml 和测试文件</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <CheckCircle className="w-4 h-4 text-green-500 mt-1" />
-                <span>建议本地运行 neko-plugin check --release；标准 Verify CI 可提供增强验证，但不是投稿前提</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <CheckCircle className="w-4 h-4 text-green-500 mt-1" />
-                <span>先提交 commit 审核；审核通过前不需要创建 v* tag 或 Release asset</span>
-              </li>
-            </ul>
-          </div>
-          <div>
-            <h3 className="text-lg font-semibold text-white mb-4">
-              审核流程
-            </h3>
-            <ul className="space-y-2 text-slate-400">
-              <li className="flex items-start gap-2">
-                <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
-                  1
-                </span>
-                <span>创建审核申请</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
-                  2
-                </span>
-                <span>Market 读取当前 commit 的仓库验证状态；未接入标准 Verify CI 时会降级为人工审核</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
-                  3
-                </span>
-                <span>有可信 GitHub Actions 证据时进入增强审核；否则审核员按降级流程人工核对</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mt-0.5">
-                  4
-                </span>
-                <span>通过后推送 v* tag，由 market-release 生成 .neko-plugin，再填写 Release URL 发布</span>
-              </li>
-            </ul>
-          </div>
+            ))}
+          </ol>
         </div>
       </div>
     </main>

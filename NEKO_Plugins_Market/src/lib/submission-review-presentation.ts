@@ -454,6 +454,29 @@ export function duplicateSubmissionTarget(error: unknown) {
 }
 
 export const submissionPreparationCopy = {
-  beforeReview: "建议提交前在本地运行 neko-plugin check --release；标准 Verify CI 是可选增强，不是投稿前提，未接入时会降级为人工审核。",
-  afterApproval: "审核通过后再推送 v* tag，由 release.yml 运行 --market-release，生成 .neko-plugin Release asset。",
+  intro: "准备一个可以公开访问的 GitHub 插件仓库。填写地址后，我们会自动读取仓库信息并检查是否符合投稿要求。",
+  requirements: [
+    "仓库名需要符合 n.e.k.o_plugin_<plugin_id>",
+    "仓库根目录需要有 plugin.toml",
+  ],
+  localCheck: "建议提交前在 N.E.K.O 本体目录中运行 uv run neko-plugin check --release /path/to/plugin-repo。",
+  afterSubmitIntro: "系统会先自动检查，再由审核员确认。你可以随时在“我的插件”中查看进度。",
+  afterSubmit: [
+    {
+      title: "确认提交内容",
+      description: "记录你这次提交的插件代码和展示信息",
+    },
+    {
+      title: "自动检查插件",
+      description: "检查插件结构、代码规范和打包配置",
+    },
+    {
+      title: "审核员确认",
+      description: "需要修改的内容会集中显示在“我的插件”中",
+    },
+    {
+      title: "审核通过后发布",
+      description: "按照页面提示创建正式版本并发布安装包",
+    },
+  ],
 } as const;
