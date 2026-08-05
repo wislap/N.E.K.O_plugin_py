@@ -32,6 +32,10 @@ import {
   notificationStateAfterDismiss,
   stopNotificationDismissEvent
 } from '@/lib/notification-dismissal';
+import {
+  pluginRouteSearchQuery,
+  updatePluginListSearchParams,
+} from '@/lib/plugin-list-state';
 import projectNekoChineseLogo from '@/assets/brand/project-neko-zh.png';
 
 const AUTH_CHECK_TIMEOUT_MS = 5000;
@@ -48,6 +52,8 @@ export function Header() {
   const prefersReducedMotion = useReducedMotion();
   const navigate = useNavigate();
   const location = useLocation();
+  const routeSearchQuery = pluginRouteSearchQuery(location.pathname, location.search);
+  const visibleSearchQuery = routeSearchQuery ?? searchQuery;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -226,11 +232,26 @@ export function Header() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    const query = searchQuery.trim();
+    const query = visibleSearchQuery.trim();
     if (query) {
       setIsMobileMenuOpen(false);
       navigate(`/plugins?search=${encodeURIComponent(query)}`);
     }
+  };
+
+  const handleSearchChange = (value: string) => {
+    if (routeSearchQuery === null) {
+      setSearchQuery(value);
+      return;
+    }
+    const params = updatePluginListSearchParams(
+      new URLSearchParams(location.search),
+      { search: value },
+    );
+    navigate(
+      { pathname: location.pathname, search: params.toString() },
+      { replace: true },
+    );
   };
 
   const navLinks = [
@@ -418,8 +439,8 @@ export function Header() {
                     <Input
                       type="text"
                       placeholder="搜索插件..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
+                      value={visibleSearchQuery}
+                      onChange={(e) => handleSearchChange(e.target.value)}
                       className="h-12 w-full rounded-xl border-slate-700 bg-[#1A1A2E] pl-10 pr-4 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20"
                     />
                   </div>
@@ -558,8 +579,8 @@ export function Header() {
                 <Input
                   type="text"
                   placeholder="搜索插件..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={visibleSearchQuery}
+                  onChange={(e) => handleSearchChange(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 bg-[#1A1A2E] border-slate-700 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20 rounded-full"
                 />
               </div>

@@ -61,16 +61,17 @@ async def check_readiness(db: AsyncSession) -> ReadinessResult:
         checks["writable"] = "ok"
     except Exception:
         checks["writable"] = "failed"
-    finally:
-        await _rollback_quietly(db)
+    if not await _rollback_quietly(db):
+        checks["writable"] = "failed"
     return ReadinessResult(
         ready=checks["writable"] == "ok",
         checks=checks,
     )
 
 
-async def _rollback_quietly(db: AsyncSession) -> None:
+async def _rollback_quietly(db: AsyncSession) -> bool:
     try:
         await db.rollback()
     except Exception:
-        pass
+        return False
+    return True

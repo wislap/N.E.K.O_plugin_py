@@ -29,6 +29,31 @@ export function parsePluginListQuery(params: URLSearchParams): PluginListQuery {
   };
 }
 
+export function pluginRouteSearchQuery(
+  pathname: string,
+  search: string,
+): string | null {
+  if (pathname !== "/plugins") {
+    return null;
+  }
+  return parsePluginListQuery(new URLSearchParams(search)).search;
+}
+
+export function clampPluginListPage(requestedPage: number, totalPages: number): number {
+  return Math.min(Math.max(requestedPage, 1), Math.max(totalPages, 1));
+}
+
+export function pluginListPageNeedsCanonicalization(
+  params: URLSearchParams,
+  visiblePage: number,
+): boolean {
+  const requestedPage = params.get("page");
+  if (requestedPage === null) {
+    return visiblePage !== 1;
+  }
+  return requestedPage !== String(visiblePage);
+}
+
 export function updatePluginListSearchParams(
   current: URLSearchParams,
   update: PluginListQueryUpdate,

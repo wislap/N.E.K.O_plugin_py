@@ -63,7 +63,7 @@ class SubmissionDraftCreate(StrictSubmissionWrite):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class RepositoryPreviewRequest(BaseModel):
+class RepositoryPreviewRequest(StrictSubmissionWrite):
     repo_url: str = Field(..., min_length=1, max_length=500)
     submitted_ref: str | None = Field(None, max_length=120)
 
@@ -109,15 +109,15 @@ class SubmissionRevisionCreate(SubmissionDraftUpdate):
         return stripped
 
 
-class SubmitRequest(BaseModel):
+class SubmitRequest(StrictSubmissionWrite):
     note: str | None = Field(None, max_length=1000)
 
 
-class ReviewStartRequest(BaseModel):
+class ReviewStartRequest(StrictSubmissionWrite):
     note: str | None = Field(None, max_length=1000)
 
 
-class ReviewDecisionRequest(BaseModel):
+class ReviewDecisionRequest(StrictSubmissionWrite):
     summary: str | None = Field(None, max_length=4000)
     force: bool = False
 
@@ -164,7 +164,7 @@ def _validate_review_target_ref(value: str | None) -> str | None:
     return target_ref
 
 
-class _ReviewTargetRefInput(BaseModel):
+class _ReviewTargetRefInput(StrictSubmissionWrite):
     target_ref: str | None = Field(None, max_length=500)
 
     @field_validator("target_ref")

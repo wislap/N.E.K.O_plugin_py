@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Search, Grid3X3, List, SlidersHorizontal } from 'lucide-react';
 import { PluginCard } from '@/components/PluginCard';
@@ -18,8 +18,10 @@ import type { Plugin } from '@/types';
 import { listContainer, softReveal } from '@/lib/animations';
 import { getErrorMessage, reportError } from '@/lib/error-reporting';
 import {
+  clampPluginListPage,
   filterAndSortPlugins,
   parsePluginListQuery,
+  pluginListPageNeedsCanonicalization,
   type PluginSortOption,
   updatePluginListSearchParams,
 } from '@/lib/plugin-list-state';
@@ -78,23 +80,31 @@ export function Plugins() {
   }, []);
 
   // Filter and sort plugins
-  const filteredPlugins = useMemo(
-    () => filterAndSortPlugins(plugins, {
-      search: searchQuery,
-      zone: selectedZone,
-      sort: sortBy,
-      page: 1,
-    }),
-    [plugins, selectedZone, searchQuery, sortBy],
-  );
+  const filteredPlugins = filterAndSortPlugins(plugins, query);
 
   // Pagination
   const totalPages = Math.ceil(filteredPlugins.length / itemsPerPage);
-  const currentPage = Math.min(query.page, Math.max(totalPages, 1));
+  const currentPage = clampPluginListPage(query.page, totalPages);
   const paginatedPlugins = filteredPlugins.slice(
     (currentPage - 1) * itemsPerPage,
     currentPage * itemsPerPage
   );
+
+  if (
+    !isLoading
+    && pluginListPageNeedsCanonicalization(searchParams, currentPage)
+  ) {
+    const canonicalParams = updatePluginListSearchParams(
+      searchParams,
+      { page: currentPage },
+    );
+    return (
+      <Navigate
+        replace
+        to={{ pathname: '/plugins', search: canonicalParams.toString() }}
+      />
+    );
+  }
 
   const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

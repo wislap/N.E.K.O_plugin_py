@@ -4,24 +4,17 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 
-PRIVATE_API_PATHS = {
-    "/api/v1/plugins/mine",
-}
-PRIVATE_API_PREFIXES = (
-    "/api/v1/admin",
-    "/api/v1/auth/",
-    "/api/v1/internal/",
-    "/api/v1/me/",
-    "/api/v1/notifications",
-    "/api/v1/review/submissions",
-    "/api/v1/users/",
-)
-
-
 async def sensitive_response_middleware(request: Request, call_next) -> Response:
     response = await call_next(request)
-    path = request.url.path
-    if path in PRIVATE_API_PATHS or path.startswith(PRIVATE_API_PREFIXES):
+    has_credentials = bool(
+        request.headers.get("authorization") or request.headers.get("cookie")
+    )
+    is_private_response = (
+        has_credentials
+        or response.status_code in {401, 403}
+        or request.url.path.startswith("/api/v1/internal/")
+    )
+    if is_private_response:
         response.headers["Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
     return response

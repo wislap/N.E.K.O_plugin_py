@@ -1,7 +1,11 @@
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.services.readiness_service import check_readiness
 
 
 pytestmark = pytest.mark.asyncio
@@ -52,6 +56,25 @@ async def test_readiness_rejects_an_outdated_database_migration(
     }
 
 
+async def test_readiness_fails_when_the_write_probe_cannot_be_rolled_back(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    db = AsyncMock(spec=AsyncSession)
+    migration_result = MagicMock()
+    migration_result.scalars.return_value.all.return_value = ["current_revision"]
+    db.execute.side_effect = [MagicMock(), migration_result, MagicMock()]
+    db.rollback.side_effect = RuntimeError("database stopped during rollback")
+    monkeypatch.setattr(
+        "app.services.readiness_service.expected_migration_heads",
+        lambda: frozenset({"current_revision"}),
+    )
+
+    result = await check_readiness(db)
+
+    assert result.ready is False
+    assert result.checks["writable"] == "failed"
+
+
 async def test_request_id_header_is_preserved(client: AsyncClient):
     response = await client.get(
         "/health",
@@ -84,11 +107,15 @@ async def test_request_id_header_is_added_to_error_responses(client: AsyncClient
 
 async def test_private_submission_responses_are_never_cached(client: AsyncClient):
     private_response = await client.get("/api/v1/review/submissions/mine")
+    protected_plugin_response = await client.put("/api/v1/plugins/1/like")
     public_response = await client.get("/health")
 
     assert private_response.status_code == 401
     assert private_response.headers["cache-control"] == "no-store"
     assert private_response.headers["pragma"] == "no-cache"
+    assert protected_plugin_response.status_code == 401
+    assert protected_plugin_response.headers["cache-control"] == "no-store"
+    assert protected_plugin_response.headers["pragma"] == "no-cache"
     assert "cache-control" not in public_response.headers
 
 

@@ -153,6 +153,36 @@ async def test_create_draft_rejects_unknown_submission_fields(
     assert response.json()["detail"][0]["loc"] == ["body", "categories"]
 
 
+async def test_submit_draft_rejects_unknown_submission_fields(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "unknown_submit_field_owner",
+        "unknown-submit-field-owner@example.com",
+    )
+    draft = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url=(
+            "https://github.com/Project-N-E-K-O/"
+            "n.e.k.o_plugin_unknown_submit_field"
+        ),
+        slug="unknown_submit_field",
+    )
+
+    response = await client.post(
+        f"/api/v1/review/submissions/{draft['id']}/submit",
+        headers=auth(owner.username),
+        json={"note": "ready", "categories": ["automation"]},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
+    assert response.json()["detail"][0]["loc"] == ["body", "categories"]
+
+
 async def test_repository_identity_is_case_insensitive_across_draft_and_deduplication(
     client: AsyncClient,
     db_session: AsyncSession,

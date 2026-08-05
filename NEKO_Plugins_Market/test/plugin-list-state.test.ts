@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  clampPluginListPage,
   filterAndSortPlugins,
   parsePluginListQuery,
+  pluginRouteSearchQuery,
+  pluginListPageNeedsCanonicalization,
   updatePluginListSearchParams,
 } from "../src/lib/plugin-list-state.js";
 import type { Plugin } from "../src/types/index.js";
@@ -48,6 +51,26 @@ describe("plugin list URL state", () => {
     assert.deepEqual(
       filterAndSortPlugins(plugins, restored).map((item) => item.id),
       ["weather"],
+    );
+  });
+
+  it("keeps the global search field aligned with plugin history navigation", () => {
+    assert.equal(pluginRouteSearchQuery("/plugins", "?search=game&page=2"), "game");
+    assert.equal(pluginRouteSearchQuery("/plugins", ""), "");
+    assert.equal(pluginRouteSearchQuery("/upload", "?search=draft"), null);
+  });
+
+  it("canonicalizes an out-of-range page to the visible page", () => {
+    assert.equal(clampPluginListPage(999, 4), 4);
+    assert.equal(clampPluginListPage(3, 0), 1);
+    assert.equal(clampPluginListPage(0, 4), 1);
+    assert.equal(
+      pluginListPageNeedsCanonicalization(new URLSearchParams("page=-1"), 1),
+      true,
+    );
+    assert.equal(
+      pluginListPageNeedsCanonicalization(new URLSearchParams(), 1),
+      false,
     );
   });
 });

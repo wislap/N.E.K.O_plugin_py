@@ -371,12 +371,16 @@ async def test_disabled_plugin_hides_public_versions_but_owner_can_manage(
         headers={"Authorization": f"Bearer {member_token}"},
     )
     assert member_management.status_code == 403
+    assert member_management.headers["cache-control"] == "no-store"
+    assert member_management.headers["pragma"] == "no-cache"
     for token in (author_token, admin_token):
         management = await client.get(
             f"/api/v1/plugins/{plugin.id}/versions/manage",
             headers={"Authorization": f"Bearer {token}"},
         )
         assert management.status_code == 200
+        assert management.headers["cache-control"] == "no-store"
+        assert management.headers["pragma"] == "no-cache"
         assert [item["id"] for item in management.json()] == [version["id"]]
 
     managed = await client.post(
