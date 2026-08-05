@@ -6,7 +6,12 @@ from app.core.security import PermissionChecker
 from app.models.plugin import PluginStatus
 from app.models.user import User
 from app.schemas.common import MessageResponse, PaginatedResponse
-from app.schemas.plugin import PluginList, PluginSearchParams
+from app.schemas.plugin import (
+    PluginList,
+    PluginSearchParams,
+    PluginSortBy,
+    PluginSortOrder,
+)
 from app.services.plugin_projection import attach_latest_version
 from app.services.plugin_service import PluginService
 
@@ -20,8 +25,8 @@ async def list_admin_plugins(
     category: str | None = Query(None, description="分类 slug"),
     author: str | None = Query(None, description="作者名"),
     plugin_status: PluginStatus | None = Query(None, alias="status", description="插件状态"),
-    sort_by: str | None = Query("created_at", description="排序字段"),
-    sort_order: str | None = Query("desc", description="排序方向: asc/desc"),
+    sort_by: PluginSortBy = Query("created_at", description="排序字段"),
+    sort_order: PluginSortOrder = Query("desc", description="排序方向: asc/desc"),
     featured_only: bool = Query(False, description="仅显示推荐插件"),
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(20, ge=1, le=100, description="每页数量"),

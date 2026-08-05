@@ -68,7 +68,12 @@ class PluginService:
         """通过slug获取插件"""
         result = await db.execute(
             select(Plugin)
-            .options(selectinload(Plugin.zone), selectinload(Plugin.ratings))
+            .options(
+                selectinload(Plugin.categories),
+                selectinload(Plugin.author),
+                selectinload(Plugin.zone),
+                selectinload(Plugin.ratings),
+            )
             .where(Plugin.slug == slug)
         )
         return result.scalar_one_or_none()
@@ -231,10 +236,12 @@ class PluginService:
     @staticmethod
     async def increment_download_count(db: AsyncSession, plugin_id: int) -> None:
         """增加下载计数"""
-        plugin = await PluginService.get_plugin_by_id(db, plugin_id)
-        if plugin:
-            plugin.download_count += 1
-            await db.commit()
+        await db.execute(
+            update(Plugin)
+            .where(Plugin.id == plugin_id)
+            .values(download_count=Plugin.download_count + 1)
+        )
+        await db.commit()
 
     @staticmethod
     async def set_like(db: AsyncSession, plugin_id: int, user_id: int, liked: bool) -> tuple[bool, int]:

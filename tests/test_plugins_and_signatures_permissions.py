@@ -67,6 +67,97 @@ async def create_plugin(
     return plugin_response.json()
 
 
+async def test_public_plugin_detail_matches_for_id_and_slug(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "slug_detail_author",
+        "slug-detail-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/neko/n.e.k.o_plugin_slug_detail",
+        slug="slug_detail",
+        name="Slug Detail",
+    )
+    plugin_id = plugin.id
+    plugin_slug = plugin.slug
+    db_session.expunge_all()
+
+    by_id = await client.get(f"/api/v1/plugins/{plugin_id}")
+    by_slug = await client.get(f"/api/v1/plugins/slug/{plugin_slug}")
+
+    assert by_id.status_code == 200
+    assert by_slug.status_code == 200
+    for field in ("categories", "author", "zone_slug", "ai_rating", "admin_rating"):
+        assert by_slug.json()[field] == by_id.json()[field]
+
+
+async def test_public_plugin_list_rejects_unknown_sort_field_with_422(
+    client: AsyncClient,
+):
+    response = await client.get(
+        "/api/v1/plugins",
+        params={"sort_by": "not_a_real_field"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "sort_by"]
+
+
+async def test_unknown_full_signature_verification_is_a_safe_negative(
+    client: AsyncClient,
+):
+    response = await client.post(
+        "/api/v1/signatures/verify",
+        params={
+            "plugin_name": "Unknown plugin",
+            "version": "9.9.9",
+            "author": "nobody",
+            "repo_url": "https://github.com/nobody/unknown",
+            "signature": "not-a-real-signature",
+        },
+        json=[{"path": "plugin.py", "content": "pass\n"}],
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "valid": False,
+        "message": "未找到匹配的签名记录",
+        "files_hash": None,
+        "expected_hash": None,
+        "hash_match": False,
+        "signature_info": None,
+    }
+
+
+async def test_submission_timestamps_include_an_explicit_utc_offset(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "timestamp_owner",
+        "timestamp-owner@example.com",
+    )
+    response = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers={"Authorization": "Bearer test-ory-token:timestamp_owner"},
+        json={
+            "repo_url": "https://github.com/neko/n.e.k.o_plugin_timestamp_contract",
+            "plugin_name": "Timestamp Contract",
+            "plugin_slug": "timestamp_contract",
+        },
+    )
+
+    assert response.status_code == 201
+    for field in ("created_at", "updated_at"):
+        assert response.json()[field].endswith(("Z", "+00:00"))
+
+
 async def test_plugin_update_delete_require_owner_or_admin(
     client: AsyncClient,
     db_session: AsyncSession,

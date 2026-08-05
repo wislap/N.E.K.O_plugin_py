@@ -351,6 +351,8 @@ class SignatureService:
                 "valid": False,
                 "message": "未找到匹配的签名记录",
                 "files_hash": None,
+                "expected_hash": None,
+                "hash_match": False,
                 "signature_info": None
             }
         
@@ -361,6 +363,8 @@ class SignatureService:
                 "valid": False,
                 "message": "签名使用的密钥对不存在",
                 "files_hash": None,
+                "expected_hash": None,
+                "hash_match": False,
                 "signature_info": None
             }
         

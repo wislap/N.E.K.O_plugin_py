@@ -37,7 +37,11 @@ from app.services.review_maintenance_service import review_maintenance_service
 from app.services.review_operations_service import review_operations_service
 from app.services.review_check_matrix import review_check_matrix_service
 from app.services.review_timeline_service import review_timeline_service
-from app.services.submission_review_service import SubmissionFilters, SubmissionReviewService
+from app.services.submission_review_service import (
+    ConcurrentSubmissionTransitionError,
+    SubmissionFilters,
+    SubmissionReviewService,
+)
 
 router = APIRouter(prefix="/review", tags=["admin-review"])
 require_plugin_review = PermissionChecker("plugin:review")
@@ -473,6 +477,8 @@ async def reject_review_case(
             summary=data.summary if data else None,
         )
         return (await service.enrich_submissions_with_progress(db, [rejected]))[0]
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 
@@ -493,6 +499,8 @@ async def close_review_case(
             summary=data.summary if data else None,
         )
         return (await service.enrich_submissions_with_progress(db, [closed]))[0]
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 
