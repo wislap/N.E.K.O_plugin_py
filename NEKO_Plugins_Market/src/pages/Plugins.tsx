@@ -17,24 +17,26 @@ import { pluginsApi } from '@/services/plugins';
 import type { Plugin } from '@/types';
 import { listContainer, softReveal } from '@/lib/animations';
 import { getErrorMessage, reportError } from '@/lib/error-reporting';
+import {
+  filterAndSortPlugins,
+  parsePluginListQuery,
+  type PluginSortOption,
+  updatePluginListSearchParams,
+} from '@/lib/plugin-list-state';
 
 type ViewMode = 'grid' | 'list';
-type SortOption = 'default' | 'downloads' | 'likes' | 'latest';
 
 export function Plugins() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
-  const [currentPage, setCurrentPage] = useState(1);
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const itemsPerPage = 9;
-  const searchQuery = searchParams.get('search') ?? '';
-  const selectedZone = searchParams.get('zone') ?? 'all';
-  const requestedSort = searchParams.get('sort');
-  const sortBy: SortOption = requestedSort && ['downloads', 'likes', 'latest'].includes(requestedSort)
-    ? requestedSort as SortOption
-    : 'default';
+  const query = parsePluginListQuery(searchParams);
+  const searchQuery = query.search;
+  const selectedZone = query.zone;
+  const sortBy = query.sort;
 
   useEffect(() => {
     let isMounted = true;
@@ -76,53 +78,19 @@ export function Plugins() {
   }, []);
 
   // Filter and sort plugins
-  const filteredPlugins = useMemo(() => {
-    let result = [...plugins];
-
-    // Filter by zone
-    if (selectedZone !== 'all') {
-      result = result.filter((p) => p.zone === selectedZone);
-    }
-
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
-      result = result.filter(
-        (p) =>
-          p.name.toLowerCase().includes(query) ||
-          p.description.toLowerCase().includes(query) ||
-          p.tags.some((tag) => tag.toLowerCase().includes(query))
-      );
-    }
-
-    // Sort
-    switch (sortBy) {
-      case 'downloads':
-        result.sort((a, b) => b.downloads - a.downloads);
-        break;
-      case 'likes':
-        result.sort((a, b) => b.likes - a.likes);
-        break;
-      case 'latest':
-        result.sort(
-          (a, b) =>
-            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-        );
-        break;
-      default:
-        // Default: recommended first, then by downloads
-        result.sort((a, b) => {
-          if (a.isRecommended && !b.isRecommended) return -1;
-          if (!a.isRecommended && b.isRecommended) return 1;
-          return b.downloads - a.downloads;
-        });
-    }
-
-    return result;
-  }, [plugins, selectedZone, searchQuery, sortBy]);
+  const filteredPlugins = useMemo(
+    () => filterAndSortPlugins(plugins, {
+      search: searchQuery,
+      zone: selectedZone,
+      sort: sortBy,
+      page: 1,
+    }),
+    [plugins, selectedZone, searchQuery, sortBy],
+  );
 
   // Pagination
   const totalPages = Math.ceil(filteredPlugins.length / itemsPerPage);
+  const currentPage = Math.min(query.page, Math.max(totalPages, 1));
   const paginatedPlugins = filteredPlugins.slice(
     (currentPage - 1) * itemsPerPage,
     currentPage * itemsPerPage
@@ -131,35 +99,19 @@ export function Plugins() {
   const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const query = String(new FormData(e.currentTarget).get('search') ?? '').trim();
-    const params = new URLSearchParams(searchParams);
-    if (query) {
-      params.set('search', query);
-    } else {
-      params.delete('search');
-    }
-    setSearchParams(params);
-    setCurrentPage(1);
+    setSearchParams(updatePluginListSearchParams(searchParams, { search: query }));
   };
 
   const handleZoneChange = (zone: string) => {
-    const params = new URLSearchParams(searchParams);
-    if (zone !== 'all') {
-      params.set('zone', zone);
-    } else {
-      params.delete('zone');
-    }
-    setSearchParams(params);
-    setCurrentPage(1);
+    setSearchParams(updatePluginListSearchParams(searchParams, { zone }));
   };
 
-  const handleSortChange = (sort: SortOption) => {
-    const params = new URLSearchParams(searchParams);
-    if (sort !== 'default') {
-      params.set('sort', sort);
-    } else {
-      params.delete('sort');
-    }
-    setSearchParams(params);
+  const handleSortChange = (sort: PluginSortOption) => {
+    setSearchParams(updatePluginListSearchParams(searchParams, { sort }));
+  };
+
+  const handlePageChange = (page: number) => {
+    setSearchParams(updatePluginListSearchParams(searchParams, { page }));
   };
 
   return (
@@ -307,7 +259,7 @@ export function Plugins() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              onClick={() => handlePageChange(Math.max(1, currentPage - 1))}
               disabled={currentPage === 1}
               className="border-slate-700 text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-50"
             >
@@ -318,7 +270,7 @@ export function Plugins() {
                 key={page}
                 variant={currentPage === page ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => setCurrentPage(page)}
+                onClick={() => handlePageChange(page)}
                 className={
                   currentPage === page
                     ? 'bg-primary text-primary-foreground hover:bg-primary/90'
@@ -331,7 +283,7 @@ export function Plugins() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              onClick={() => handlePageChange(Math.min(totalPages, currentPage + 1))}
               disabled={currentPage === totalPages}
               className="border-slate-700 text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-50"
             >

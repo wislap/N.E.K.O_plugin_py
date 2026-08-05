@@ -44,7 +44,11 @@ class UtcSubmissionResponse(BaseModel):
         return _as_explicit_utc(value)
 
 
-class SubmissionDraftCreate(BaseModel):
+class StrictSubmissionWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SubmissionDraftCreate(StrictSubmissionWrite):
     repo_url: str = Field(..., min_length=1, max_length=500)
     plugin_name: str = Field(..., min_length=1, max_length=100)
     plugin_slug: str = Field(..., min_length=1, max_length=100)
@@ -77,7 +81,7 @@ class RepositoryPreview(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
-class SubmissionDraftUpdate(BaseModel):
+class SubmissionDraftUpdate(StrictSubmissionWrite):
     repo_url: str | None = Field(None, min_length=1, max_length=500)
     plugin_name: str | None = Field(None, min_length=1, max_length=100)
     plugin_slug: str | None = Field(None, min_length=1, max_length=100)

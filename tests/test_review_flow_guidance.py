@@ -127,6 +127,32 @@ async def test_create_draft_rejects_insecure_github_repository_urls(
         assert "GitHub" in response.json()["detail"]
 
 
+async def test_create_draft_rejects_unknown_submission_fields(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "unknown_field_owner",
+        "unknown-field-owner@example.com",
+    )
+    payload = draft_payload(
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_unknown_field",
+        slug="unknown_field",
+    )
+    payload["categories"] = ["automation"]
+
+    response = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers=auth(owner.username),
+        json=payload,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
+    assert response.json()["detail"][0]["loc"] == ["body", "categories"]
+
+
 async def test_repository_identity_is_case_insensitive_across_draft_and_deduplication(
     client: AsyncClient,
     db_session: AsyncSession,

@@ -1,5 +1,7 @@
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 pytestmark = pytest.mark.asyncio
@@ -10,6 +12,44 @@ async def test_request_id_header_is_generated(client: AsyncClient):
 
     assert response.status_code == 200
     assert response.headers["X-Request-ID"].startswith("req-")
+
+
+async def test_readiness_reports_database_and_migration_state(client: AsyncClient):
+    response = await client.get("/ready")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/json"
+    assert response.json() == {
+        "status": "ready",
+        "checks": {
+            "database": "ok",
+            "migrations": "ok",
+            "writable": "ok",
+        },
+    }
+
+
+async def test_readiness_rejects_an_outdated_database_migration(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await db_session.execute(
+        text("UPDATE alembic_version SET version_num = 'outdated_revision'")
+    )
+    await db_session.commit()
+
+    response = await client.get("/ready")
+
+    assert response.status_code == 503
+    assert response.headers["content-type"] == "application/json"
+    assert response.json() == {
+        "status": "not_ready",
+        "checks": {
+            "database": "ok",
+            "migrations": "outdated",
+            "writable": "unknown",
+        },
+    }
 
 
 async def test_request_id_header_is_preserved(client: AsyncClient):
@@ -40,6 +80,16 @@ async def test_request_id_header_is_added_to_error_responses(client: AsyncClient
 
     assert response.status_code == 404
     assert response.headers["X-Request-ID"] == "web-not-found-123"
+
+
+async def test_private_submission_responses_are_never_cached(client: AsyncClient):
+    private_response = await client.get("/api/v1/review/submissions/mine")
+    public_response = await client.get("/health")
+
+    assert private_response.status_code == 401
+    assert private_response.headers["cache-control"] == "no-store"
+    assert private_response.headers["pragma"] == "no-cache"
+    assert "cache-control" not in public_response.headers
 
 
 async def test_cors_exposes_request_id_header(client: AsyncClient):
