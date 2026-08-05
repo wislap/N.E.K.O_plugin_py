@@ -26,6 +26,7 @@ from app.core.time import utc_now
 from app.main import app
 from app.models import User
 from app.routers import submissions as submissions_router
+from app.services.readiness_service import expected_migration_heads
 from app.services.repository_target_resolver import VerifiedRepositoryTarget
 from app.utils.plugin_validator import parse_github_repository
 
@@ -78,7 +79,11 @@ async def db_session() -> AsyncIterator[AsyncSession]:
             text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
         )
         await conn.execute(
-            text("INSERT INTO alembic_version (version_num) VALUES ('20260804_0002')")
+            text("INSERT INTO alembic_version (version_num) VALUES (:version_num)"),
+            [
+                {"version_num": revision}
+                for revision in sorted(expected_migration_heads())
+            ],
         )
 
     async with SessionLocal() as session:

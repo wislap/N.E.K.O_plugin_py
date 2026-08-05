@@ -108,6 +108,30 @@ worker start. The worker shares `market_data`, has no published port, and does
 not run inside the Web process. It does not mount a checkout directory or the
 Docker socket and never executes plugin code.
 
+## Upgrade that removes retired schema
+
+Revision `20260805_0001` removes two objects that have no remaining runtime
+owner: `ai_sandbox_logs` and `users.is_admin`. The Auth Domain is the only
+administrator authority; the legacy Market column must not be used to recover
+or grant permissions.
+
+Before deploying this revision, inspect the retired log table and take a
+verified online backup:
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --no-deps \
+  backend python -c \
+  'import sqlite3; c=sqlite3.connect("file:/data/plugin_market.db?mode=ro", uri=True); print(c.execute("select count(*), min(created_at), max(created_at) from ai_sandbox_logs").fetchone())'
+scripts/prod_compose.sh backup
+```
+
+If the count is non-zero and the historical audit records are still required,
+copy the verified backup outside the Docker host before continuing. The
+migration removes the rows with the retired table. A downgrade recreates the
+old schema only; it cannot reconstruct those rows. After deployment, CI and
+release checks must report `No new upgrade operations detected` from
+`alembic check`.
+
 ## Review maintenance
 
 Review history cleanup is deliberately separate from request handling. Preview
