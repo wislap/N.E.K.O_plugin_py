@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 const authDomainUrl = process.env.E2E_AUTH_DOMAIN_URL ?? 'http://127.0.0.1:4470';
 const authorizationToken = process.env.AUTHORIZATION_INTERNAL_TOKEN ?? 'local-e2e-authorization-token';
+const reuseExistingServers = process.env.E2E_ISOLATE_MARKET_SERVERS !== 'true';
 
 export default defineConfig({
   testDir: './e2e',
@@ -11,16 +12,20 @@ export default defineConfig({
     timeout: 8_000
   },
   fullyParallel: false,
+  // The full-flow specs deliberately share one migrated SQLite database and
+  // one Auth control plane. Test files must not mutate that state in parallel.
+  workers: 1,
   reporter: [['list']],
   use: {
     baseURL: 'http://127.0.0.1:5173',
-    trace: 'on-first-retry'
+    screenshot: 'only-on-failure',
+    trace: 'retain-on-failure'
   },
   webServer: [
     {
       command: 'cd .. && UV_CACHE_DIR=.uv-cache uv run uvicorn app.main:app --host 127.0.0.1 --port 8000',
       url: 'http://127.0.0.1:8000/health',
-      reuseExistingServer: true,
+      reuseExistingServer: reuseExistingServers,
       timeout: 30_000,
       env: {
         ENVIRONMENT: 'development',
@@ -32,7 +37,7 @@ export default defineConfig({
     {
       command: 'npm run dev -- --host 127.0.0.1 --port 5173',
       url: 'http://127.0.0.1:5173',
-      reuseExistingServer: true,
+      reuseExistingServer: reuseExistingServers,
       timeout: 30_000,
       env: {
         VITE_API_BASE_URL: 'http://localhost:8000/api/v1',

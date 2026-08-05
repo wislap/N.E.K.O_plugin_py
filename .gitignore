@@ -16,6 +16,9 @@ htmlcov/
 
 plugin_market.db
 *.db
+*.db-shm
+*.db-wal
+network-test-results/
 *.sqlite
 *.sqlite3
 

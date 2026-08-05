@@ -1,0 +1,83 @@
+#!/usr/bin/env sh
+set -eu
+
+ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+FRONTEND_DIR="$ROOT_DIR/NEKO_Plugins_Market"
+AUTH_ENV_FILE="${MARKET_E2E_AUTH_ENV_FILE:-$ROOT_DIR/../auth-platform/.env}"
+AUTH_DOMAIN_CONTAINER="${MARKET_E2E_AUTH_DOMAIN_CONTAINER:-neko-ory-auth-domain-service-1}"
+E2E_RUN_DIR="$(mktemp -d)"
+E2E_DATABASE_PATH="$E2E_RUN_DIR/plugin_market.db"
+
+cleanup() {
+  rm -rf "$E2E_RUN_DIR"
+}
+trap cleanup EXIT INT TERM
+
+container_env_value() {
+  key="$1"
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$AUTH_DOMAIN_CONTAINER" 2>/dev/null \
+    | sed -n "s/^$key=//p"
+}
+
+if [ -f "$AUTH_ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$AUTH_ENV_FILE"
+  set +a
+fi
+
+if [ -z "${E2E_AUTH_DOMAIN_TOKEN:-}" ]; then
+  E2E_AUTH_DOMAIN_TOKEN="${AUTH_DOMAIN_ORY_BRIDGE_TOKEN:-}"
+  export E2E_AUTH_DOMAIN_TOKEN
+fi
+
+if [ -z "${E2E_AUTH_DOMAIN_TOKEN:-}" ] && command -v docker >/dev/null 2>&1; then
+  E2E_AUTH_DOMAIN_TOKEN="$(container_env_value AUTH_DOMAIN_ORY_BRIDGE_TOKEN)"
+  export E2E_AUTH_DOMAIN_TOKEN
+fi
+
+if [ -z "${AUTHORIZATION_INTERNAL_TOKEN:-}" ] && command -v docker >/dev/null 2>&1; then
+  AUTHORIZATION_INTERNAL_TOKEN="$(container_env_value AUTHORIZATION_INTERNAL_TOKEN)"
+  export AUTHORIZATION_INTERNAL_TOKEN
+fi
+
+if [ -z "${AUTH_DOMAIN_MARKET_TOKEN:-}" ] && command -v docker >/dev/null 2>&1; then
+  AUTH_DOMAIN_MARKET_TOKEN="$(container_env_value AUTH_DOMAIN_MARKET_TOKEN)"
+  export AUTH_DOMAIN_MARKET_TOKEN
+fi
+
+if [ -z "${GITHUB_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
+  GITHUB_TOKEN="$(gh auth token 2>/dev/null || true)"
+  export GITHUB_TOKEN
+fi
+
+if [ -z "${E2E_AUTH_DOMAIN_TOKEN:-}" ] \
+  || [ -z "${AUTHORIZATION_INTERNAL_TOKEN:-}" ] \
+  || [ -z "${AUTH_DOMAIN_MARKET_TOKEN:-}" ]; then
+  cat >&2 <<EOF
+Auth integration tokens are unavailable. Set E2E_AUTH_DOMAIN_TOKEN and
+AUTHORIZATION_INTERNAL_TOKEN plus AUTH_DOMAIN_MARKET_TOKEN, or start
+$AUTH_DOMAIN_CONTAINER before retrying.
+EOF
+  exit 1
+fi
+
+if [ -z "${GITHUB_TOKEN:-}" ]; then
+  echo "GITHUB_TOKEN is required for repeatable real GitHub E2E requests." >&2
+  exit 1
+fi
+
+DATABASE_URL="sqlite+aiosqlite:///$E2E_DATABASE_PATH"
+E2E_MARKET_DATABASE_PATH="$E2E_DATABASE_PATH"
+E2E_SKIP_GLOBAL_MARKET_RESET="true"
+E2E_ISOLATE_MARKET_SERVERS="true"
+export DATABASE_URL E2E_MARKET_DATABASE_PATH E2E_SKIP_GLOBAL_MARKET_RESET E2E_ISOLATE_MARKET_SERVERS
+
+cd "$ROOT_DIR"
+UV_CACHE_DIR="$ROOT_DIR/.uv-cache" uv run pytest -q tests/test_real_sqlite_end_to_end.py
+ENVIRONMENT=development UV_CACHE_DIR="$ROOT_DIR/.uv-cache" uv run alembic upgrade head
+DEMO_SEED_ENABLED=true ENVIRONMENT=development UV_CACHE_DIR="$ROOT_DIR/.uv-cache" \
+  uv run python scripts/dev_seed.py
+
+cd "$FRONTEND_DIR"
+npm run test:e2e:critical

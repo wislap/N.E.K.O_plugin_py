@@ -253,16 +253,18 @@ function bootstrapAuthOwner(authUserId: string) {
 }
 
 async function globalSetup() {
-  execFileSync("uv", ["run", "python", "scripts/dev_reset.py"], {
-    cwd: marketRoot,
-    env: {
-      ...process.env,
-      DEMO_SEED_ENABLED: "true",
-      ENVIRONMENT: "development",
-      UV_CACHE_DIR: ".uv-cache",
-    },
-    stdio: "inherit",
-  });
+  if (process.env.E2E_SKIP_GLOBAL_MARKET_RESET !== "true") {
+    execFileSync("uv", ["run", "python", "scripts/dev_reset.py"], {
+      cwd: marketRoot,
+      env: {
+        ...process.env,
+        DEMO_SEED_ENABLED: "true",
+        ENVIRONMENT: "development",
+        UV_CACHE_DIR: ".uv-cache",
+      },
+      stdio: "inherit",
+    });
+  }
 
   await waitForJson(`${KRATOS_ADMIN_URL}/health/ready`, "Kratos admin");
   await waitForJson(`${HYDRA_ADMIN_URL}/health/ready`, "Hydra admin");
