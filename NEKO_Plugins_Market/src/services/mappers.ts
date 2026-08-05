@@ -54,8 +54,8 @@ export function toMarketPlugin(plugin: Plugin): MarketPlugin {
     // **不再** fallback 到 repo_url（仓库主页不是合法插件包）。
     version: latest?.version ?? "",
     author: {
-      name: plugin.author_name,
-      avatar: plugin.icon_url ?? "",
+      name: plugin.author?.display_name || plugin.author?.username || plugin.author_name,
+      avatar: plugin.author?.avatar_url ?? "",
       github: githubProfile(plugin.repo_url)
     },
     githubRepo: plugin.repo_url ?? "",

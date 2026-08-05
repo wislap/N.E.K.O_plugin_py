@@ -70,6 +70,22 @@ class CurrentUser(BaseModel):
     account_summary: Optional[AccountSummary] = None
 
 
+class PublicAuthorStats(BaseModel):
+    published_plugins: int
+    total_downloads: int
+    total_likes: int
+
+
+class PublicAuthor(BaseModel):
+    id: int
+    username: str
+    display_name: Optional[str] = None
+    avatar_url: Optional[str] = None
+    bio: Optional[str] = None
+    website: Optional[str] = None
+    stats: PublicAuthorStats
+
+
 class AdminUser(User):
     pass
 

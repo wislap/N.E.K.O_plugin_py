@@ -15,6 +15,7 @@ import { Auth } from '@/pages/Auth';
 import { OAuthCallback } from '@/pages/OAuthCallback';
 import { LogoutComplete } from '@/pages/LogoutComplete';
 import { MyPlugins } from '@/pages/MyPlugins';
+import { AuthorProfile } from '@/pages/AuthorProfile';
 
 const AdminApp = lazy(() => import('@/admin/AdminApp').then((module) => ({ default: module.AdminApp })));
 
@@ -65,6 +66,7 @@ function PublicRoutes() {
           <Route path="/" element={withPublicTransition(<Home />)} />
           <Route path="/plugins" element={withPublicTransition(<Plugins />)} />
           <Route path="/plugin/:id" element={withPublicTransition(<PluginDetail />)} />
+          <Route path="/authors/:id" element={withPublicTransition(<AuthorProfile />)} />
           <Route path="/upload" element={withPublicTransition(<Upload />)} />
           <Route path="/my/plugins" element={withPublicTransition(<MyPlugins />)} />
           <Route path="/login" element={withPublicTransition(<Auth />)} />

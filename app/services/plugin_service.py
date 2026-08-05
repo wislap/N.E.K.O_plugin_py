@@ -84,7 +84,8 @@ class PluginService:
         params: PluginSearchParams,
         page: int = 1,
         page_size: int = 20,
-        include_unpublished: bool = False
+        include_unpublished: bool = False,
+        author_id: int | None = None,
     ) -> PaginatedResponse:
         """获取插件列表（支持搜索和筛选）"""
         query = select(Plugin).options(
@@ -114,6 +115,8 @@ class PluginService:
         # 作者筛选
         if params.author:
             filters.append(Plugin.author_name == params.author)
+        if author_id is not None:
+            filters.append(Plugin.author_id == author_id)
         
         # 推荐插件筛选
         if params.featured_only:

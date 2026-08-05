@@ -79,6 +79,23 @@ export interface CurrentUser {
   account_summary?: AccountSummary | null;
 }
 
+export interface PublicAuthorSummary {
+  id: number;
+  username: string;
+  display_name?: string | null;
+  avatar_url?: string | null;
+}
+
+export interface PublicAuthor extends PublicAuthorSummary {
+  bio?: string | null;
+  website?: string | null;
+  stats: {
+    published_plugins: number;
+    total_downloads: number;
+    total_likes: number;
+  };
+}
+
 export interface LatestVersion {
   version: string;
   channel: "stable" | "beta";
@@ -98,6 +115,7 @@ export interface Plugin {
   short_description?: string | null;
   author_id: number;
   author_name: string;
+  author?: PublicAuthorSummary | null;
   // 注意：market-version-management 重构后不再有 version / download_url 顶层字段；
   // 当前最新版统一通过 latest_version 子对象暴露，可能为 null。
   latest_version: LatestVersion | null;

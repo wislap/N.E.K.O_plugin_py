@@ -281,6 +281,13 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 | DELETE | `/api/v1/plugins/{id}` | 删除插件 | 是（所有者/管理员） |
 | POST | `/api/v1/plugins/{id}/download` | 记录下载 | 否 |
 
+### 作者资料
+
+| 方法 | 路径 | 描述 | 认证 |
+|------|------|------|------|
+| GET | `/api/v1/authors/{id}` | 获取有公开插件的作者资料与统计 | 否 |
+| GET | `/api/v1/authors/{id}/plugins` | 分页获取作者的公开插件 | 否 |
+
 ### 插件投稿与审核
 
 | 方法 | 路径 | 描述 | 认证 |
