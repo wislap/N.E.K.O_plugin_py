@@ -185,7 +185,9 @@ class SubmissionReviewService:
         data: SubmissionDraftUpdate,
     ) -> PluginSubmission:
         if submission.status != SubmissionStatus.DRAFT:
-            raise ValueError("只有草稿状态可以更新")
+            raise ConcurrentSubmissionTransitionError(
+                "申请状态已变化，只有草稿状态可以更新"
+            )
         base = submission.current_snapshot
         if base is None:
             raise ValueError("申请缺少当前快照")
@@ -251,7 +253,9 @@ class SubmissionReviewService:
         data: SubmissionRevisionCreate,
     ) -> PluginSubmission:
         if submission.status == SubmissionStatus.CLOSED:
-            raise ValueError("已关闭的申请不能提交更新")
+            raise StaleSubmissionRevisionError(
+                "申请状态已变化，已关闭的申请不能提交更新"
+            )
         if submission.current_snapshot is None:
             raise ValueError("申请缺少当前快照")
         if data.base_snapshot_id != submission.current_snapshot_id:
@@ -398,7 +402,9 @@ class SubmissionReviewService:
         note: str | None = None,
     ) -> PluginSubmission:
         if submission.status != SubmissionStatus.DRAFT:
-            raise ValueError("只有草稿可以正式提交")
+            raise ConcurrentSubmissionTransitionError(
+                "申请状态已变化，只有草稿可以正式提交"
+            )
         if submission.current_snapshot is None:
             raise ValueError("申请缺少提交快照")
         snap = submission.current_snapshot
@@ -1105,7 +1111,10 @@ class SubmissionReviewService:
         event_type: ReviewEventType,
         summary: str | None,
     ) -> PluginSubmission:
-        self._require_open_case(review_case)
+        if review_case.status != ReviewCaseStatus.OPEN:
+            raise ConcurrentSubmissionTransitionError(
+                "审核案件状态已变化，请刷新后重试审核操作"
+            )
         submission = await self.get_submission(db, review_case.submission_id)
         if submission is None:
             raise ValueError("申请不存在")

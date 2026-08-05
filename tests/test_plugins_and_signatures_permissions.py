@@ -3,7 +3,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ServerKeyPair
+from app.models import PluginSignature, ServerKeyPair
 from app.services.signature_service import SignatureService
 from tests.conftest import create_test_user
 from tests.review_test_helpers import record_deterministic_review_evidence
@@ -134,6 +134,81 @@ async def test_unknown_full_signature_verification_is_a_safe_negative(
     }
 
 
+async def test_full_signature_verification_contracts(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "signature_contract_author",
+        "signature-contract-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/neko/n.e.k.o_plugin_signature_contract",
+        slug="signature_contract",
+        name="Signature Contract",
+    )
+    service = SignatureService()
+    keypair = await service.create_keypair(
+        db_session,
+        name="signature-contract-key",
+    )
+    files = [{"path": "plugin.py", "content": "VALUE = 1\n"}]
+    signed = service.crypto_service.sign_plugin(
+        private_key_pem=keypair.private_key_encrypted,
+        plugin_name=plugin.name,
+        version="1.0.0",
+        author=author.username,
+        repo_url=plugin.repo_url,
+        files=files,
+    )
+    record = PluginSignature(
+        plugin_id=plugin.id,
+        keypair_id=keypair.id,
+        signature=signed["signature"],
+        files_hash=signed["files_hash"],
+        files_md5=signed["files_md5"],
+        payload=signed["payload"],
+        plugin_name=plugin.name,
+        version="1.0.0",
+        author=author.username,
+        repo_url=plugin.repo_url,
+        is_valid=True,
+    )
+    db_session.add(record)
+    await db_session.commit()
+
+    params = {
+        "plugin_name": plugin.name,
+        "version": "1.0.0",
+        "author": author.username,
+        "repo_url": plugin.repo_url,
+        "signature": signed["signature"],
+    }
+    valid = await client.post("/api/v1/signatures/verify", params=params, json=files)
+    tampered = await client.post(
+        "/api/v1/signatures/verify",
+        params=params,
+        json=[{"path": "plugin.py", "content": "VALUE = 2\n"}],
+    )
+    record.is_valid = False
+    await db_session.commit()
+    revoked = await client.post("/api/v1/signatures/verify", params=params, json=files)
+
+    assert valid.status_code == 200
+    assert valid.json()["valid"] is True
+    assert valid.json()["hash_match"] is True
+    assert tampered.status_code == 200
+    assert tampered.json()["valid"] is False
+    assert tampered.json()["hash_match"] is False
+    assert revoked.status_code == 200
+    assert revoked.json()["valid"] is False
+    assert revoked.json()["expected_hash"] is None
+    assert revoked.json()["hash_match"] is False
+
+
 async def test_submission_timestamps_include_an_explicit_utc_offset(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -156,6 +231,17 @@ async def test_submission_timestamps_include_an_explicit_utc_offset(
     assert response.status_code == 201
     for field in ("created_at", "updated_at"):
         assert response.json()[field].endswith(("Z", "+00:00"))
+    assert response.json()["current_snapshot"]["created_at"].endswith(
+        ("Z", "+00:00")
+    )
+
+    detail = await client.get(
+        f"/api/v1/review/submissions/{response.json()['id']}",
+        headers={"Authorization": "Bearer test-ory-token:timestamp_owner"},
+    )
+    assert detail.status_code == 200
+    assert detail.json()["snapshots"][0]["created_at"].endswith(("Z", "+00:00"))
+    assert detail.json()["events"][0]["created_at"].endswith(("Z", "+00:00"))
 
 
 async def test_plugin_update_delete_require_owner_or_admin(

@@ -229,6 +229,19 @@ async def test_concurrent_submit_records_one_state_transition(
     ]
     assert len(submitted_events) == 1
 
+    duplicate_submit = await concurrent_market.client.post(
+        f"/api/v1/review/submissions/{draft['id']}/submit",
+        headers=auth("issue35-owner"),
+        json={"note": "Stale duplicate submit."},
+    )
+    stale_draft_update = await concurrent_market.client.put(
+        f"/api/v1/review/submissions/{draft['id']}/draft",
+        headers=auth("issue35-owner"),
+        json={"description": "This update arrived after submit."},
+    )
+    assert duplicate_submit.status_code == 409
+    assert stale_draft_update.status_code == 409
+
 
 async def test_concurrent_draft_updates_and_submit_return_conflicts_not_500(
     concurrent_market: ConcurrentMarket,
@@ -315,7 +328,22 @@ async def test_reject_and_revision_have_exactly_one_winner(
         assert body["decision"] is None
         assert body["current_review_case_id"] is None
         assert len(body["snapshots"]) == 2
+        stale_rejection = await concurrent_market.client.post(
+            f"/api/v1/admin/review/cases/{case_id}/reject",
+            headers=auth("issue35-reviewer"),
+            json={"summary": "Stale rejection retry."},
+        )
+        assert stale_rejection.status_code == 409
     else:
         assert body["status"] == "closed"
         assert body["decision"] == "rejected"
         assert len(body["snapshots"]) == 1
+        stale_revision = await concurrent_market.client.post(
+            f"/api/v1/review/submissions/{draft['id']}/revision",
+            headers=auth("issue35-owner"),
+            json={
+                "base_snapshot_id": submitted["current_snapshot_id"],
+                "description": "Stale revision retry.",
+            },
+        )
+        assert stale_revision.status_code == 409

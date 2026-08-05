@@ -26,6 +26,18 @@ def _as_explicit_utc(value: datetime | None) -> datetime | None:
 class _UtcSubmissionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    @field_serializer(
+        "created_at",
+        "updated_at",
+        "submitted_at",
+        "closed_at",
+        "opened_at",
+        "resolved_at",
+        check_fields=False,
+    )
+    def serialize_datetime_as_utc(self, value: datetime | None):
+        return _as_explicit_utc(value)
+
 
 class SubmissionDraftCreate(BaseModel):
     repo_url: str = Field(..., min_length=1, max_length=500)
@@ -238,11 +250,6 @@ class PluginSubmission(_UtcSubmissionResponse):
     review_counts: ReviewCounts = Field(default_factory=ReviewCounts)
     author_name: str | None = None
     review_progress: ReviewProgress | None = None
-
-    @field_serializer("created_at", "updated_at", "submitted_at", "closed_at")
-    def serialize_submission_datetime(self, value: datetime | None):
-        return _as_explicit_utc(value)
-
 
 class PluginSubmissionDetail(PluginSubmission):
     snapshots: list[SubmissionSnapshot] = Field(default_factory=list)
