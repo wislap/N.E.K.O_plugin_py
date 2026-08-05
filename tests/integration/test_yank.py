@@ -7,7 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Notification, Version
+from app.models import Notification, PluginStatus, Version
 
 from tests.conftest import (
     build_zip_with_metadata,
@@ -308,3 +308,60 @@ async def test_list_versions_filters_by_channel_and_yanked(
     assert items[0]["version"] == "0.9.0-beta"
     assert items[0]["channel"] == "beta"
     assert v_c["id"] == items[0]["id"]
+
+
+async def test_disabled_plugin_hides_public_versions_but_owner_can_manage(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mock_github_release,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "disabled-version-author",
+        "disabled-version-author@example.com",
+    )
+    member = await create_test_user(
+        db_session,
+        "disabled-version-member",
+        "disabled-version-member@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/alice/disabled-version-plugin",
+    )
+    author_token = await login(client, author.username)
+    member_token = await login(client, member.username)
+    release_url, _ = mock_github_release(
+        asset_bytes=build_zip_with_metadata(b"disabled"),
+        tag="v1.0.0",
+        owner="alice",
+        repo="disabled-version-plugin",
+    )
+    version = await _publish(
+        client,
+        plugin_id=plugin.id,
+        token=author_token,
+        release_url=release_url,
+    )
+    plugin.status = PluginStatus.DISABLED
+    await db_session.commit()
+
+    for headers in (None, {"Authorization": f"Bearer {member_token}"}):
+        versions = await client.get(
+            f"/api/v1/plugins/{plugin.id}/versions",
+            headers=headers,
+        )
+        latest = await client.get(
+            f"/api/v1/plugins/{plugin.id}/versions/latest",
+            headers=headers,
+        )
+        assert versions.status_code == 404
+        assert latest.status_code == 404
+
+    managed = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/{version['id']}/yank",
+        headers={"Authorization": f"Bearer {author_token}"},
+        json={"reason": "Disabled plugin remains manageable by its author."},
+    )
+    assert managed.status_code == 200

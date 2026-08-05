@@ -3,7 +3,46 @@
 用于验证插件仓库命名规范等
 """
 import re
+from dataclasses import dataclass
 from typing import Tuple, Optional
+from urllib.parse import urlsplit
+
+
+@dataclass(frozen=True)
+class CanonicalGitHubRepository:
+    owner: str
+    repository: str
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return self.owner.casefold(), self.repository.casefold()
+
+
+def parse_github_repository(repo_url: str) -> CanonicalGitHubRepository:
+    if not repo_url:
+        raise ValueError("仓库地址不能为空")
+    try:
+        parsed = urlsplit(repo_url)
+        port = parsed.port
+    except ValueError as error:
+        raise ValueError("GitHub 仓库地址无效") from error
+    if parsed.scheme.casefold() != "https" or (parsed.hostname or "").casefold() != "github.com":
+        raise ValueError("仅支持标准 GitHub HTTPS 仓库地址")
+    if parsed.username or parsed.password or port is not None:
+        raise ValueError("GitHub 仓库地址不能包含凭据或端口")
+    if parsed.query or parsed.fragment:
+        raise ValueError("GitHub 仓库地址不能包含查询参数或 fragment")
+    parts = parsed.path.strip("/").split("/")
+    if len(parts) != 2 or not all(parts):
+        raise ValueError("GitHub 仓库地址必须精确指向 owner/repository")
+    owner, repository = parts
+    if repository.casefold().endswith(".git"):
+        repository = repository[:-4]
+    if not re.fullmatch(r"[A-Za-z0-9-]+", owner) or not re.fullmatch(
+        r"[A-Za-z0-9._-]+", repository
+    ):
+        raise ValueError("GitHub owner/repository 格式无效")
+    return CanonicalGitHubRepository(owner=owner, repository=repository)
 
 
 class PluginValidator:
@@ -47,12 +86,13 @@ class PluginValidator:
         Returns:
             插件名称，如 "mijia"
         """
-        if not repo_name.startswith('n.e.k.o_plugin_'):
+        normalized = repo_name.casefold()
+        if not normalized.startswith('n.e.k.o_plugin_'):
             return None
         
         # 提取 xxx 部分
         prefix = 'n.e.k.o_plugin_'
-        return repo_name[len(prefix):]
+        return normalized[len(prefix):]
     
     @staticmethod
     def generate_repo_name(plugin_name: str) -> str:
@@ -80,23 +120,11 @@ class PluginValidator:
         Returns:
             (是否有效, 错误信息)
         """
-        if not repo_url:
-            return False, "仓库地址不能为空"
-        
-        # 检查是否是 GitHub 地址
-        if 'github.com' not in repo_url:
-            return False, "必须是 GitHub 仓库地址"
-        
-        # 提取仓库名称
-        parts = repo_url.rstrip('/').split('/')
-        if len(parts) < 2:
-            return False, "无效的仓库地址"
-        
-        repo_name = parts[-1]
-        if repo_name.endswith('.git'):
-            repo_name = repo_name[:-4]
-        
-        return PluginValidator.validate_repo_name(repo_name)
+        try:
+            repository = parse_github_repository(repo_url)
+        except ValueError as error:
+            return False, str(error)
+        return PluginValidator.validate_repo_name(repository.repository)
 
 
 def validate_plugin_repo(repo_url: str) -> Tuple[bool, Optional[str]]:

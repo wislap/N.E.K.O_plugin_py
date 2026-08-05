@@ -27,6 +27,7 @@ from app.main import app
 from app.models import User
 from app.routers import submissions as submissions_router
 from app.services.repository_target_resolver import VerifiedRepositoryTarget
+from app.utils.plugin_validator import parse_github_repository
 
 
 class TestRepositoryTargetResolver:
@@ -37,8 +38,8 @@ class TestRepositoryTargetResolver:
         submitted_ref: str | None,
         claimed_commit: str | None,
     ) -> VerifiedRepositoryTarget:
-        path = repo_url.removeprefix("https://github.com/").removesuffix(".git")
-        owner, repository = path.split("/", 1)
+        canonical = parse_github_repository(repo_url)
+        owner, repository = canonical.owner, canonical.repository
         commit_sha = (claimed_commit or "0" * 40).lower()
         return VerifiedRepositoryTarget(
             owner=owner,

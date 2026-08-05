@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 
 import httpx
 
 from app.core.config import settings
 from app.core.git import GITHUB_SHA1_COMMIT
+from app.utils.plugin_validator import parse_github_repository
 
 
 @dataclass(frozen=True)
@@ -97,18 +98,8 @@ class GitHubRepositoryTargetResolver:
 
     @staticmethod
     def parse_repository(repo_url: str) -> tuple[str, str]:
-        parsed = urlparse(repo_url)
-        if parsed.scheme != "https" or parsed.netloc.lower() != "github.com":
-            raise ValueError("自动审核仅支持标准 GitHub HTTPS 仓库地址")
-        if parsed.username or parsed.password or parsed.query or parsed.fragment:
-            raise ValueError("GitHub 仓库地址不能包含凭据、查询参数或 fragment")
-        parts = [part for part in parsed.path.strip("/").split("/") if part]
-        if len(parts) != 2:
-            raise ValueError("GitHub 仓库地址必须精确指向 owner/repository")
-        owner, repository = parts[0], parts[1].removesuffix(".git")
-        if not owner or not repository:
-            raise ValueError("GitHub 仓库地址无效")
-        return owner, repository
+        repository = parse_github_repository(repo_url)
+        return repository.owner, repository.repository
 
 
 repository_target_resolver = GitHubRepositoryTargetResolver()

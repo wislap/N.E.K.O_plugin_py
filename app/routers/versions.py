@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 from typing import List, Literal, Optional
-from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -23,7 +22,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import require_verified_user
 from app.errors.version_errors import VersionDomainError
-from app.models.plugin import Plugin
+from app.models.plugin import Plugin, PluginStatus
 from app.models.user import User
 from app.schemas.version import (
     Version as VersionSchema,
@@ -34,6 +33,7 @@ from app.schemas.version import (
 )
 from app.services.plugin_service import PluginService
 from app.services.version_service import VersionService
+from app.utils.plugin_validator import parse_github_repository
 
 router = APIRouter()
 
@@ -41,6 +41,16 @@ router = APIRouter()
 async def _ensure_plugin(db: AsyncSession, plugin_id: int) -> Plugin:
     plugin = await PluginService.get_plugin_by_id(db, plugin_id)
     if not plugin:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="插件不存在",
+        )
+    return plugin
+
+
+async def _ensure_public_plugin(db: AsyncSession, plugin_id: int) -> Plugin:
+    plugin = await _ensure_plugin(db, plugin_id)
+    if plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="插件不存在",
@@ -57,14 +67,11 @@ def _ensure_can_manage_versions(plugin: Plugin, actor: User) -> None:
 def _parse_github_repo(repo_url: str | None) -> tuple[str, str]:
     if not repo_url:
         raise VersionDomainError("release_repo_mismatch", "插件未配置 GitHub 仓库地址")
-    parsed = urlparse(repo_url)
-    if parsed.netloc.lower() not in {"github.com", "www.github.com"}:
-        raise VersionDomainError("release_repo_mismatch", "插件仓库不是 GitHub 地址")
-    parts = [part for part in parsed.path.strip("/").split("/") if part]
-    if len(parts) < 2:
-        raise VersionDomainError("release_repo_mismatch", "无法解析插件 GitHub 仓库")
-    repo = parts[1][:-4] if parts[1].endswith(".git") else parts[1]
-    return parts[0], repo
+    try:
+        repository = parse_github_repository(repo_url)
+    except ValueError as error:
+        raise VersionDomainError("release_repo_mismatch", str(error)) from error
+    return repository.owner, repository.repository
 
 
 def _github_headers() -> dict[str, str]:
@@ -92,7 +99,7 @@ async def list_plugin_versions(
     ),
     db: AsyncSession = Depends(get_db),
 ):
-    plugin = await _ensure_plugin(db, plugin_id)
+    plugin = await _ensure_public_plugin(db, plugin_id)
     return await VersionService.list_versions(
         db,
         plugin.id,
@@ -171,7 +178,7 @@ async def get_latest_plugin_version(
     package_sha256 严格一致的 .neko-plugin / .neko-bundle，永远不会
     fallback 到 repo_url 等其他字段。
     """
-    plugin = await _ensure_plugin(db, plugin_id)
+    plugin = await _ensure_public_plugin(db, plugin_id)
     version = await VersionService.get_latest(db, plugin.id, channel=channel)
     if version is None:
         raise VersionDomainError(

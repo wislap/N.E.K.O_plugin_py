@@ -99,6 +99,82 @@ async def test_create_draft_reuses_the_existing_open_repository_flow(
     }
 
 
+async def test_create_draft_rejects_insecure_github_repository_urls(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "insecure_repo_owner",
+        "insecure-repo-owner@example.com",
+    )
+
+    invalid_urls = (
+        "http://github.com/Project-N-E-K-O/n.e.k.o_plugin_insecure",
+        "https://github.com.attacker.invalid/Project-N-E-K-O/n.e.k.o_plugin_insecure",
+        "https://user@github.com/Project-N-E-K-O/n.e.k.o_plugin_insecure",
+        "https://github.com:443/Project-N-E-K-O/n.e.k.o_plugin_insecure",
+        "https://github.com/Project-N-E-K-O/n.e.k.o_plugin_insecure?tab=readme",
+        "https://github.com/Project-N-E-K-O/n.e.k.o_plugin_insecure/issues",
+    )
+    for repo_url in invalid_urls:
+        response = await client.post(
+            "/api/v1/review/submissions/drafts",
+            headers=auth(owner.username),
+            json=draft_payload(repo_url=repo_url, slug="insecure"),
+        )
+        assert response.status_code == 400, repo_url
+        assert "GitHub" in response.json()["detail"]
+
+
+async def test_repository_identity_is_case_insensitive_across_draft_and_deduplication(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "canonical_repo_owner",
+        "canonical-repo-owner@example.com",
+    )
+    created = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers=auth(owner.username),
+        json=draft_payload(
+            repo_url=(
+                "HTTPS://GITHUB.COM/Project-N-E-K-O/"
+                "N.E.K.O_PLUGIN_Canonical_Case.GIT/"
+            ),
+            slug="canonical_case",
+        ),
+    )
+
+    assert created.status_code == 201
+    assert created.json()["current_snapshot"]["repo_owner"] == "Project-N-E-K-O"
+    assert created.json()["current_snapshot"]["repo_name"] == (
+        "N.E.K.O_PLUGIN_Canonical_Case"
+    )
+    submitted = await client.post(
+        f"/api/v1/review/submissions/{created.json()['id']}/submit",
+        headers=auth(owner.username),
+        json={"note": "Submit the same canonical repository identity."},
+    )
+    assert submitted.status_code == 200
+
+    duplicate = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers=auth(owner.username),
+        json=draft_payload(
+            repo_url=(
+                "https://github.com/project-n-e-k-o/"
+                "n.e.k.o_plugin_canonical_case"
+            ),
+            slug="canonical_case",
+        ),
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["submission_id"] == created.json()["id"]
+
+
 async def test_author_can_read_only_their_own_current_snapshot_checks_and_evidence(
     client: AsyncClient,
     db_session: AsyncSession,

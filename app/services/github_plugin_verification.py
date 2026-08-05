@@ -7,7 +7,6 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlparse
 
 import httpx
 
@@ -17,6 +16,7 @@ from app.models.review_check import PLUGIN_VERIFY_CHECK_ID
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
 from app.services.review_evidence_service import ReviewEvidenceReport
 from app.services.review_runner import ReviewTarget, RunnerError, TransientRunnerError
+from app.utils.plugin_validator import parse_github_repository
 
 
 class PluginVerificationState(str, enum.Enum):
@@ -405,13 +405,8 @@ class GitHubPluginVerificationProvider:
 
     @staticmethod
     def _parse_repository(repository_url: str) -> tuple[str, str]:
-        parsed = urlparse(repository_url)
-        if parsed.scheme != "https" or parsed.netloc.lower() != "github.com":
-            raise ValueError("plugin verification only supports GitHub HTTPS repositories")
-        parts = [part for part in parsed.path.strip("/").split("/") if part]
-        if len(parts) != 2:
-            raise ValueError("plugin verification repository URL is invalid")
-        return parts[0], parts[1].removesuffix(".git")
+        repository = parse_github_repository(repository_url)
+        return repository.owner, repository.repository
 
 
 class GitHubActionReviewRunner:

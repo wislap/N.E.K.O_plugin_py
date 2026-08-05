@@ -2,9 +2,9 @@ import httpx
 import base64
 import json
 from typing import Optional, Dict, List, Any
-from urllib.parse import urlparse
 
 from app.core.config import settings
+from app.utils.plugin_validator import parse_github_repository
 
 
 class GitHubService:
@@ -23,26 +23,9 @@ class GitHubService:
             self.headers["Authorization"] = f"token {self.token}"
     
     def _parse_repo_url(self, repo_url: str) -> tuple:
-        """解析 GitHub 仓库 URL"""
-        # 处理多种格式的 URL
-        # https://github.com/owner/repo
-        # https://github.com/owner/repo.git
-        # github.com/owner/repo
-        # https://github.com/wangjunyu200708/n.e.k.o_plugin_mijia
-        
-        parsed = urlparse(repo_url)
-        path = parsed.path.strip('/')
-        
-        if path.endswith('.git'):
-            path = path[:-4]
-        
-        parts = path.split('/')
-        if len(parts) >= 2:
-            owner = parts[0]
-            # 仓库名可能包含点号，如 n.e.k.o_plugin_mijia
-            repo = parts[1]
-            return owner, repo
-        raise ValueError(f"无效的 GitHub 仓库 URL: {repo_url}")
+        """解析标准 GitHub HTTPS 仓库 URL。"""
+        repository = parse_github_repository(repo_url)
+        return repository.owner, repository.repository
     
     async def get_repo_info(self, repo_url: str) -> Dict[str, Any]:
         """获取仓库基本信息"""

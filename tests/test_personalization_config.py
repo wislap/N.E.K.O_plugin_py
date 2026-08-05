@@ -11,6 +11,7 @@ def production_settings(**overrides) -> Settings:
         "AUTH_DOMAIN_SERVICE_URL": "https://auth.example.test:8443",
         "AUTHORIZATION_INTERNAL_TOKEN": "authorization-token",
         "AUTH_DOMAIN_MARKET_TOKEN": "auth-domain-market-token",
+        "ALLOWED_HOSTS": ["https://market.example.test"],
         "COMMUNITY_SERVICE_URL": "https://servers.example.test",
         "PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN": "profile-directory-market-token",
     }
@@ -34,6 +35,23 @@ def test_production_accepts_an_explicitly_disabled_community_profile_source() ->
     )
 
     assert configured.community_profile_enabled is False
+
+
+@pytest.mark.parametrize("allowed_hosts", ([], ["*"], ["https://market.example.test", "*"]))
+def test_production_rejects_missing_or_wildcard_cors_origins(
+    allowed_hosts: list[str],
+) -> None:
+    with pytest.raises(ValueError, match="ALLOWED_HOSTS"):
+        production_settings(ALLOWED_HOSTS=allowed_hosts)
+
+
+def test_development_rejects_wildcard_credentialed_cors() -> None:
+    with pytest.raises(ValueError, match="ALLOWED_HOSTS"):
+        Settings(
+            _env_file=None,
+            ENVIRONMENT="development",
+            ALLOWED_HOSTS=["*"],
+        )
 
 
 @pytest.mark.parametrize(

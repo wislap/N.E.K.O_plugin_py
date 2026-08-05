@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from urllib.parse import urlparse
 
 from sqlalchemy import and_, desc, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -64,7 +63,11 @@ from app.services.review_notification_service import (
     review_notification_service,
 )
 from app.services.transactions import commit_or_rollback
-from app.utils.plugin_validator import PluginValidator, validate_plugin_repo
+from app.utils.plugin_validator import (
+    PluginValidator,
+    parse_github_repository,
+    validate_plugin_repo,
+)
 
 
 @dataclass(frozen=True)
@@ -138,9 +141,9 @@ class SubmissionReviewService:
     ) -> PluginSubmission:
         self._validate_repo(data.repo_url)
         self._validate_slug_matches_repo(data.repo_url, data.plugin_slug)
-        owner, repository = self._parse_github_repo(data.repo_url)
-        if owner is None or repository is None:
-            raise ValueError("无法从仓库地址解析 GitHub owner/repository")
+        repository_identity = parse_github_repository(data.repo_url)
+        owner, repository = repository_identity.owner, repository_identity.repository
+        owner_key, repository_key = repository_identity.key
         async with self._draft_creation_lock:
             async with commit_or_rollback(db):
                 existing_id = await db.scalar(
@@ -152,8 +155,8 @@ class SubmissionReviewService:
                     .where(
                         PluginSubmission.author_id == author_id,
                         PluginSubmission.status != SubmissionStatus.CLOSED,
-                        func.lower(PluginSubmissionSnapshot.repo_owner) == owner.lower(),
-                        func.lower(PluginSubmissionSnapshot.repo_name) == repository.lower(),
+                        func.lower(PluginSubmissionSnapshot.repo_owner) == owner_key,
+                        func.lower(PluginSubmissionSnapshot.repo_name) == repository_key,
                     )
                     .order_by(PluginSubmission.id)
                     .limit(1)
@@ -1274,13 +1277,11 @@ class SubmissionReviewService:
 
     @staticmethod
     def _parse_github_repo(repo_url: str) -> tuple[str | None, str | None]:
-        parsed = urlparse(repo_url)
-        if parsed.netloc.lower() != "github.com":
+        try:
+            repository = parse_github_repository(repo_url)
+        except ValueError:
             return None, None
-        parts = [part for part in parsed.path.strip("/").split("/") if part]
-        if len(parts) < 2:
-            return None, None
-        return parts[0], parts[1].removesuffix(".git")
+        return repository.owner, repository.repository
 
     @staticmethod
     def _validate_slug_matches_repo(repo_url: str, plugin_slug: str) -> None:
