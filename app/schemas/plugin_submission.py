@@ -23,7 +23,7 @@ def _as_explicit_utc(value: datetime | None) -> datetime | None:
     return value.astimezone(UTC)
 
 
-class _UtcSubmissionResponse(BaseModel):
+class UtcSubmissionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     @field_serializer(
@@ -33,6 +33,9 @@ class _UtcSubmissionResponse(BaseModel):
         "closed_at",
         "opened_at",
         "resolved_at",
+        "last_meaningful_at",
+        "started_at",
+        "ended_at",
         check_fields=False,
     )
     def serialize_datetime_as_utc(self, value: datetime | None):
@@ -127,7 +130,7 @@ class ReviewCommentUpdate(BaseModel):
     target_ref: str | None = Field(None, max_length=500)
 
 
-class SubmissionSnapshot(_UtcSubmissionResponse):
+class SubmissionSnapshot(UtcSubmissionResponse):
 
     id: int
     submission_id: int
@@ -151,7 +154,7 @@ class SubmissionSnapshot(_UtcSubmissionResponse):
     created_at: datetime
 
 
-class ReviewComment(_UtcSubmissionResponse):
+class ReviewComment(UtcSubmissionResponse):
 
     id: int
     case_id: int
@@ -167,7 +170,7 @@ class ReviewComment(_UtcSubmissionResponse):
     updated_at: datetime
 
 
-class ReviewEvent(_UtcSubmissionResponse):
+class ReviewEvent(UtcSubmissionResponse):
 
     id: int
     submission_id: int
@@ -178,7 +181,7 @@ class ReviewEvent(_UtcSubmissionResponse):
     created_at: datetime
 
 
-class ReviewCase(_UtcSubmissionResponse):
+class ReviewCase(UtcSubmissionResponse):
 
     id: int
     submission_id: int
@@ -232,7 +235,7 @@ class ReviewProgress(BaseModel):
     automated_check: ReviewProgressAutomatedCheck | None = None
 
 
-class PluginSubmission(_UtcSubmissionResponse):
+class PluginSubmission(UtcSubmissionResponse):
 
     id: int
     plugin_id: int | None

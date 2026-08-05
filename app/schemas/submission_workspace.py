@@ -9,7 +9,11 @@ from app.models.plugin_submission import (
     ReviewDecision,
     ReviewTargetArea,
 )
-from app.schemas.plugin_submission import PluginSubmission, SubmissionSnapshot
+from app.schemas.plugin_submission import (
+    PluginSubmission,
+    SubmissionSnapshot,
+    UtcSubmissionResponse,
+)
 from app.schemas.review_finding_diff import ReviewFindingDiff
 from app.schemas.review_timeline import (
     ReviewTimelineActor,
@@ -22,7 +26,7 @@ from app.schemas.submission_review_visibility import (
 )
 
 
-class SubmissionWorkspaceOverview(BaseModel):
+class SubmissionWorkspaceOverview(UtcSubmissionResponse):
     action_required: bool
     action_count: int = Field(ge=0)
     automatic_action_count: int = Field(ge=0)
@@ -47,7 +51,7 @@ class SubmissionWorkspaceFeedbackDisposition(str, enum.Enum):
     HISTORICAL = "historical"
 
 
-class SubmissionWorkspaceFeedbackItem(BaseModel):
+class SubmissionWorkspaceFeedbackItem(UtcSubmissionResponse):
     id: int
     case_id: int
     snapshot_id: int
@@ -77,7 +81,7 @@ class SubmissionWorkspaceActivityImportance(str, enum.Enum):
     TECHNICAL = "technical"
 
 
-class SubmissionWorkspaceActivityGroup(BaseModel):
+class SubmissionWorkspaceActivityGroup(UtcSubmissionResponse):
     id: str
     importance: SubmissionWorkspaceActivityImportance
     kind: ReviewTimelineKind

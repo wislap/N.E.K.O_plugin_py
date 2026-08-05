@@ -343,7 +343,67 @@ async def test_reject_and_revision_have_exactly_one_winner(
             headers=auth("issue35-owner"),
             json={
                 "base_snapshot_id": submitted["current_snapshot_id"],
+                "note": "Retry after reviewer rejection.",
                 "description": "Stale revision retry.",
             },
         )
         assert stale_revision.status_code == 409
+
+
+async def test_reject_wins_before_a_valid_revision_attempt(
+    concurrent_market: ConcurrentMarket,
+):
+    draft = await create_draft(concurrent_market, "reject_wins")
+    submitted_response = await concurrent_market.client.post(
+        f"/api/v1/review/submissions/{draft['id']}/submit",
+        headers=auth("issue35-owner"),
+        json={"note": "Ready for deterministic review race."},
+    )
+    assert submitted_response.status_code == 200
+    submitted = submitted_response.json()
+    started_response = await concurrent_market.client.post(
+        f"/api/v1/admin/review/submissions/{draft['id']}/start",
+        headers=auth("issue35-reviewer"),
+        json={"note": "Start deterministic review race."},
+    )
+    assert started_response.status_code == 200
+    case_id = started_response.json()["current_review_case_id"]
+    rejection_finished = asyncio.Event()
+
+    async def reject_first():
+        try:
+            return await concurrent_market.client.post(
+                f"/api/v1/admin/review/cases/{case_id}/reject",
+                headers=auth("issue35-reviewer"),
+                json={"summary": "Reviewer wins this scheduled interleaving."},
+            )
+        finally:
+            rejection_finished.set()
+
+    async def revise_after_rejection():
+        await rejection_finished.wait()
+        return await concurrent_market.client.post(
+            f"/api/v1/review/submissions/{draft['id']}/revision",
+            headers=auth("issue35-owner"),
+            json={
+                "base_snapshot_id": submitted["current_snapshot_id"],
+                "note": "Valid stale revision after rejection.",
+                "description": "This revision must lose with a conflict.",
+            },
+        )
+
+    rejection, revision = await asyncio.gather(
+        reject_first(),
+        revise_after_rejection(),
+    )
+
+    assert rejection.status_code == 200
+    assert revision.status_code == 409
+    detail = await concurrent_market.client.get(
+        f"/api/v1/review/submissions/{draft['id']}",
+        headers=auth("issue35-owner"),
+    )
+    assert detail.status_code == 200
+    assert detail.json()["status"] == "closed"
+    assert detail.json()["decision"] == "rejected"
+    assert len(detail.json()["snapshots"]) == 1
