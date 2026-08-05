@@ -65,6 +65,17 @@ export const versionsApi = {
     return request<PluginVersion[]>(`/plugins/${pluginId}/versions${qs ? `?${qs}` : ""}`);
   },
 
+  listForManagement(pluginId: number, params: ListParams = {}) {
+    const search = new URLSearchParams();
+    if (params.channel) search.set("channel", params.channel);
+    if (params.includeYanked !== undefined)
+      search.set("include_yanked", String(params.includeYanked));
+    const qs = search.toString();
+    return request<PluginVersion[]>(
+      `/plugins/${pluginId}/versions/manage${qs ? `?${qs}` : ""}`
+    );
+  },
+
   latest(pluginId: number, channel: "stable" | "beta" = "stable") {
     return request<PluginVersion>(`/plugins/${pluginId}/versions/latest?channel=${channel}`);
   },

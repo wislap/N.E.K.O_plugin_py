@@ -1,10 +1,12 @@
 """版本管理 HTTP 路由（重构后）。
 
-仅保留 4 个端点：
+版本公开读取与受保护管理使用不同端点：
 - `POST /plugins/{id}/versions/publish-from-release` 作者发版
 - `POST /plugins/{id}/versions/{version_id}/yank` 撤回
-- `GET /plugins/{id}/versions` 列表（支持 channel / include_yanked）
-- `GET /plugins/{id}/versions/latest` 当前最新（仅 is_latest=true & 非 yanked）
+- `GET /plugins/{id}/versions` 公开列表（仅公开插件）
+- `GET /plugins/{id}/versions/latest` 公开最新版本（仅公开插件）
+- `GET /plugins/{id}/versions/manage` 作者/管理员列表（含非公开插件）
+- `GET /plugins/{id}/versions/release-candidates` 作者/管理员候选发布版本
 
 旧的 `POST /versions`（手填 sha256）/ `DELETE /versions/{id}` 已删除；
 任何对它们的调用 FastAPI 自动返 404 / 405（spec R8）。
@@ -13,7 +15,6 @@
 from __future__ import annotations
 
 from typing import List, Literal, Optional
-from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -23,7 +24,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import require_verified_user
 from app.errors.version_errors import VersionDomainError
-from app.models.plugin import Plugin
+from app.models.plugin import Plugin, PluginStatus
 from app.models.user import User
 from app.schemas.version import (
     Version as VersionSchema,
@@ -34,6 +35,7 @@ from app.schemas.version import (
 )
 from app.services.plugin_service import PluginService
 from app.services.version_service import VersionService
+from app.utils.plugin_validator import parse_github_repository
 
 router = APIRouter()
 
@@ -41,6 +43,16 @@ router = APIRouter()
 async def _ensure_plugin(db: AsyncSession, plugin_id: int) -> Plugin:
     plugin = await PluginService.get_plugin_by_id(db, plugin_id)
     if not plugin:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="插件不存在",
+        )
+    return plugin
+
+
+async def _ensure_public_plugin(db: AsyncSession, plugin_id: int) -> Plugin:
+    plugin = await _ensure_plugin(db, plugin_id)
+    if plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="插件不存在",
@@ -57,14 +69,11 @@ def _ensure_can_manage_versions(plugin: Plugin, actor: User) -> None:
 def _parse_github_repo(repo_url: str | None) -> tuple[str, str]:
     if not repo_url:
         raise VersionDomainError("release_repo_mismatch", "插件未配置 GitHub 仓库地址")
-    parsed = urlparse(repo_url)
-    if parsed.netloc.lower() not in {"github.com", "www.github.com"}:
-        raise VersionDomainError("release_repo_mismatch", "插件仓库不是 GitHub 地址")
-    parts = [part for part in parsed.path.strip("/").split("/") if part]
-    if len(parts) < 2:
-        raise VersionDomainError("release_repo_mismatch", "无法解析插件 GitHub 仓库")
-    repo = parts[1][:-4] if parts[1].endswith(".git") else parts[1]
-    return parts[0], repo
+    try:
+        repository = parse_github_repository(repo_url)
+    except ValueError as error:
+        raise VersionDomainError("release_repo_mismatch", str(error)) from error
+    return repository.owner, repository.repository
 
 
 def _github_headers() -> dict[str, str]:
@@ -92,7 +101,29 @@ async def list_plugin_versions(
     ),
     db: AsyncSession = Depends(get_db),
 ):
+    plugin = await _ensure_public_plugin(db, plugin_id)
+    return await VersionService.list_versions(
+        db,
+        plugin.id,
+        channel=channel,
+        include_yanked=include_yanked,
+    )
+
+
+@router.get(
+    "/plugins/{plugin_id}/versions/manage",
+    response_model=List[VersionSchema],
+)
+async def list_plugin_versions_for_management(
+    plugin_id: int,
+    channel: Optional[Literal["stable", "beta"]] = Query(default=None),
+    include_yanked: bool = Query(default=True),
+    current_user: User = Depends(require_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """作者或管理员读取版本管理数据，包括非公开插件。"""
     plugin = await _ensure_plugin(db, plugin_id)
+    _ensure_can_manage_versions(plugin, current_user)
     return await VersionService.list_versions(
         db,
         plugin.id,
@@ -171,7 +202,7 @@ async def get_latest_plugin_version(
     package_sha256 严格一致的 .neko-plugin / .neko-bundle，永远不会
     fallback 到 repo_url 等其他字段。
     """
-    plugin = await _ensure_plugin(db, plugin_id)
+    plugin = await _ensure_public_plugin(db, plugin_id)
     version = await VersionService.get_latest(db, plugin.id, channel=channel)
     if version is None:
         raise VersionDomainError(

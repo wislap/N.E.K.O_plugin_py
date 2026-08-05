@@ -73,6 +73,7 @@ async def test_p0_package_sha256_matches_asset_bytes(
     _p0_counter["i"] += 1
     idx = _p0_counter["i"]
     username = f"alice_{idx}"
+    github_owner = f"alice-{idx}"
     repo = f"plugin{idx}"
 
     author = await create_test_user(
@@ -80,7 +81,7 @@ async def test_p0_package_sha256_matches_asset_bytes(
     )
     plugin = await make_plugin(
         author=author,
-        repo_url=f"https://github.com/{username}/{repo}",
+        repo_url=f"https://github.com/{github_owner}/{repo}",
         slug=f"slug-p0-{idx}",
         name=f"plugin-p0-{idx}",
     )
@@ -90,7 +91,7 @@ async def test_p0_package_sha256_matches_asset_bytes(
     release_url, expected_sha = mock_github_release(
         asset_bytes=asset_bytes,
         tag="v1.0.0",
-        owner=username,
+        owner=github_owner,
         repo=repo,
         asset_name=f"{plugin.slug}.neko-plugin",
     )

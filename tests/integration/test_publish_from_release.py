@@ -101,6 +101,37 @@ async def test_publish_from_legacy_release_without_action_evidence_is_unverified
     assert "未提供标准 GitHub Actions 发布证据" in latest["verification_summary"]
 
 
+async def test_publish_accepts_canonical_case_and_dot_git_repo_variants(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mock_github_release,
+    make_plugin,
+):
+    author = await create_test_user(db_session, "canonical", "canonical@example.com")
+    plugin = await make_plugin(
+        author=author,
+        repo_url="HTTPS://GITHUB.COM/Canonical/MyPlugin.GIT/",
+        slug="myplugin",
+    )
+    token = await login(client, author.username)
+    release_url, _ = mock_github_release(
+        asset_bytes=build_zip_with_metadata(b"canonical release"),
+        tag="v1.0.0",
+        owner="canonical",
+        repo="myplugin",
+        include_evidence=False,
+    )
+
+    response = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"release_url": release_url, "channel": "stable"},
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["version"] == "1.0.0"
+
+
 async def test_publish_does_not_fallback_when_present_action_evidence_is_invalid(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -144,13 +175,13 @@ async def test_publish_rejects_release_assets_replaced_after_the_successful_run(
     )
     plugin = await make_plugin(
         author=author,
-        repo_url="https://github.com/replaced_assets/replaced_assets",
+        repo_url="https://github.com/replaced-assets/replaced_assets",
     )
     token = await login(client, author.username)
     release_url, _ = mock_github_release(
         asset_bytes=build_zip_with_metadata(b"replacement package"),
         tag="v1.0.0",
-        owner="replaced_assets",
+        owner="replaced-assets",
         repo="replaced_assets",
         action_artifact_package_sha256="1" * 64,
     )
@@ -179,13 +210,13 @@ async def test_publish_rejects_an_incomplete_action_artifact_listing(
     )
     plugin = await make_plugin(
         author=author,
-        repo_url="https://github.com/artifact_pagination/artifact_pagination",
+        repo_url="https://github.com/artifact-pagination/artifact_pagination",
     )
     token = await login(client, author.username)
     release_url, _ = mock_github_release(
         asset_bytes=build_zip_with_metadata(b"pagination package"),
         tag="v1.0.0",
-        owner="artifact_pagination",
+        owner="artifact-pagination",
         repo="artifact_pagination",
         action_artifact_total_count=101,
     )

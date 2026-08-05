@@ -95,3 +95,19 @@ def test_web_image_and_services_do_not_gain_review_runner_tools_or_mounts(
     backend_dockerfile = (REPOSITORY / "Dockerfile.backend.prod").read_text()
     assert "docker" not in backend_dockerfile.lower()
     assert "apt-get install" not in backend_dockerfile.lower()
+
+
+def test_production_caddy_sets_baseline_browser_security_headers():
+    caddyfile = (REPOSITORY / "Caddyfile.prod").read_text()
+
+    assert "X-Content-Type-Options nosniff" in caddyfile
+    assert "X-Frame-Options DENY" in caddyfile
+    assert "Referrer-Policy strict-origin-when-cross-origin" in caddyfile
+
+
+def test_production_readiness_bypasses_spa_and_drives_backend_healthcheck():
+    caddyfile = (REPOSITORY / "Caddyfile.prod").read_text()
+    compose = (REPOSITORY / "docker-compose.prod.yml").read_text()
+
+    assert "handle /ready" in caddyfile
+    assert "urlopen('http://127.0.0.1:8000/ready'" in compose

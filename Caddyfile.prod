@@ -1,11 +1,21 @@
 (market_app) {
     encode zstd gzip
 
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+
     handle /api/* {
         reverse_proxy backend:8000
     }
 
     handle /health {
+        reverse_proxy backend:8000
+    }
+
+    handle /ready {
         reverse_proxy backend:8000
     }
 

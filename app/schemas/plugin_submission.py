@@ -1,6 +1,8 @@
 import enum
+import re
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
@@ -42,7 +44,11 @@ class UtcSubmissionResponse(BaseModel):
         return _as_explicit_utc(value)
 
 
-class SubmissionDraftCreate(BaseModel):
+class StrictSubmissionWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SubmissionDraftCreate(StrictSubmissionWrite):
     repo_url: str = Field(..., min_length=1, max_length=500)
     plugin_name: str = Field(..., min_length=1, max_length=100)
     plugin_slug: str = Field(..., min_length=1, max_length=100)
@@ -57,7 +63,7 @@ class SubmissionDraftCreate(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class RepositoryPreviewRequest(BaseModel):
+class RepositoryPreviewRequest(StrictSubmissionWrite):
     repo_url: str = Field(..., min_length=1, max_length=500)
     submitted_ref: str | None = Field(None, max_length=120)
 
@@ -75,7 +81,7 @@ class RepositoryPreview(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
-class SubmissionDraftUpdate(BaseModel):
+class SubmissionDraftUpdate(StrictSubmissionWrite):
     repo_url: str | None = Field(None, min_length=1, max_length=500)
     plugin_name: str | None = Field(None, min_length=1, max_length=100)
     plugin_slug: str | None = Field(None, min_length=1, max_length=100)
@@ -103,31 +109,80 @@ class SubmissionRevisionCreate(SubmissionDraftUpdate):
         return stripped
 
 
-class SubmitRequest(BaseModel):
+class SubmitRequest(StrictSubmissionWrite):
     note: str | None = Field(None, max_length=1000)
 
 
-class ReviewStartRequest(BaseModel):
+class ReviewStartRequest(StrictSubmissionWrite):
     note: str | None = Field(None, max_length=1000)
 
 
-class ReviewDecisionRequest(BaseModel):
+class ReviewDecisionRequest(StrictSubmissionWrite):
     summary: str | None = Field(None, max_length=4000)
     force: bool = False
 
 
-class ReviewCommentCreate(BaseModel):
+def _validate_review_target_ref(value: str | None) -> str | None:
+    if value is None:
+        return None
+    target_ref = value.strip()
+    if not target_ref:
+        return None
+    if any(ord(character) < 32 for character in target_ref):
+        raise ValueError("target_ref 不能包含控制字符")
+    if target_ref.startswith(("/", "\\")) or "\\" in target_ref:
+        raise ValueError("target_ref 必须是仓库相对路径或 GitHub HTTPS URL")
+
+    scheme_match = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*):", target_ref)
+    if scheme_match:
+        scheme = scheme_match.group(1).casefold()
+        line_reference = re.fullmatch(
+            r"(?=[^:]*[./])(?:[^/\\:]+/)*[^/\\:]+:\d+(?::\d+)?",
+            target_ref,
+        )
+        if line_reference:
+            return target_ref
+        if scheme != "https":
+            raise ValueError("target_ref 不允许 active-content 或非 HTTPS scheme")
+        try:
+            parsed = urlsplit(target_ref)
+            port = parsed.port
+        except ValueError as error:
+            raise ValueError("target_ref GitHub URL 无效") from error
+        if (parsed.hostname or "").casefold() != "github.com":
+            raise ValueError("target_ref URL 仅允许 github.com")
+        if parsed.username or parsed.password or port is not None:
+            raise ValueError("target_ref GitHub URL 不能包含凭据或端口")
+        path_parts = [part for part in parsed.path.split("/") if part]
+        if len(path_parts) < 2 or ".." in path_parts:
+            raise ValueError("target_ref GitHub URL 必须指向仓库内目标")
+        return target_ref
+
+    path = target_ref.split("#", 1)[0]
+    if any(part == ".." for part in path.split("/")):
+        raise ValueError("target_ref 不能跳出仓库目录")
+    return target_ref
+
+
+class _ReviewTargetRefInput(StrictSubmissionWrite):
+    target_ref: str | None = Field(None, max_length=500)
+
+    @field_validator("target_ref")
+    @classmethod
+    def validate_target_ref(cls, value: str | None) -> str | None:
+        return _validate_review_target_ref(value)
+
+
+class ReviewCommentCreate(_ReviewTargetRefInput):
     severity: ReviewCommentSeverity
     target_area: ReviewTargetArea
     body: str = Field(..., min_length=1, max_length=8000)
-    target_ref: str | None = Field(None, max_length=500)
 
 
-class ReviewCommentUpdate(BaseModel):
+class ReviewCommentUpdate(_ReviewTargetRefInput):
     severity: ReviewCommentSeverity | None = None
     target_area: ReviewTargetArea | None = None
     body: str | None = Field(None, min_length=1, max_length=8000)
-    target_ref: str | None = Field(None, max_length=500)
 
 
 class SubmissionSnapshot(UtcSubmissionResponse):

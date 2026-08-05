@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MAX_REVIEW_JOB_ATTEMPTS = 10
 MAX_REVIEW_JOB_RETRY_DELAY_SECONDS = 86_400
+SAFE_DESKTOP_LOOPBACK_ORIGIN_REGEX = r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
 
 
 class Settings(BaseSettings):
@@ -19,8 +20,8 @@ class Settings(BaseSettings):
     DEV_AUTO_CREATE_TABLES: bool = True
     
     # CORS 配置
-    ALLOWED_HOSTS: List[str] = ["*"]
-    DESKTOP_LOOPBACK_ORIGIN_REGEX: str = r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
+    ALLOWED_HOSTS: List[str] = []
+    DESKTOP_LOOPBACK_ORIGIN_REGEX: str = SAFE_DESKTOP_LOOPBACK_ORIGIN_REGEX
     
     # 安全配置 - 生产环境必须从环境变量读取
     SECRET_KEY: str = ""
@@ -86,6 +87,24 @@ class Settings(BaseSettings):
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if any(
+            not origin.strip() or origin.strip() == "*"
+            for origin in self.ALLOWED_HOSTS
+        ):
+            raise ValueError(
+                "ALLOWED_HOSTS 只能包含明确的可信 CORS Origin，不能使用空值或通配符！"
+            )
+        if self.ENVIRONMENT != "development" and not self.ALLOWED_HOSTS:
+            raise ValueError(
+                "生产环境必须通过 ALLOWED_HOSTS 配置明确的可信 CORS Origin！"
+            )
+        if self.DESKTOP_LOOPBACK_ORIGIN_REGEX not in (
+            "",
+            SAFE_DESKTOP_LOOPBACK_ORIGIN_REGEX,
+        ):
+            raise ValueError(
+                "DESKTOP_LOOPBACK_ORIGIN_REGEX 只能禁用或使用内置安全规则！"
+            )
         # 如果没有设置 SECRET_KEY，生成一个随机密钥（仅用于开发环境）
         if not self.SECRET_KEY:
             # 检查是否在开发环境

@@ -84,6 +84,93 @@ async def record_deterministic_result(
     )
 
 
+async def test_review_comment_target_ref_rejects_active_content_schemes(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "target_ref_owner",
+        "target-ref-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "target_ref_reviewer",
+        "target-ref-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, owner.username)
+    reviewer_token = await login(client, reviewer.username)
+    submitted = await create_submitted_review(
+        client,
+        owner_token,
+        slug="target-ref",
+    )
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(reviewer_token),
+        json={"note": "Validate review targets."},
+    )
+    assert started.status_code == 200
+    case_id = started.json()["current_review_case_id"]
+
+    for target_ref in (
+        "javascript:alert(1)",
+        "javascript:1",
+        "data:text/html,<script>alert(1)</script>",
+        "data:1",
+        "vbscript:msgbox(1)",
+        "//attacker.invalid/payload",
+        "https://attacker.invalid/payload",
+        "../outside-repository",
+    ):
+        response = await client.post(
+            f"/api/v1/admin/review/cases/{case_id}/comments",
+            headers=auth(reviewer_token),
+            json={
+                "severity": "minor",
+                "target_area": "code",
+                "target_ref": target_ref,
+                "body": "Unsafe target reference must be rejected.",
+            },
+        )
+        assert response.status_code == 422, target_ref
+
+    safe_comment = await client.post(
+        f"/api/v1/admin/review/cases/{case_id}/comments",
+        headers=auth(reviewer_token),
+        json={
+            "severity": "minor",
+            "target_area": "code",
+            "target_ref": "src/plugin.py:12",
+            "body": "Safe repository-relative target.",
+        },
+    )
+    assert safe_comment.status_code == 201
+
+    safe_github_comment = await client.post(
+        f"/api/v1/admin/review/cases/{case_id}/comments",
+        headers=auth(reviewer_token),
+        json={
+            "severity": "minor",
+            "target_area": "code",
+            "target_ref": (
+                "https://github.com/wislap/"
+                "n.e.k.o_plugin_target_ref/blob/main/src/plugin.py"
+            ),
+            "body": "Safe GitHub target.",
+        },
+    )
+    assert safe_github_comment.status_code == 201
+
+    unsafe_update = await client.patch(
+        f"/api/v1/admin/review/comments/{safe_comment.json()['id']}",
+        headers=auth(reviewer_token),
+        json={"target_ref": "file:///etc/passwd"},
+    )
+    assert unsafe_update.status_code == 422
+
+
 async def test_review_handoffs_notify_only_the_concrete_responsible_user(
     client: AsyncClient,
     db_session: AsyncSession,

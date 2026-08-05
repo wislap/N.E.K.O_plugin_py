@@ -1,10 +1,12 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 
+from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import settings
-from app.core.database import engine, ensure_development_schema
+from app.core.cors import configure_cors
+from app.core.database import engine, ensure_development_schema, get_db
 from app.errors.version_errors import VersionDomainError, ERROR_CODE_TO_HTTP
 from app.routers import (
     auth,
@@ -30,8 +32,9 @@ from app.routers.admin import settings as admin_settings
 from app.routers.admin import signatures as admin_signatures
 from app.routers.admin import users as admin_users
 from app.routers.admin import zones as admin_zones
-from app.middleware.request_id import REQUEST_ID_HEADER, request_id_middleware
+from app.middleware.request_id import request_id_middleware
 from app.middleware.sensitive_response import sensitive_response_middleware
+from app.services.readiness_service import check_readiness
 
 
 @asynccontextmanager
@@ -72,15 +75,7 @@ async def _version_domain_exception_handler(request, exc: VersionDomainError):
 
 
 # 配置 CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.ALLOWED_HOSTS,
-    allow_origin_regex=settings.DESKTOP_LOOPBACK_ORIGIN_REGEX,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=[REQUEST_ID_HEADER],
-)
+configure_cors(app, settings)
 
 # 注册路由
 app.include_router(auth.router, prefix="/api/v1", tags=["auth"])
@@ -119,3 +114,15 @@ async def root():
 @app.get("/health")
 async def health_check():
     return {"status": "healthy"}
+
+
+@app.get("/ready")
+async def readiness_check(db: AsyncSession = Depends(get_db)):
+    result = await check_readiness(db)
+    return JSONResponse(
+        status_code=200 if result.ready else 503,
+        content={
+            "status": "ready" if result.ready else "not_ready",
+            "checks": result.checks,
+        },
+    )

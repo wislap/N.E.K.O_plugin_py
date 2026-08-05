@@ -19,12 +19,12 @@ import re
 import zipfile
 from dataclasses import dataclass
 from typing import Literal
-from urllib.parse import urlparse
 
 import httpx
 
 from app.core.config import settings
 from app.errors.version_errors import ReleaseFetchError
+from app.utils.plugin_validator import parse_github_repository
 
 GITHUB_API_BASE = "https://api.github.com"
 MAX_EVIDENCE_BYTES = 64 * 1024
@@ -71,20 +71,13 @@ class ResolvedRelease:
 
 def _parse_repo_path(url: str) -> tuple[str, str]:
     """从 GitHub 仓库 URL 抠出 (owner, repo)，统一小写返回。"""
-    parsed = urlparse(url)
-    if parsed.netloc.lower() not in ("github.com", "www.github.com"):
+    try:
+        repository = parse_github_repository(url)
+    except ValueError as error:
         raise ReleaseFetchError(
-            "release_repo_mismatch", f"非 GitHub 仓库 URL: {url}"
-        )
-    parts = [p for p in parsed.path.strip("/").split("/") if p]
-    if len(parts) < 2:
-        raise ReleaseFetchError(
-            "release_repo_mismatch", f"无法解析 owner/repo: {url}"
-        )
-    owner, repo = parts[0], parts[1]
-    if repo.endswith(".git"):
-        repo = repo[:-4]
-    return owner.lower(), repo.lower()
+            "release_repo_mismatch", f"非标准 GitHub 仓库 URL: {url}"
+        ) from error
+    return repository.comparison_key
 
 
 def _parse_release_url(url: str) -> tuple[str, str, str | None, str | None]:

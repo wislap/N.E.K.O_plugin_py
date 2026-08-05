@@ -99,6 +99,235 @@ async def test_create_draft_reuses_the_existing_open_repository_flow(
     }
 
 
+async def test_create_draft_rejects_insecure_github_repository_urls(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "insecure_repo_owner",
+        "insecure-repo-owner@example.com",
+    )
+
+    invalid_urls = (
+        "http://github.com/Project-N-E-K-O/n.e.k.o_plugin_insecure",
+        "https://github.com.attacker.invalid/Project-N-E-K-O/n.e.k.o_plugin_insecure",
+        "https://user@github.com/Project-N-E-K-O/n.e.k.o_plugin_insecure",
+        "https://github.com:443/Project-N-E-K-O/n.e.k.o_plugin_insecure",
+        "https://github.com/Project-N-E-K-O/n.e.k.o_plugin_insecure?tab=readme",
+        "https://github.com/Project-N-E-K-O/n.e.k.o_plugin_insecure/issues",
+    )
+    for repo_url in invalid_urls:
+        response = await client.post(
+            "/api/v1/review/submissions/drafts",
+            headers=auth(owner.username),
+            json=draft_payload(repo_url=repo_url, slug="insecure"),
+        )
+        assert response.status_code == 400, repo_url
+        assert "GitHub" in response.json()["detail"]
+
+
+async def test_create_draft_rejects_unknown_submission_fields(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "unknown_field_owner",
+        "unknown-field-owner@example.com",
+    )
+    payload = draft_payload(
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_unknown_field",
+        slug="unknown_field",
+    )
+    payload["categories"] = ["automation"]
+
+    response = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers=auth(owner.username),
+        json=payload,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
+    assert response.json()["detail"][0]["loc"] == ["body", "categories"]
+
+
+async def test_submit_draft_rejects_unknown_submission_fields(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "unknown_submit_field_owner",
+        "unknown-submit-field-owner@example.com",
+    )
+    draft = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url=(
+            "https://github.com/Project-N-E-K-O/"
+            "n.e.k.o_plugin_unknown_submit_field"
+        ),
+        slug="unknown_submit_field",
+    )
+
+    response = await client.post(
+        f"/api/v1/review/submissions/{draft['id']}/submit",
+        headers=auth(owner.username),
+        json={"note": "ready", "categories": ["automation"]},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "extra_forbidden"
+    assert response.json()["detail"][0]["loc"] == ["body", "categories"]
+
+
+async def test_repository_identity_is_case_insensitive_across_draft_and_deduplication(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "canonical_repo_owner",
+        "canonical-repo-owner@example.com",
+    )
+    created = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers=auth(owner.username),
+        json=draft_payload(
+            repo_url=(
+                "HTTPS://GITHUB.COM/Project-N-E-K-O/"
+                "N.E.K.O_PLUGIN_Canonical_Case.GIT/"
+            ),
+            slug="canonical_case",
+        ),
+    )
+
+    assert created.status_code == 201
+    assert created.json()["current_snapshot"]["repo_owner"] == "Project-N-E-K-O"
+    assert created.json()["current_snapshot"]["repo_name"] == (
+        "N.E.K.O_PLUGIN_Canonical_Case"
+    )
+    submitted = await client.post(
+        f"/api/v1/review/submissions/{created.json()['id']}/submit",
+        headers=auth(owner.username),
+        json={"note": "Submit the same canonical repository identity."},
+    )
+    assert submitted.status_code == 200
+
+    duplicate = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers=auth(owner.username),
+        json=draft_payload(
+            repo_url=(
+                "https://github.com/project-n-e-k-o/"
+                "n.e.k.o_plugin_canonical_case"
+            ),
+            slug="canonical_case",
+        ),
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["submission_id"] == created.json()["id"]
+
+
+async def test_draft_update_cannot_take_another_open_submission_repository(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "draft_repo_change_owner",
+        "draft-repo-change@example.com",
+    )
+    existing = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_existing_repo",
+        slug="existing_repo",
+    )
+    changed = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_changed_repo",
+        slug="changed_repo",
+    )
+
+    response = await client.put(
+        f"/api/v1/review/submissions/{changed['id']}/draft",
+        headers=auth(owner.username),
+        json={
+            "repo_url": (
+                "https://github.com/project-n-e-k-o/"
+                "N.E.K.O_PLUGIN_EXISTING_REPO.GIT"
+            ),
+            "plugin_slug": "existing_repo",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "open_submission_exists",
+        "message": (
+            f"该 GitHub 仓库已有未关闭的插件申请 #{existing['id']}，"
+            "请在原申请中提交更新"
+        ),
+        "submission_id": existing["id"],
+    }
+
+
+async def test_revision_cannot_take_another_open_submission_repository(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "revision_repo_change_owner",
+        "revision-repo-change@example.com",
+    )
+    existing = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_revision_existing",
+        slug="revision_existing",
+    )
+    changed = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_revision_changed",
+        slug="revision_changed",
+    )
+    await submit_draft(
+        client,
+        owner=owner.username,
+        submission_id=changed["id"],
+    )
+
+    response = await client.post(
+        f"/api/v1/review/submissions/{changed['id']}/revision",
+        headers=auth(owner.username),
+        json={
+            "base_snapshot_id": changed["current_snapshot_id"],
+            "note": "Move to the repository that already has an open submission.",
+            "repo_url": (
+                "HTTPS://GITHUB.COM/project-n-e-k-o/"
+                "N.E.K.O_PLUGIN_REVISION_EXISTING.GIT"
+            ),
+            "plugin_slug": "revision_existing",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "open_submission_exists",
+        "message": (
+            f"该 GitHub 仓库已有未关闭的插件申请 #{existing['id']}，"
+            "请在原申请中提交更新"
+        ),
+        "submission_id": existing["id"],
+    }
+
+
 async def test_author_can_read_only_their_own_current_snapshot_checks_and_evidence(
     client: AsyncClient,
     db_session: AsyncSession,

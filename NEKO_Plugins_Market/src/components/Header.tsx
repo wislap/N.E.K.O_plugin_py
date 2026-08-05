@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -32,6 +32,13 @@ import {
   notificationStateAfterDismiss,
   stopNotificationDismissEvent
 } from '@/lib/notification-dismissal';
+import {
+  beginPluginSearchNavigation,
+  observePluginSearchNavigation,
+  pluginRouteSearchQuery,
+  pluginSearchSubmitTarget,
+  updatePluginListSearchParams,
+} from '@/lib/plugin-list-state';
 import projectNekoChineseLogo from '@/assets/brand/project-neko-zh.png';
 
 const AUTH_CHECK_TIMEOUT_MS = 5000;
@@ -48,6 +55,20 @@ export function Header() {
   const prefersReducedMotion = useReducedMotion();
   const navigate = useNavigate();
   const location = useLocation();
+  const routeSearchQuery = pluginRouteSearchQuery(location.pathname, location.search);
+  const visibleSearchQuery = routeSearchQuery ?? searchQuery;
+  const searchHistorySession = useRef({
+    editing: false,
+    expectedLocation: null as string | null,
+  });
+  const currentSearchLocation = `${location.pathname}${location.search}`;
+
+  useEffect(() => {
+    searchHistorySession.current = observePluginSearchNavigation(
+      searchHistorySession.current,
+      currentSearchLocation,
+    );
+  }, [currentSearchLocation]);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -226,11 +247,42 @@ export function Header() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    const query = searchQuery.trim();
-    if (query) {
+    const target = pluginSearchSubmitTarget(
+      location.pathname,
+      visibleSearchQuery,
+    );
+    if (target) {
       setIsMobileMenuOpen(false);
-      navigate(`/plugins?search=${encodeURIComponent(query)}`);
+      navigate(target);
+    } else if (routeSearchQuery !== null) {
+      setIsMobileMenuOpen(false);
     }
+  };
+
+  const handleSearchChange = (value: string) => {
+    if (routeSearchQuery === null) {
+      setSearchQuery(value);
+      return;
+    }
+    const params = updatePluginListSearchParams(
+      new URLSearchParams(location.search),
+      { search: value },
+    );
+    const nextSearch = params.toString();
+    const targetLocation = `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+    const navigation = beginPluginSearchNavigation(
+      searchHistorySession.current,
+      currentSearchLocation,
+      targetLocation,
+    );
+    searchHistorySession.current = navigation.session;
+    if (!navigation.changed) {
+      return;
+    }
+    navigate(
+      { pathname: location.pathname, search: nextSearch },
+      { replace: navigation.replace },
+    );
   };
 
   const navLinks = [
@@ -418,8 +470,8 @@ export function Header() {
                     <Input
                       type="text"
                       placeholder="搜索插件..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
+                      value={visibleSearchQuery}
+                      onChange={(e) => handleSearchChange(e.target.value)}
                       className="h-12 w-full rounded-xl border-slate-700 bg-[#1A1A2E] pl-10 pr-4 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20"
                     />
                   </div>
@@ -558,8 +610,8 @@ export function Header() {
                 <Input
                   type="text"
                   placeholder="搜索插件..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={visibleSearchQuery}
+                  onChange={(e) => handleSearchChange(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 bg-[#1A1A2E] border-slate-700 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20 rounded-full"
                 />
               </div>

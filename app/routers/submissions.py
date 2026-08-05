@@ -48,6 +48,17 @@ def _bad_request(error: ValueError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error))
 
 
+def _open_submission_conflict(error: OpenSubmissionExistsError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": "open_submission_exists",
+            "message": str(error),
+            "submission_id": error.submission_id,
+        },
+    )
+
+
 @router.post("/repository-preview", response_model=RepositoryPreview)
 async def preview_submission_repository(
     data: RepositoryPreviewRequest,
@@ -86,14 +97,7 @@ async def create_submission_draft(
         submission = await service.create_draft(db, author_id=current_user.id, data=data)
         return (await service.enrich_submissions_with_progress(db, [submission]))[0]
     except OpenSubmissionExistsError as error:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "open_submission_exists",
-                "message": str(error),
-                "submission_id": error.submission_id,
-            },
-        )
+        raise _open_submission_conflict(error)
     except ValueError as error:
         raise _bad_request(error)
 
@@ -311,6 +315,8 @@ async def update_submission_draft(
     try:
         updated = await service.update_draft(db, submission=submission, actor_id=current_user.id, data=data)
         return (await service.enrich_submissions_with_progress(db, [updated]))[0]
+    except OpenSubmissionExistsError as error:
+        raise _open_submission_conflict(error)
     except ConcurrentSubmissionTransitionError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
@@ -337,6 +343,8 @@ async def create_submission_revision(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
         setattr(detail, "events", events)
         return (await service.enrich_submissions_with_progress(db, [detail]))[0]
+    except OpenSubmissionExistsError as error:
+        raise _open_submission_conflict(error)
     except StaleSubmissionRevisionError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
