@@ -28,14 +28,17 @@ from app.models.user import User
 from app.models.zone import Zone
 from app.schemas.common import PaginatedResponse
 from app.schemas.plugin_submission import (
+    MAX_SUBMISSION_CONTENT_TOTAL_CHARS,
     ReviewCommentCreate,
     ReviewCommentUpdate,
     ReviewCounts,
     ReviewProgress,
     ReviewProgressAutomatedCheck,
+    SubmissionContent,
     SubmissionDraftCreate,
     SubmissionDraftUpdate,
     SubmissionRevisionCreate,
+    validate_submission_content_total,
 )
 from app.schemas.review_check import (
     ReviewCheckConclusion,
@@ -94,6 +97,43 @@ class StaleSubmissionRevisionError(ValueError):
 
 class ConcurrentSubmissionTransitionError(ValueError):
     pass
+
+
+class SubmissionPayloadTooLargeError(ValueError):
+    max_chars = MAX_SUBMISSION_CONTENT_TOTAL_CHARS
+
+
+def _validate_payload_content_total(
+    content: SubmissionContent,
+) -> None:
+    try:
+        validate_submission_content_total(content)
+    except ValueError as error:
+        raise SubmissionPayloadTooLargeError(str(error)) from error
+
+
+def _merge_submission_content(
+    base: PluginSubmissionSnapshot,
+    data: SubmissionDraftUpdate,
+    *,
+    preserve_explicit_description_null: bool,
+) -> SubmissionContent:
+    description_supplied = (
+        "description" in data.model_fields_set
+        if preserve_explicit_description_null
+        else data.description is not None
+    )
+    content = SubmissionContent(
+        description=data.description if description_supplied else base.description,
+        tags=data.tags if data.tags is not None else list(base.tags or []),
+        metadata=(
+            data.metadata
+            if data.metadata is not None
+            else dict(base.snapshot_metadata or {})
+        ),
+    )
+    _validate_payload_content_total(content)
+    return content
 
 
 class SubmissionReviewService:
@@ -179,19 +219,25 @@ class SubmissionReviewService:
         if base is None:
             raise ValueError("申请缺少当前快照")
 
+        content = _merge_submission_content(
+            base,
+            data,
+            preserve_explicit_description_null=False,
+        )
+
         merged = SubmissionDraftCreate(
             repo_url=data.repo_url if data.repo_url is not None else base.repo_url,
             plugin_name=data.plugin_name if data.plugin_name is not None else base.plugin_name,
             plugin_slug=data.plugin_slug if data.plugin_slug is not None else base.plugin_slug,
-            description=data.description if data.description is not None else base.description,
+            description=content.description,
             short_description=data.short_description if data.short_description is not None else base.short_description,
             zone_slug=data.zone_slug if data.zone_slug is not None else base.zone_slug,
-            tags=data.tags if data.tags is not None else list(base.tags or []),
+            tags=content.tags,
             submitted_ref=data.submitted_ref if data.submitted_ref is not None else base.submitted_ref,
             resolved_commit=data.resolved_commit if data.resolved_commit is not None else base.resolved_commit,
             commit_url=base.commit_url,
             license_name=data.license_name if data.license_name is not None else base.license_name,
-            metadata=data.metadata if data.metadata is not None else dict(base.snapshot_metadata or {}),
+            metadata=content.metadata,
         )
         self._validate_repo(merged.repo_url)
         self._validate_slug_matches_repo(merged.repo_url, merged.plugin_slug)
@@ -258,27 +304,31 @@ class SubmissionReviewService:
 
         base = submission.current_snapshot
         supplied = data.model_fields_set
+        content = _merge_submission_content(
+            base,
+            data,
+            preserve_explicit_description_null=True,
+        )
+
         merged = SubmissionDraftCreate(
             repo_url=data.repo_url if data.repo_url is not None else base.repo_url,
             plugin_name=data.plugin_name if data.plugin_name is not None else base.plugin_name,
             plugin_slug=data.plugin_slug if data.plugin_slug is not None else base.plugin_slug,
-            description=(
-                data.description if "description" in supplied else base.description
-            ),
+            description=content.description,
             short_description=(
                 data.short_description
                 if "short_description" in supplied
                 else base.short_description
             ),
             zone_slug=data.zone_slug if "zone_slug" in supplied else base.zone_slug,
-            tags=data.tags if data.tags is not None else list(base.tags or []),
+            tags=content.tags,
             submitted_ref=data.submitted_ref if data.submitted_ref is not None else base.submitted_ref,
             resolved_commit=data.resolved_commit if data.resolved_commit is not None else base.resolved_commit,
             commit_url=base.commit_url,
             license_name=(
                 data.license_name if "license_name" in supplied else base.license_name
             ),
-            metadata=data.metadata if data.metadata is not None else dict(base.snapshot_metadata or {}),
+            metadata=content.metadata,
         )
         self._validate_repo(merged.repo_url)
         self._validate_slug_matches_repo(merged.repo_url, merged.plugin_slug)

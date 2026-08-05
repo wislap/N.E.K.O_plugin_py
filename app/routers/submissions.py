@@ -36,6 +36,7 @@ from app.services.submission_review_service import (
     OpenSubmissionExistsError,
     StaleSubmissionRevisionError,
     SubmissionFilters,
+    SubmissionPayloadTooLargeError,
     SubmissionReviewService,
 )
 from app.services.submission_workspace_service import submission_workspace_service
@@ -55,6 +56,17 @@ def _open_submission_conflict(error: OpenSubmissionExistsError) -> HTTPException
             "code": "open_submission_exists",
             "message": str(error),
             "submission_id": error.submission_id,
+        },
+    )
+
+
+def _payload_too_large(error: SubmissionPayloadTooLargeError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail={
+            "code": "submission_content_too_large",
+            "message": str(error),
+            "max_chars": error.max_chars,
         },
     )
 
@@ -317,6 +329,8 @@ async def update_submission_draft(
         return (await service.enrich_submissions_with_progress(db, [updated]))[0]
     except OpenSubmissionExistsError as error:
         raise _open_submission_conflict(error)
+    except SubmissionPayloadTooLargeError as error:
+        raise _payload_too_large(error)
     except ConcurrentSubmissionTransitionError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
@@ -345,6 +359,8 @@ async def create_submission_revision(
         return (await service.enrich_submissions_with_progress(db, [detail]))[0]
     except OpenSubmissionExistsError as error:
         raise _open_submission_conflict(error)
+    except SubmissionPayloadTooLargeError as error:
+        raise _payload_too_large(error)
     except StaleSubmissionRevisionError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:

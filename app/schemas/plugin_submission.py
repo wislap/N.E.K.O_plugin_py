@@ -1,10 +1,19 @@
 import enum
+import json
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from app.models.plugin_submission import (
     ReviewCaseStatus,
@@ -15,6 +24,45 @@ from app.models.plugin_submission import (
     SubmissionStatus,
 )
 from app.schemas.review_check import ReviewCheckConclusion, ReviewCheckExecutionState
+
+
+MAX_SUBMISSION_DESCRIPTION_CHARS = 20_000
+MAX_SUBMISSION_TAGS = 32
+MAX_SUBMISSION_TAG_CHARS = 50
+MAX_SUBMISSION_TAG_TOTAL_CHARS = 1_000
+MAX_SUBMISSION_CONTENT_TOTAL_CHARS = 80_000
+MAX_SUBMISSION_METADATA_DEPTH = 8
+MAX_SUBMISSION_METADATA_NODES = 1_000
+MAX_SUBMISSION_METADATA_BYTES = 65_536
+
+
+@dataclass(frozen=True)
+class SubmissionContent:
+    description: str | None
+    tags: list[str] | None
+    metadata: dict[str, Any] | None
+
+
+def submission_content_total_chars(content: SubmissionContent) -> int:
+    metadata_json = json.dumps(
+        content.metadata or {},
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    )
+    return (
+        len(content.description or "")
+        + sum(len(tag) for tag in content.tags or [])
+        + len(metadata_json)
+    )
+
+
+def validate_submission_content_total(content: SubmissionContent) -> None:
+    if submission_content_total_chars(content) > MAX_SUBMISSION_CONTENT_TOTAL_CHARS:
+        raise ValueError(
+            "description、tags 与 metadata 总字符数不能超过 "
+            f"{MAX_SUBMISSION_CONTENT_TOTAL_CHARS}"
+        )
 
 
 def _as_explicit_utc(value: datetime | None) -> datetime | None:
@@ -47,12 +95,78 @@ class UtcSubmissionResponse(BaseModel):
 class StrictSubmissionWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="after")
+    def validate_content_total(self):
+        validate_submission_content_total(
+            SubmissionContent(
+                description=getattr(self, "description", None),
+                tags=getattr(self, "tags", None),
+                metadata=getattr(self, "metadata", None),
+            )
+        )
+        return self
+
+    @field_validator("tags", check_fields=False)
+    @classmethod
+    def validate_tags(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        if len(value) > MAX_SUBMISSION_TAGS:
+            raise ValueError(f"tags 不能超过 {MAX_SUBMISSION_TAGS} 项")
+        if any(not tag.strip() for tag in value):
+            raise ValueError("tags 不能包含空标签")
+        if any(len(tag) > MAX_SUBMISSION_TAG_CHARS for tag in value):
+            raise ValueError(
+                f"单个 tag 不能超过 {MAX_SUBMISSION_TAG_CHARS} 个字符"
+            )
+        if sum(len(tag) for tag in value) > MAX_SUBMISSION_TAG_TOTAL_CHARS:
+            raise ValueError(
+                f"tags 总字符数不能超过 {MAX_SUBMISSION_TAG_TOTAL_CHARS}"
+            )
+        return value
+
+    @field_validator("metadata", check_fields=False)
+    @classmethod
+    def validate_metadata(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+
+        nodes = 0
+        stack: list[tuple[Any, int]] = [(value, 1)]
+        while stack:
+            node, depth = stack.pop()
+            nodes += 1
+            if nodes > MAX_SUBMISSION_METADATA_NODES:
+                raise ValueError(
+                    f"metadata 不能超过 {MAX_SUBMISSION_METADATA_NODES} 个节点"
+                )
+            if depth > MAX_SUBMISSION_METADATA_DEPTH:
+                raise ValueError(
+                    f"metadata 嵌套不能超过 {MAX_SUBMISSION_METADATA_DEPTH} 层"
+                )
+            if isinstance(node, dict):
+                stack.extend((item, depth + 1) for item in node.values())
+            elif isinstance(node, list):
+                stack.extend((item, depth + 1) for item in node)
+
+        encoded = json.dumps(
+            value,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        if len(encoded) > MAX_SUBMISSION_METADATA_BYTES:
+            raise ValueError(
+                f"metadata 编码后不能超过 {MAX_SUBMISSION_METADATA_BYTES} 字节"
+            )
+        return value
+
 
 class SubmissionDraftCreate(StrictSubmissionWrite):
     repo_url: str = Field(..., min_length=1, max_length=500)
     plugin_name: str = Field(..., min_length=1, max_length=100)
     plugin_slug: str = Field(..., min_length=1, max_length=100)
-    description: str | None = None
+    description: str | None = Field(None, max_length=MAX_SUBMISSION_DESCRIPTION_CHARS)
     short_description: str | None = Field(None, max_length=255)
     zone_slug: str | None = Field(None, max_length=50)
     tags: list[str] = Field(default_factory=list)
@@ -85,7 +199,7 @@ class SubmissionDraftUpdate(StrictSubmissionWrite):
     repo_url: str | None = Field(None, min_length=1, max_length=500)
     plugin_name: str | None = Field(None, min_length=1, max_length=100)
     plugin_slug: str | None = Field(None, min_length=1, max_length=100)
-    description: str | None = None
+    description: str | None = Field(None, max_length=MAX_SUBMISSION_DESCRIPTION_CHARS)
     short_description: str | None = Field(None, max_length=255)
     zone_slug: str | None = Field(None, max_length=50)
     tags: list[str] | None = None

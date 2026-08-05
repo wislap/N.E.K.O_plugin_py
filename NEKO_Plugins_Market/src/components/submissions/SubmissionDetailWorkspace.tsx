@@ -602,8 +602,8 @@ export function SubmissionDetailWorkspace({
             </aside>
             <div className="flex min-w-0 flex-1 flex-col">
               <header className="border-b border-slate-800 bg-[#121220] px-5 py-3 pr-14">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge
                         variant="outline"
@@ -621,13 +621,13 @@ export function SubmissionDetailWorkspace({
                         Revision {workspace?.overview.current_revision ?? "-"}
                       </Badge>
                     </div>
-                    <h2 className="mt-2 text-lg font-semibold text-white">
+                    <h2 className="mt-2 break-words text-lg font-semibold text-white [overflow-wrap:anywhere]">
                       {snapshot?.plugin_name ??
                         fallbackSubmission?.current_snapshot?.plugin_name ??
                         "申请详情"}
                     </h2>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex max-w-full flex-wrap items-center gap-2">
                     {workspace?.submission.plugin_id &&
                       workspace.submission.decision === "approved" && (
                         <Button

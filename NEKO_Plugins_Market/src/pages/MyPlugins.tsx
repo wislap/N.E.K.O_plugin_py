@@ -96,6 +96,7 @@ export function MyPlugins() {
   );
   const [selectedDetailId, setSelectedDetailId] = useState<number | null>(null);
   const autoOpenedSubmissionId = useRef<number | null>(null);
+  const detailOpenerRef = useRef<HTMLButtonElement | null>(null);
 
   const loadSubmissions = useCallback(async (showLoading = false) => {
     try {
@@ -156,8 +157,21 @@ export function MyPlugins() {
   const visibleSubmissions =
     activeView === "published" ? publishedSubmissions : submissions;
 
-  const openSubmissionDetail = useCallback((submissionId: number) => {
+  const openSubmissionDetail = useCallback((
+    submissionId: number,
+    opener: HTMLButtonElement | null = null,
+  ) => {
+    detailOpenerRef.current = opener;
     setSelectedDetailId(submissionId);
+  }, []);
+
+  const closeSubmissionDetail = useCallback(() => {
+    const opener = detailOpenerRef.current;
+    detailOpenerRef.current = null;
+    setSelectedDetailId(null);
+    window.requestAnimationFrame(() => {
+      if (opener?.isConnected) opener.focus();
+    });
   }, []);
 
   useEffect(() => {
@@ -306,7 +320,7 @@ export function MyPlugins() {
                           申请 #{submission.id}
                         </span>
                       </div>
-                      <h2 className="truncate text-base font-semibold text-white">
+                      <h2 className="truncate text-base font-semibold text-white [overflow-wrap:anywhere]">
                         {snapshot?.plugin_name ?? `提交 #${submission.id}`}
                       </h2>
                       <p className="mt-1 line-clamp-1 max-w-3xl text-sm text-slate-400">
@@ -367,11 +381,13 @@ export function MyPlugins() {
                       )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2 md:self-center">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 md:shrink-0 md:self-center">
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => openSubmissionDetail(submission.id)}
+                        onClick={(event) =>
+                          openSubmissionDetail(submission.id, event.currentTarget)
+                        }
                         className="h-9 border-slate-700 bg-transparent text-slate-200 hover:border-primary/60 hover:bg-primary/10 hover:text-primary"
                       >
                         <Eye className="mr-2 h-4 w-4 text-primary" />
@@ -416,7 +432,7 @@ export function MyPlugins() {
         submissionId={selectedDetailId}
         fallbackSubmission={selectedSubmission}
         onOpenChange={(open) => {
-          if (!open) setSelectedDetailId(null);
+          if (!open) closeSubmissionDetail();
         }}
         onSubmissionChanged={() => {
           void loadSubmissions(false);
