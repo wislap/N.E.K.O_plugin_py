@@ -57,6 +57,11 @@ def test_development_rejects_wildcard_credentialed_cors() -> None:
         )
 
 
+def test_production_rejects_an_unbounded_desktop_loopback_origin_regex() -> None:
+    with pytest.raises(ValueError, match="DESKTOP_LOOPBACK_ORIGIN_REGEX"):
+        production_settings(DESKTOP_LOOPBACK_ORIGIN_REGEX=".*")
+
+
 def test_production_cors_preflight_allows_trusted_origins_and_rejects_attacker() -> None:
     configured = production_settings(
         ALLOWED_HOSTS=[

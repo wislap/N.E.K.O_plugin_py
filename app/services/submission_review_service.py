@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from sqlalchemy import and_, desc, func, or_, select, update
@@ -121,11 +122,10 @@ class SubmissionReviewService:
         self.approval_policy = approval_policy
         self.check_matrix_service = check_matrix_service
         self.notification_service = notification_service
-        # Draft creation is low volume. Serializing this short check-and-insert
-        # section closes the concurrent double-submit window in the single
-        # Market backend process without pretending a cross-table SQLite
-        # uniqueness constraint exists.
-        self._draft_creation_lock = asyncio.Lock()
+        # Repository identity changes are low volume. Serializing each
+        # check-and-write section preserves one open submission per author and
+        # repository in this single Market backend process.
+        self._repository_identity_lock = asyncio.Lock()
         self.auto_enqueue_on_submit = (
             settings.REVIEW_AUTO_ENQUEUE_ON_SUBMIT
             if auto_enqueue_on_submit is None
@@ -141,42 +141,26 @@ class SubmissionReviewService:
     ) -> PluginSubmission:
         self._validate_repo(data.repo_url)
         self._validate_slug_matches_repo(data.repo_url, data.plugin_slug)
-        repository_identity = parse_github_repository(data.repo_url)
-        owner, repository = repository_identity.owner, repository_identity.repository
-        owner_key, repository_key = repository_identity.comparison_key
-        async with self._draft_creation_lock:
-            async with commit_or_rollback(db):
-                existing_id = await db.scalar(
-                    select(PluginSubmission.id)
-                    .join(
-                        PluginSubmissionSnapshot,
-                        PluginSubmission.current_snapshot_id == PluginSubmissionSnapshot.id,
-                    )
-                    .where(
-                        PluginSubmission.author_id == author_id,
-                        PluginSubmission.status != SubmissionStatus.CLOSED,
-                        func.lower(PluginSubmissionSnapshot.repo_owner) == owner_key,
-                        func.lower(PluginSubmissionSnapshot.repo_name) == repository_key,
-                    )
-                    .order_by(PluginSubmission.id)
-                    .limit(1)
-                )
-                if existing_id is not None:
-                    raise OpenSubmissionExistsError(existing_id)
-                submission = PluginSubmission(author_id=author_id, status=SubmissionStatus.DRAFT)
-                db.add(submission)
-                await db.flush()
-                snapshot = self._build_snapshot(submission.id, 1, data)
-                db.add(snapshot)
-                await db.flush()
-                submission.current_snapshot_id = snapshot.id
-                self._add_event(
-                    db,
-                    submission_id=submission.id,
-                    actor_id=author_id,
-                    event_type=ReviewEventType.DRAFT_CREATED,
-                    payload={"snapshot_id": snapshot.id},
-                )
+        async with self._serialized_repository_write(db):
+            await self._ensure_repository_available(
+                db,
+                author_id=author_id,
+                repo_url=data.repo_url,
+            )
+            submission = PluginSubmission(author_id=author_id, status=SubmissionStatus.DRAFT)
+            db.add(submission)
+            await db.flush()
+            snapshot = self._build_snapshot(submission.id, 1, data)
+            db.add(snapshot)
+            await db.flush()
+            submission.current_snapshot_id = snapshot.id
+            self._add_event(
+                db,
+                submission_id=submission.id,
+                actor_id=author_id,
+                event_type=ReviewEventType.DRAFT_CREATED,
+                payload={"snapshot_id": snapshot.id},
+            )
         return await self._reload_submission(db, submission.id)
 
     async def update_draft(
@@ -214,7 +198,13 @@ class SubmissionReviewService:
 
         next_revision = len(submission.snapshots or []) + 1
         try:
-            async with commit_or_rollback(db):
+            async with self._serialized_repository_write(db):
+                await self._ensure_repository_available(
+                    db,
+                    author_id=submission.author_id,
+                    repo_url=merged.repo_url,
+                    exclude_submission_id=submission.id,
+                )
                 snapshot = self._build_snapshot(submission.id, next_revision, merged)
                 db.add(snapshot)
                 await db.flush()
@@ -327,7 +317,13 @@ class SubmissionReviewService:
 
         next_revision = len(submission.snapshots or []) + 1
         previous_case_id = submission.current_review_case_id
-        async with commit_or_rollback(db):
+        async with self._serialized_repository_write(db):
+            await self._ensure_repository_available(
+                db,
+                author_id=submission.author_id,
+                repo_url=merged.repo_url,
+                exclude_submission_id=submission.id,
+            )
             snapshot = self._build_snapshot(submission.id, next_revision, merged)
             db.add(snapshot)
             try:
@@ -1301,6 +1297,43 @@ class SubmissionReviewService:
         valid, error = validate_plugin_repo(repo_url)
         if not valid:
             raise ValueError(f"仓库地址验证失败: {error}")
+
+    @staticmethod
+    async def _ensure_repository_available(
+        db: AsyncSession,
+        *,
+        author_id: int,
+        repo_url: str,
+        exclude_submission_id: int | None = None,
+    ) -> None:
+        repository_identity = parse_github_repository(repo_url)
+        owner_key, repository_key = repository_identity.comparison_key
+        query = (
+            select(PluginSubmission.id)
+            .join(
+                PluginSubmissionSnapshot,
+                PluginSubmission.current_snapshot_id == PluginSubmissionSnapshot.id,
+            )
+            .where(
+                PluginSubmission.author_id == author_id,
+                PluginSubmission.status != SubmissionStatus.CLOSED,
+                func.lower(PluginSubmissionSnapshot.repo_owner) == owner_key,
+                func.lower(PluginSubmissionSnapshot.repo_name) == repository_key,
+            )
+            .order_by(PluginSubmission.id)
+            .limit(1)
+        )
+        if exclude_submission_id is not None:
+            query = query.where(PluginSubmission.id != exclude_submission_id)
+        existing_id = await db.scalar(query)
+        if existing_id is not None:
+            raise OpenSubmissionExistsError(existing_id)
+
+    @asynccontextmanager
+    async def _serialized_repository_write(self, db: AsyncSession):
+        async with self._repository_identity_lock:
+            async with commit_or_rollback(db):
+                yield
 
     @staticmethod
     def _require_open_case(review_case: PluginReviewCase) -> None:
