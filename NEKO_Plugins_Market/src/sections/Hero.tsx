@@ -8,6 +8,7 @@ import { isDebugDataEnabled } from '@/lib/debug';
 import { marketApi } from '@/services/market';
 import type { MarketStats } from '@/services/types';
 import { logError } from '@/lib/error-reporting';
+import projectNekoEnglishLogo from '@/assets/brand/project-neko-en.png';
 
 const emptyStats: MarketStats = {
   totalPlugins: 0,
@@ -180,12 +181,13 @@ export function Hero() {
           </span>
         </div>
 
-        <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold mb-6">
-          <span className="bg-gradient-to-r from-white via-primary/30 to-accent/30 bg-clip-text text-transparent">
-            N.E.K.O.
-          </span>
-          <br />
-          <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
+        <h1 className="mb-6 flex flex-col items-center font-bold">
+          <img
+            src={projectNekoEnglishLogo}
+            alt="Project N.E.K.O."
+            className="mb-4 h-auto w-[min(76vw,20rem)] drop-shadow-[0_0_28px_rgba(64,197,241,0.2)] sm:mb-5 sm:w-[min(68vw,22rem)]"
+          />
+          <span className="text-5xl leading-[1.08] text-white drop-shadow-[0_0_30px_rgba(64,197,241,0.14)] sm:text-6xl md:text-7xl lg:text-8xl">
             插件市场
           </span>
         </h1>
