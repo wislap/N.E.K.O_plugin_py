@@ -1,14 +1,15 @@
-import { execFileSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
-import { expect, type Browser, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
-type EmailLoginCredentials = {
-  email: string;
-  password: string;
-};
+import {
+  apiJson,
+  ensurePluginAdminReviewer,
+  type LoginCredentials,
+  loginThroughOry,
+  marketToken,
+  runOneReviewJob,
+} from './market-auth-helpers';
 
 type RepositoryPreview = {
   resolved_commit: string;
@@ -82,59 +83,12 @@ const loginCredentials = {
   alice: { email: 'alice@neko-demo.com', password: 'password123' },
   reviewer: { email: 'reviewer@neko-demo.com', password: 'password123' },
   root: { email: 'root@example.com', password: 'password' },
-} satisfies Record<string, EmailLoginCredentials>;
+} satisfies Record<string, LoginCredentials>;
 
 const API_BASE_URL = process.env.E2E_MARKET_API_URL ?? 'http://127.0.0.1:8000/api/v1';
-const AUTH_WEB_URL = process.env.E2E_AUTH_WEB_URL ?? 'http://127.0.0.1:4455';
-const marketRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const repositoryUrl = 'https://github.com/StarrySerendipity/n.e.k.o_plugin_codex_adapter';
 const releaseUrl = `${repositoryUrl}/releases/tag/v0.1.0`;
 const submissionCommit = '70c582b91f4eb03f9cee4c393d3393e97f7b79a6';
-
-async function submitOryLogin(page: Page, credentials: EmailLoginCredentials) {
-  await expect(page).toHaveURL(/127\.0\.0\.1:4455/);
-  await page
-    .locator('input[name="identifier"], input[name="traits.email"], input[type="email"]')
-    .first()
-    .fill(credentials.email);
-  await page.locator('input[name="password"], input[type="password"]').first().fill(credentials.password);
-  await page.locator('form').first().locator('button[type="submit"]').click();
-  await page.waitForURL((url) => url.pathname !== '/auth');
-  if (new URL(page.url()).pathname === '/oauth2/consent') {
-    await page.getByRole('button', { name: '确认授权' }).click();
-  }
-}
-
-async function loginThroughOry(page: Page, credentials: EmailLoginCredentials, next: string) {
-  await page.goto(`/#/login?next=${encodeURIComponent(next)}`);
-  await page.getByRole('button', { name: /继续(?:登录|授权)/ }).click();
-  await submitOryLogin(page, credentials);
-  await expect(page).toHaveURL(new RegExp(`#${next.replace(/\//g, '\\/')}`));
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('token'))).toBeTruthy();
-}
-
-async function marketToken(page: Page) {
-  const token = await page.evaluate(() => localStorage.getItem('token'));
-  expect(token, 'Market access token should exist after Ory login').toBeTruthy();
-  return token as string;
-}
-
-async function apiJson<T>(
-  page: Page,
-  method: 'GET' | 'POST',
-  pathname: string,
-  data?: Record<string, unknown>,
-  expectedStatus = 200,
-) {
-  const response = await page.context().request.fetch(`${API_BASE_URL}${pathname}`, {
-    method,
-    headers: { authorization: `Bearer ${await marketToken(page)}` },
-    data,
-  });
-  const body = await response.text();
-  expect(response.status(), `${method} ${pathname}: ${body}`).toBe(expectedStatus);
-  return JSON.parse(body) as T;
-}
 
 async function postWithBoundedGitHubRetry<T>(
   page: Page,
@@ -160,62 +114,6 @@ async function postWithBoundedGitHubRetry<T>(
   }
   expect(lastStatus, `POST ${pathname}: ${lastBody}`).toBe(200);
   throw new Error('unreachable');
-}
-
-async function ensureReviewerRole(browser: Browser) {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  try {
-    await loginThroughOry(page, loginCredentials.root, '/my/plugins');
-    await page.goto(`${AUTH_WEB_URL}/admin/access?app=market&q=${encodeURIComponent(loginCredentials.reviewer.email)}`);
-    await expect(page.getByRole('heading', { name: '成员授权' })).toBeVisible();
-
-    const reviewer = page.locator('.admin-access-member-candidates button').filter({
-      hasText: loginCredentials.reviewer.email,
-    });
-    await expect(reviewer).toHaveCount(1);
-    await reviewer.click();
-    await expect(page.locator('.admin-access-member-result')).toBeVisible();
-
-    const assignedPluginAdmin = page
-      .locator('.admin-access-member-result .admin-chip')
-      .filter({ hasText: 'plugin_admin' });
-    if (await assignedPluginAdmin.count() === 0) {
-      await page.getByLabel('选择角色').selectOption('plugin_admin');
-      await page.getByRole('button', { name: '授予角色' }).click();
-      await expect(assignedPluginAdmin).toHaveCount(1);
-    }
-  } finally {
-    await context.close();
-  }
-}
-
-function runOneReviewJob() {
-  execFileSync(
-    'uv',
-    [
-      'run',
-      'python',
-      'scripts/run_review_worker.py',
-      '--once',
-      '--worker-id',
-      `playwright-golden-path-${randomUUID()}`,
-    ],
-    {
-      cwd: marketRoot,
-      env: {
-        ...process.env,
-        ENVIRONMENT: 'development',
-        // Keep workflow discovery bounded in E2E. If this immutable commit gains
-        // a repository workflow later, the worker still reaches the documented
-        // manual-review degradation state in one pass.
-        REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS: '1',
-        REVIEW_WORKFLOW_DISCOVERY_RETRY_DELAY_SECONDS: '0',
-      },
-      encoding: 'utf8',
-      stdio: 'pipe',
-    },
-  );
 }
 
 test('author submission can be legally approved, published, and downloaded publicly', async ({ browser, page, request }) => {
@@ -267,7 +165,7 @@ test('author submission can be legally approved, published, and downloaded publi
   await expect(page.getByRole('dialog', { name: pluginName })).toBeVisible();
   await expect(page.getByText(`申请 #${submitted.id} · Revision 1`)).toBeVisible();
 
-  await ensureReviewerRole(browser);
+  await ensurePluginAdminReviewer(browser, loginCredentials.root, loginCredentials.reviewer);
   const reviewerContext = await browser.newContext();
   const reviewerPage = await reviewerContext.newPage();
   try {
@@ -296,7 +194,7 @@ test('author submission can be legally approved, published, and downloaded publi
     );
     expect(queuedGate).toMatchObject({ status: 'waiting', can_approve: false });
 
-    runOneReviewJob();
+    runOneReviewJob('playwright-golden-path');
 
     const gate = await apiJson<ReviewApprovalGate>(
       reviewerPage,
