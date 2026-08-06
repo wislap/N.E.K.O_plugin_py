@@ -20,12 +20,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import utc_now
-from app.errors.version_errors import VersionDomainError
+from app.errors.version_errors import ReleaseFetchError, VersionDomainError
 from app.models.plugin import Plugin
 from app.models.user import User
 from app.models.version import Version
 from app.services.notification_service import NotificationService
-from app.services.release_fetcher import ReleaseFetcher
+from app.services.release_fetcher import (
+    ReleaseFetcher,
+    parse_release_reference,
+)
 from app.services.transactions import commit_or_rollback
 
 logger = logging.getLogger(__name__)
@@ -141,10 +144,11 @@ class VersionService:
 
         步骤（与 design 节"VersionService 重构"严格对齐）：
 
-        1. 校验 channel 与权限。
-        2. 调 ReleaseFetcher 核验 release digest / 小型 Action evidence。
-        3. 事务内：把同 plugin + 同 channel 的旧 latest 置 false；插入新行。
-        4. IntegrityError 转 `version_already_exists`（来自 (plugin_id, version)
+        1. 校验 channel、权限与 release 仓库归属。
+        2. 对已提交的同 tag release URL 本地快速返回冲突。
+        3. 调 ReleaseFetcher 核验 release digest / 小型 Action evidence。
+        4. 事务内：把同 plugin + 同 channel 的旧 latest 置 false；插入新行。
+        5. IntegrityError 转 `version_already_exists`（来自 (plugin_id, version)
            唯一索引或 (plugin_id, channel) WHERE is_latest=1 部分唯一索引）。
         """
         _ensure_channel_valid(channel)
@@ -156,6 +160,31 @@ class VersionService:
                 "release_repo_mismatch",
                 "插件未配置 GitHub 仓库地址，无法校验 release 归属",
             )
+
+        requested_reference = parse_release_reference(
+            release_url=release_url,
+            plugin_repo_url=plugin.repo_url,
+        )
+        requested_release_url = requested_reference.normalized_tag_url
+        if requested_release_url is not None:
+            existing_query = select(Version.release_url).where(
+                Version.plugin_id == plugin.id,
+                Version.release_url.is_not(None),
+            )
+            existing_release_urls = (await db.execute(existing_query)).scalars()
+            for existing_release_url in existing_release_urls:
+                try:
+                    existing_reference = parse_release_reference(
+                        release_url=existing_release_url,
+                        plugin_repo_url=plugin.repo_url,
+                    )
+                except ReleaseFetchError:
+                    continue
+                if existing_reference.normalized_tag_url == requested_release_url:
+                    raise VersionDomainError(
+                        "version_already_exists",
+                        "该 GitHub Release 已发布",
+                    )
 
         fetcher = fetcher or ReleaseFetcher()
         # ReleaseFetchError 由全局 handler 透传转 4xx/502；不在此 catch

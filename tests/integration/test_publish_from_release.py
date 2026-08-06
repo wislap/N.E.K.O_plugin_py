@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import httpx
 import pytest
 import respx
@@ -413,6 +415,75 @@ async def test_publish_from_release_version_already_exists(
     )
     assert second.status_code == 409
     assert second.json()["code"] == "version_already_exists"
+
+
+async def test_committed_publish_retry_does_not_contact_github(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    """已提交请求的同 payload 重试应由本地状态快速收敛。"""
+    author = await create_test_user(
+        db_session,
+        "retry_author",
+        "retry-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/retry-author/retry-plugin",
+        slug="retry-plugin",
+    )
+    token = await login(client, author.username)
+    release_url = (
+        "https://github.com/retry-author/retry-plugin/"
+        "releases/tag/feature%2Fv1.0.0"
+    )
+    api_url = (
+        "https://api.github.com/repos/retry-author/retry-plugin/"
+        "releases/tags/feature%2Fv1.0.0"
+    )
+    package_sha = hashlib.sha256(b"retry-package").hexdigest()
+    path = f"/api/v1/plugins/{plugin.id}/versions/publish-from-release"
+    headers = {"Authorization": f"Bearer {token}"}
+    payload = {
+        "release_url": release_url,
+        "channel": "stable",
+        "changelog": "first publish",
+    }
+
+    with respx.mock(assert_all_called=False) as router:
+        metadata_route = router.get(api_url).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "tag_name": "feature/v1.0.0",
+                    "html_url": release_url,
+                    "target_commitish": "f" * 40,
+                    "assets": [
+                        {
+                            "name": "retry-plugin.neko-plugin",
+                            "browser_download_url": (
+                                "https://github.com/retry-author/retry-plugin/"
+                                "releases/download/feature%2Fv1.0.0/"
+                                "retry-plugin.neko-plugin"
+                            ),
+                            "size": len(b"retry-package"),
+                            "digest": f"sha256:{package_sha}",
+                        }
+                    ],
+                },
+            )
+        )
+
+        first = await client.post(path, headers=headers, json=payload)
+        assert first.status_code == 201, first.text
+        assert metadata_route.call_count == 1
+
+        retry = await client.post(path, headers=headers, json=payload)
+
+        assert retry.status_code == 409, retry.text
+        assert retry.json()["code"] == "version_already_exists"
+        assert metadata_route.call_count == 1
 
 
 async def test_publish_from_release_publish_failed_on_github_5xx(

@@ -19,6 +19,7 @@ import re
 import zipfile
 from dataclasses import dataclass
 from typing import Literal
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -69,6 +70,25 @@ class ResolvedRelease:
     verification_summary: str
 
 
+@dataclass(frozen=True)
+class GitHubReleaseReference:
+    owner: str
+    repository: str
+    tag: str | None
+    release_id: str | None
+
+    @property
+    def normalized_tag_url(self) -> str | None:
+        """Return one stable identity for tag URLs; IDs deliberately opt out."""
+        if self.tag is None:
+            return None
+        normalized_tag = quote(unquote(self.tag), safe="")
+        return (
+            f"https://github.com/{self.owner}/{self.repository}/"
+            f"releases/tag/{normalized_tag}"
+        )
+
+
 def _parse_repo_path(url: str) -> tuple[str, str]:
     """从 GitHub 仓库 URL 抠出 (owner, repo)，统一小写返回。"""
     try:
@@ -80,19 +100,54 @@ def _parse_repo_path(url: str) -> tuple[str, str]:
     return repository.comparison_key
 
 
-def _parse_release_url(url: str) -> tuple[str, str, str | None, str | None]:
-    """从 release_url 抠出 (owner, repo, tag, release_id)。
+def _parse_release_url(url: str) -> GitHubReleaseReference:
+    """从 release_url 抠出 GitHub release 引用。
 
     `tag` 与 `release_id` 至少有一个非 None。
     """
     if m := _RELEASE_URL_TAG_RE.match(url):
-        return m["owner"].lower(), m["repo"].lower(), m["tag"], None
+        return GitHubReleaseReference(
+            owner=m["owner"].lower(),
+            repository=m["repo"].lower(),
+            tag=m["tag"],
+            release_id=None,
+        )
     if m := _RELEASE_URL_ID_RE.match(url):
-        return m["owner"].lower(), m["repo"].lower(), None, m["rid"]
+        return GitHubReleaseReference(
+            owner=m["owner"].lower(),
+            repository=m["repo"].lower(),
+            tag=None,
+            release_id=m["rid"],
+        )
     raise ReleaseFetchError(
         "release_repo_mismatch",
         f"release_url 必须是 https://github.com/<o>/<r>/releases/tag/<tag> 或 /releases/<id>: {url}",
     )
+
+
+def parse_release_reference(
+    *,
+    release_url: str,
+    plugin_repo_url: str,
+) -> GitHubReleaseReference:
+    """Parse a release URL and verify that it belongs to the plugin repo."""
+    reference = _parse_release_url(release_url)
+    plugin_owner, plugin_repo = _parse_repo_path(plugin_repo_url)
+
+    if (
+        reference.owner != plugin_owner
+        or reference.repository != plugin_repo
+    ):
+        raise ReleaseFetchError(
+            "release_repo_mismatch",
+            "GitHub release 不属于此插件的仓库",
+        )
+    return reference
+
+
+def normalize_release_tag(tag: str) -> str:
+    """Normalize a GitHub release tag to the persisted Market version key."""
+    return re.sub(r"^[vV]", "", tag)
 
 
 
@@ -154,18 +209,18 @@ class ReleaseFetcher:
 
         The package itself is never downloaded by Market.
         """
-        rel_owner, rel_repo, tag, release_id = _parse_release_url(release_url)
-        plugin_owner, plugin_repo = _parse_repo_path(plugin_repo_url)
-
-        if rel_owner != plugin_owner or rel_repo != plugin_repo:
-            raise ReleaseFetchError(
-                "release_repo_mismatch",
-                "GitHub release 不属于此插件的仓库",
-            )
+        reference = parse_release_reference(
+            release_url=release_url,
+            plugin_repo_url=plugin_repo_url,
+        )
 
         async with self._client_factory() as client:
             release_data = await self._fetch_release_metadata(
-                client, owner=rel_owner, repo=rel_repo, tag=tag, release_id=release_id
+                client,
+                owner=reference.owner,
+                repo=reference.repository,
+                tag=reference.tag,
+                release_id=reference.release_id,
             )
             asset = self._pick_asset(release_data)
             evidence_asset = self._pick_evidence_asset(release_data)
@@ -182,15 +237,15 @@ class ReleaseFetcher:
                 )
                 await self._validate_release_workflow_run(
                     client,
-                    owner=rel_owner,
-                    repo=rel_repo,
+                    owner=reference.owner,
+                    repo=reference.repository,
                     evidence=evidence,
                     release_tag=str(release_data.get("tag_name") or ""),
                 )
                 action_evidence = await self._download_run_evidence(
                     client,
-                    owner=rel_owner,
-                    repo=rel_repo,
+                    owner=reference.owner,
+                    repo=reference.repository,
                     run_id=evidence["workflow_run_id"],
                     expected_plugin_id=expected_plugin_id,
                 )
@@ -213,7 +268,9 @@ class ReleaseFetcher:
                     "已按 GitHub Release 元数据降级发布"
                 )
 
-        release_tag_clean = re.sub(r"^[vV]", "", str(release_data.get("tag_name") or ""))
+        release_tag_clean = normalize_release_tag(
+            str(release_data.get("tag_name") or "")
+        )
         if not release_tag_clean:
             raise ReleaseFetchError(
                 "release_publish_failed", "release 缺少 tag_name 字段"
