@@ -97,13 +97,6 @@ async def test_concurrent_revisions_from_one_snapshot_create_one_successor(
     assert stale_retry.status_code == 409
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#42: concurrent review start "
-        "creates two open review cases"
-    ),
-)
 async def test_concurrent_review_start_reuses_one_open_case(
     isolated_concurrent_market: ConcurrentMarket,
 ):

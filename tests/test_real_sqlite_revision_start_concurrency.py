@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.core import security as security_module
 from app.models import (
     Notification,
+    Plugin,
     PluginReviewCase,
     PluginReviewEvent,
     PluginSubmission,
@@ -17,6 +18,7 @@ from app.models import (
     ReviewDecision,
     ReviewEventType,
     ReviewJob,
+    SubmissionStatus,
     User,
 )
 from tests.test_real_sqlite_end_to_end import (
@@ -745,14 +747,68 @@ async def test_sequential_controls_are_serializable(
     await assert_real_sqlite_is_healthy(system)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=RevisionStartSnapshotTorn,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#72: concurrent Revision and "
-        "start-review can leave current Rev2 bound to an open Rev1 case"
-    ),
-)
+async def test_approval_rejects_a_historical_case_snapshot_mismatch(
+    real_sqlite_market: RealSqliteMarket,  # noqa: F811
+    monkeypatch,
+):
+    """A legacy torn case cannot approve a newer unreviewed snapshot."""
+    system = real_sqlite_market
+    _install_external_auth(monkeypatch)
+    fixture = await _create_submitted(system, slug="historical_case_snapshot_mismatch")
+
+    started = await _start(system, fixture)
+    assert started.status_code == 200, started.text
+    case_id = started.json()["current_review_case_id"]
+    revised = await _revise(system, fixture)
+    assert revised.status_code == 200, revised.text
+    revision_two_id = revised.json()["current_snapshot_id"]
+
+    # Fixture setup reconstructs the durable shape produced by the historical
+    # race. The behavior under test still enters through the public HTTP API.
+    async with system.sessions() as database:
+        submission = await database.get(PluginSubmission, fixture.submission_id)
+        review_case = await database.get(PluginReviewCase, case_id)
+        assert submission is not None and review_case is not None
+        submission.status = SubmissionStatus.IN_REVIEW
+        submission.current_review_case_id = case_id
+        review_case.status = ReviewCaseStatus.OPEN
+        review_case.decision = None
+        review_case.closed_by = None
+        review_case.closed_at = None
+        review_case.decision_summary = None
+        await database.commit()
+
+    approval = await system.client.post(
+        f"/api/v1/admin/review/cases/{case_id}/approve",
+        headers=fixture.reviewer_headers,
+        json={"summary": "Must not approve Rev2 with Rev1 review evidence."},
+    )
+    assert approval.status_code == 409, approval.text
+    assert "快照或审核案件已变化" in approval.json()["detail"]
+
+    async with system.sessions() as database:
+        plugins = (await database.execute(select(Plugin))).scalars().all()
+        approved_events = (
+            await database.execute(
+                select(PluginReviewEvent).where(
+                    PluginReviewEvent.submission_id == fixture.submission_id,
+                    PluginReviewEvent.event_type == ReviewEventType.APPROVED,
+                )
+            )
+        ).scalars().all()
+    assert plugins == []
+    assert approved_events == []
+
+    detail = await system.client.get(
+        f"/api/v1/admin/review/submissions/{fixture.submission_id}",
+        headers=fixture.reviewer_headers,
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["current_snapshot_id"] == revision_two_id
+    assert detail.json()["current_review_case"]["snapshot_id"] == fixture.revision_one_id
+    await assert_real_sqlite_is_healthy(system)
+
+
 async def test_revision_crossed_with_start_converges_to_a_sequential_control(
     real_sqlite_market: RealSqliteMarket,  # noqa: F811
     monkeypatch,
@@ -800,7 +856,7 @@ async def test_revision_crossed_with_start_converges_to_a_sequential_control(
             revision = await _revise(system, fixture)
             assert revision.status_code == 200, revision.text
         elif start_lost:
-            assert start.status_code in {400, 409}, evidence
+            assert start.status_code == 409, evidence
             start = await _start(system, fixture)
             assert start.status_code == 200, start.text
 

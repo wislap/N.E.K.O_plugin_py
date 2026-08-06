@@ -21,10 +21,6 @@ class RestoreResult:
     stderr: str
 
 
-class RestoreAcceptedInvalidSqlite(AssertionError):
-    """A corrupt SQLite image replaced a healthy target as a successful restore."""
-
-
 def _run_restore(backup: Path, target: Path) -> RestoreResult:
     completed = subprocess.run(
         [
@@ -174,6 +170,11 @@ def test_failed_gzip_restore_preserves_existing_database_and_sidecars(
         backup.write_bytes(archive[:-8])
     else:
         backup.write_bytes(archive[:-1] + bytes([archive[-1] ^ 0xFF]))
+    checksum = hashlib.sha256(backup.read_bytes()).hexdigest()
+    backup.with_suffix(backup.suffix + ".sha256").write_text(
+        f"{checksum}  {backup.name}\n",
+        encoding="utf-8",
+    )
 
     sidecars = _install_authentic_stale_sidecars(target)
     target_before = target.read_bytes()
@@ -189,14 +190,6 @@ def test_failed_gzip_restore_preserves_existing_database_and_sidecars(
     assert _read_marker(target) == "preserved-existing-snapshot"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=RestoreAcceptedInvalidSqlite,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#46: restore_sqlite.py replaces "
-        "a healthy database before validating the restored SQLite image"
-    ),
-)
 def test_restore_rejects_checksum_matching_archive_with_invalid_sqlite(
     tmp_path: Path,
 ) -> None:
@@ -228,20 +221,6 @@ def test_restore_rejects_checksum_matching_archive_with_invalid_sqlite(
     target_before = target.read_bytes()
 
     result = _run_restore(backup, target)
-
-    accepted_invalid_archive = (
-        result.returncode == 0
-        and result.stdout.strip() == f"restored {backup} -> {target}"
-        and result.stderr == ""
-        and target.read_bytes() == invalid_database
-        and not Path(f"{target}-wal").exists()
-        and not Path(f"{target}-shm").exists()
-    )
-    if accepted_invalid_archive:
-        raise RestoreAcceptedInvalidSqlite(
-            "restore accepted a fully decompressible, checksum-matching archive "
-            "whose SQLite image independently fails PRAGMA integrity_check"
-        )
 
     assert result.returncode != 0, result.stderr
     assert "restored" not in result.stdout

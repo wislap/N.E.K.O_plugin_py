@@ -382,6 +382,8 @@ async def start_submission_review(
             note=data.note if data else None,
         )
         return (await service.enrich_submissions_with_progress(db, [started]))[0]
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 
@@ -396,6 +398,8 @@ async def add_review_comment(
     review_case = await _require_case(db, case_id)
     try:
         return await service.add_comment(db, review_case=review_case, actor_id=current_user.id, data=data)
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 
@@ -410,6 +414,8 @@ async def update_review_comment(
     comment = await _require_comment(db, comment_id)
     try:
         return await service.update_comment(db, comment=comment, actor_id=current_user.id, data=data)
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 
@@ -423,6 +429,8 @@ async def resolve_review_comment(
     comment = await _require_comment(db, comment_id)
     try:
         return await service.set_comment_resolved(db, comment=comment, actor_id=current_user.id, resolved=True)
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 
@@ -436,6 +444,8 @@ async def reopen_review_comment(
     comment = await _require_comment(db, comment_id)
     try:
         return await service.set_comment_resolved(db, comment=comment, actor_id=current_user.id, resolved=False)
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 
@@ -457,6 +467,8 @@ async def approve_review_case(
             force=data.force if data else False,
         )
         return (await service.enrich_submissions_with_progress(db, [approved]))[0]
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)
 

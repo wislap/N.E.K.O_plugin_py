@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import socket
 import sys
 import time
@@ -29,6 +30,9 @@ STAGE_EXIT_CODES = {
     "size": EXIT_SIZE_FAILURE,
     "sha256": EXIT_SHA256_FAILURE,
 }
+
+_URL_IN_TEXT = re.compile(r"https?://[^\s]+")
+_REDACTED = "<redacted>"
 
 
 @dataclass
@@ -58,6 +62,44 @@ class RedirectCounter(urllib.request.HTTPRedirectHandler):
 
 def _elapsed_ms(started: float) -> float:
     return round((time.perf_counter() - started) * 1000, 2)
+
+
+def _sanitize_report_url(url: str) -> str:
+    """Remove credentials from a URL without changing the URL used for requests."""
+    parsed = urllib.parse.urlsplit(url)
+    hostname = parsed.hostname
+    if hostname is None:
+        return _REDACTED
+    if ":" in hostname:
+        hostname = f"[{hostname}]"
+    try:
+        port = f":{parsed.port}" if parsed.port is not None else ""
+    except ValueError:
+        port = ""
+    redacted_query = urllib.parse.urlencode(
+        [
+            (key, _REDACTED)
+            for key, _value in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        ]
+    )
+    return urllib.parse.urlunsplit(
+        (parsed.scheme, f"{hostname}{port}", parsed.path, redacted_query, "")
+    )
+
+
+def _sanitize_report_error(error: str | None) -> str | None:
+    if error is None:
+        return None
+    return _URL_IN_TEXT.sub(lambda match: _sanitize_report_url(match.group()), error)
+
+
+def _attempt_report(attempt: Attempt) -> dict[str, object]:
+    report = asdict(attempt)
+    report["source_url"] = _sanitize_report_url(attempt.source_url)
+    if attempt.final_url is not None:
+        report["final_url"] = _sanitize_report_url(attempt.final_url)
+    report["error"] = _sanitize_report_error(attempt.error)
+    return report
 
 
 def download_once(url: str, expected_size: int, expected_sha256: str, timeout: float, round_number: int) -> Attempt:
@@ -161,12 +203,12 @@ def main(argv: list[str] | None = None) -> int:
     exit_code, summary = assess(attempts)
     report = {
         "asset": {
-            "url": args.url,
+            "url": _sanitize_report_url(args.url),
             "expected_size": args.expected_size,
             "expected_sha256": args.expected_sha256,
         },
         "summary": summary,
-        "attempts": [asdict(attempt) for attempt in attempts],
+        "attempts": [_attempt_report(attempt) for attempt in attempts],
     }
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))

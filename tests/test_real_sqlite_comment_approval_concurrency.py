@@ -397,11 +397,6 @@ async def test_major_comment_crossed_with_approval_has_one_coherent_winner(
         assert workspace["overview"]["current_feedback_action_count"] == 0
         assert workspace["feedback"][0]["disposition"] == "historical"
         assert workspace["feedback"][0]["actionable"] is False
-        pytest.xfail(
-            "Project-N-E-K-O/N.E.K.O-PluginMarket#64: blocking comment and "
-            "approval can both win one open case"
-        )
-
     assert comment_won != approval_won, response_evidence
     if comment_won:
         assert approve_response.status_code in {400, 409}, response_evidence

@@ -17,6 +17,7 @@ from typing import Iterator
 import pytest
 
 from scripts import check_github_network as network_probe
+from scripts import check_github_package as package_probe
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -383,14 +384,6 @@ def test_package_checker_times_out_each_round_and_continues_sampling() -> None:
     assert all(attempt["total_ms"] < 500 for attempt in report["attempts"])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=PackageReportLeakedQuerySecrets,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#47: package probe JSON retains source "
-        "and redirect query credentials"
-    ),
-)
 def test_package_report_redacts_source_and_redirect_query_secrets() -> None:
     source_secret = "source-access-secret"
     with local_package_server() as (server, base_url):
@@ -464,6 +457,77 @@ def test_package_report_redacts_source_and_redirect_query_secrets() -> None:
         "signature-secret",
     ):
         assert secret not in serialized_report
+
+
+def test_package_report_redacts_url_userinfo_fragments_and_error_urls(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source_url = (
+        "https://source-user:source-password@example.test/package.zip"
+        "?access_token=source-query-secret#source-fragment-secret"
+    )
+    final_url = (
+        "https://redirect-user:redirect-password@downloads.example.test/package.zip"
+        "?X-Amz-Signature=redirect-query-secret#redirect-fragment-secret"
+    )
+
+    def fake_download_once(
+        url: str,
+        expected_size: int,
+        expected_sha256: str,
+        timeout: float,
+        round_number: int,
+    ) -> package_probe.Attempt:
+        assert url == source_url
+        return package_probe.Attempt(
+            round=round_number,
+            ok=False,
+            stage="network",
+            error=f"URLError while opening {final_url}",
+            source_url=url,
+            final_url=final_url,
+            status=None,
+            redirects=1,
+            bytes_read=0,
+            sha256=None,
+            total_ms=1.0,
+        )
+
+    monkeypatch.setattr(package_probe, "download_once", fake_download_once)
+
+    exit_code = package_probe.main(
+        [
+            "--url",
+            source_url,
+            "--expected-size",
+            "1",
+            "--expected-sha256",
+            "0" * 64,
+            "--json",
+        ]
+    )
+
+    assert exit_code == package_probe.EXIT_NETWORK_FAILURE
+    report = json.loads(capsys.readouterr().out)
+    serialized_report = json.dumps(report, sort_keys=True)
+    for secret in (
+        "source-user",
+        "source-password",
+        "source-query-secret",
+        "source-fragment-secret",
+        "redirect-user",
+        "redirect-password",
+        "redirect-query-secret",
+        "redirect-fragment-secret",
+    ):
+        assert secret not in serialized_report
+    assert report["asset"]["url"] == (
+        "https://example.test/package.zip?access_token=%3Credacted%3E"
+    )
+    assert report["attempts"][0]["final_url"] == (
+        "https://downloads.example.test/package.zip?X-Amz-Signature=%3Credacted%3E"
+    )
 
 
 def write_executable(path: Path, contents: str) -> None:

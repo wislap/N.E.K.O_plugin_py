@@ -160,6 +160,9 @@ class PluginReviewCase(Base):
     submission_id = Column(Integer, ForeignKey("plugin_submissions.id"), nullable=False, index=True)
     snapshot_id = Column(Integer, ForeignKey("plugin_submission_snapshots.id"), nullable=False, index=True)
     status = Column(Enum(ReviewCaseStatus), nullable=False, default=ReviewCaseStatus.OPEN, index=True)
+    # Monotonic token used to serialize comment mutations with terminal
+    # decisions. It is deliberately not a workflow state.
+    state_version = Column(Integer, nullable=False, default=1, server_default="1")
     decision = Column(Enum(ReviewDecision), nullable=True, index=True)
     opened_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     closed_by = Column(Integer, ForeignKey("users.id"), nullable=True)

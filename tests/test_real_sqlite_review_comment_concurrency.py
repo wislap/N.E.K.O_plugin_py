@@ -170,6 +170,13 @@ async def test_concurrent_reopen_of_one_resolved_comment_has_one_transition_winn
 
     reopen_responses = await asyncio.gather(reopen_comment(), reopen_comment())
 
+    replay_response = await system.client.post(
+        f"/api/v1/admin/review/comments/{comment_id}/reopen",
+        headers=reviewer_headers,
+    )
+    assert replay_response.status_code == 200, replay_response.text
+    assert replay_response.json()["is_resolved"] is False
+
     # All projections below must be reconstructed from fresh SQLite connections.
     await system.engine.dispose()
 
@@ -328,11 +335,6 @@ async def test_concurrent_reopen_of_one_resolved_comment_has_one_transition_winn
         assert {item["source_id"] for item in workspace_activity_reopens} == {
             event.id for event in reopened_events
         }
-        pytest.xfail(
-            "#61 concurrent duplicate reopen succeeds twice and duplicates "
-            "audit/notification effects"
-        )
-
     assert response_statuses == [200, 409], [
         (response.status_code, response.text) for response in reopen_responses
     ]

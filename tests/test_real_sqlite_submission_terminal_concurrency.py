@@ -299,10 +299,6 @@ async def test_concurrent_approve_and_reject_have_one_durable_terminal_winner(
             assert api_notification["content"] == database_notification.content
             assert api_notification["target_url"] == database_notification.target_url
             assert api_notification["is_read"] == database_notification.is_read
-        pytest.xfail(
-            "#58 concurrent approve/reject both succeed and persist both terminal effects"
-        )
-
     assert len(terminal_events) == 1
     assert terminal_events[0]["event_type"] == detail["decision"]
     assert len(durable_terminal_events) == 1

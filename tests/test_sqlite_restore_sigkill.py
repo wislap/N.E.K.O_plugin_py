@@ -15,10 +15,6 @@ import pytest
 from tests.sqlite_process_helpers import REPOSITORY
 
 
-class RestoreMixedSnapshotsAfterKill(AssertionError):
-    """A killed restore paired a replacement main DB with previous WAL state."""
-
-
 def _create_marker_database(database: Path, marker: str) -> None:
     with sqlite3.connect(database) as connection:
         connection.execute(
@@ -227,14 +223,6 @@ def _require_replace_fault_injection(directory: Path) -> Path:
     return library
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=RestoreMixedSnapshotsAfterKill,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#59: SIGKILL after replacing the "
-        "main database leaves previous WAL/SHM that SQLite applies to the new snapshot"
-    ),
-)
 def test_sigkill_after_database_replace_leaves_one_startable_snapshot(
     tmp_path: Path,
 ) -> None:
@@ -340,16 +328,8 @@ def test_sigkill_after_database_replace_leaves_one_startable_snapshot(
         ]
 
     if replacement_has_previous_sidecars:
-        if marker == ("replacement-snapshot",) and stale_table == (
-            "stale_restore_fixture",
-        ):
-            raise RestoreMixedSnapshotsAfterKill(
-                "the replacement marker and the previous snapshot's WAL-only table "
-                "were both visible after restart while integrity_check returned ok"
-            )
         raise AssertionError(
-            "replacement main database retained exact previous sidecars but did not "
-            "match the known #59 mixed-snapshot shape: "
+            "replacement main database retained exact previous sidecars: "
             f"{marker=}, {stale_table=}"
         )
 

@@ -524,14 +524,9 @@ async def test_withdraw_crossed_with_approval_has_one_durable_terminal_winner(
             f"review:{submission_id}:case:{case_id}:started",
             f"review:{submission_id}:case:{case_id}:approved",
         }
-        pytest.xfail(
-            "GitHub #66: withdrawal and approval both win the same open review "
-            "case and persist both terminal event streams"
-        )
-
     assert withdraw_won != approval_won, response_evidence
     if withdraw_won:
-        assert approve_response.status_code in {400, 409}, response_evidence
+        assert approve_response.status_code == 409, response_evidence
         _assert_terminal_response(
             withdraw_response.json(),
             submission_id=submission_id,
@@ -564,7 +559,7 @@ async def test_withdraw_crossed_with_approval_has_one_durable_terminal_winner(
             json={"summary": "Stale approval retry after withdrawal."},
         )
     else:
-        assert withdraw_response.status_code in {400, 409}, response_evidence
+        assert withdraw_response.status_code == 409, response_evidence
         assert submission.status == SubmissionStatus.CLOSED
         assert submission.decision == ReviewDecision.APPROVED
         assert submission.plugin_id == plugins[0].id
@@ -603,7 +598,7 @@ async def test_withdraw_crossed_with_approval_has_one_durable_terminal_winner(
             json={"note": "Stale withdrawal retry after approval."},
         )
 
-    assert retry_response.status_code in {400, 409}, retry_response.text
+    assert retry_response.status_code == 409, retry_response.text
     retry_detail = retry_response.json()["detail"]
     assert isinstance(retry_detail, str)
     assert any(

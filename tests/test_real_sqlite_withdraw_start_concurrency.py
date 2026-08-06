@@ -718,6 +718,56 @@ def _assert_start_then_withdraw(
     assert state.jobs == ()
 
 
+def _assert_start_only(
+    state: _DurableState,
+    *,
+    fixture: _Fixture,
+) -> None:
+    assert len(state.cases) == 1
+    review_case = state.cases[0]
+    case_id = review_case[0]
+    reviewer_id = review_case[5]
+    assert reviewer_id is not None and reviewer_id != state.author_id
+    assert state.submission[:7] == (
+        fixture.submission_id,
+        state.author_id,
+        "in_review",
+        None,
+        None,
+        fixture.snapshot_id,
+        case_id,
+    )
+    assert state.submission[10] is None
+    assert state.snapshots == ((fixture.snapshot_id, 1, "8" * 40),)
+    assert review_case[:8] == (
+        case_id,
+        fixture.submission_id,
+        fixture.snapshot_id,
+        "open",
+        None,
+        reviewer_id,
+        None,
+        None,
+    )
+    assert review_case[8] is not None and review_case[9] is None
+    assert [item[4] for item in state.events] == [
+        "draft_created",
+        "submitted",
+        "review_started",
+    ]
+    assert len(state.notifications) == 1
+    assert state.notifications[0][1:8] == (
+        state.author_id,
+        "review_handoff",
+        "插件申请已开始审核",
+        "审核员已接手你的插件申请，可在申请详情中查看进度。",
+        f"review:{fixture.submission_id}:case:{case_id}:started",
+        f"/my/plugins?submission={fixture.submission_id}",
+        False,
+    )
+    assert state.jobs == ()
+
+
 @pytest.mark.parametrize("order", ["withdraw_then_start", "start_then_withdraw"])
 async def test_sequential_controls_are_serializable(
     real_sqlite_market: RealSqliteMarket,  # noqa: F811
@@ -735,8 +785,8 @@ async def test_sequential_controls_are_serializable(
         assert withdraw.json()["status"] == "closed"
         assert withdraw.json()["decision"] == "canceled"
         assert withdraw.json()["current_review_case_id"] is None
-        assert start.status_code == 400, start.text
-        assert start.json()["detail"] == "只有已提交的申请可以开始审核"
+        assert start.status_code == 409, start.text
+        assert "已关闭的申请不能开始审核" in start.json()["detail"]
     else:
         start = await _start(system, fixture)
         withdraw = await _withdraw(system, fixture)
@@ -1064,14 +1114,6 @@ def _is_exact_issue_73(
     return withdrawn_then_started or started_then_withdrawn_without_case_close
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=WithdrawStartTorn,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#73: concurrent withdraw and "
-        "start-review can persist canceled/in_review with an open case"
-    ),
-)
 async def test_withdraw_crossed_with_start_converges_to_a_sequential_control(
     real_sqlite_market: RealSqliteMarket,  # noqa: F811
     monkeypatch,
@@ -1131,8 +1173,8 @@ async def test_withdraw_crossed_with_start_converges_to_a_sequential_control(
                 assert retry_start.json()["current_review_case_id"] == case_id
                 assert retry_start.json()["current_review_case"]["status"] == "open"
             else:
-                assert retry_start.status_code == 400, retry_start.text
-                assert retry_start.json()["detail"] == "只有已提交的申请可以开始审核"
+                assert retry_start.status_code == 409, retry_start.text
+                assert "已关闭的申请不能开始审核" in retry_start.json()["detail"]
 
             await system.engine.dispose()
             state_after_retry = await _durable_state(system, fixture)
@@ -1148,35 +1190,38 @@ async def test_withdraw_crossed_with_start_converges_to_a_sequential_control(
                 "retry does not mutate or converge the durable state"
             )
 
-        try:
+        if withdraw.status_code == 200 and start.status_code == 409:
             _assert_withdraw_then_start(state, fixture=fixture)
-            legal_order = "withdraw_then_start"
-        except AssertionError:
-            try:
-                _assert_start_then_withdraw(state, fixture=fixture)
-            except AssertionError as error:
-                raise AssertionError(
-                    f"non-serializable durable state: {state!r}; responses: {evidence!r}"
-                ) from error
-            legal_order = "start_then_withdraw"
-
-        if legal_order == "withdraw_then_start":
             _assert_withdraw_response(withdraw, fixture=fixture, case_id=None)
-            assert start.status_code == 400, evidence
-            assert start.json()["detail"] == "只有已提交的申请可以开始审核"
-        else:
+            assert "状态或快照已变化" in start.json()["detail"]
+            terminal = True
+        elif start.status_code == 200 and withdraw.status_code == 409:
+            _assert_start_only(state, fixture=fixture)
+            case_id = state.cases[0][0]
+            _assert_start_response(start, fixture=fixture, case_id=case_id)
+            assert "状态已变化" in withdraw.json()["detail"]
+            terminal = False
+        elif start.status_code == withdraw.status_code == 200:
+            _assert_start_then_withdraw(state, fixture=fixture)
             case_id = state.cases[0][0]
             _assert_start_response(start, fixture=fixture, case_id=case_id)
             _assert_withdraw_response(withdraw, fixture=fixture, case_id=case_id)
+            terminal = True
+        else:
+            raise AssertionError(f"unexpected response pair: {evidence!r}")
 
         frozen_state = state
         frozen_api = api
         retry_start = await _start(system, fixture)
-        retry_withdraw = await _withdraw(system, fixture)
-        assert retry_start.status_code == 400, retry_start.text
-        assert retry_start.json()["detail"] == "只有已提交的申请可以开始审核"
-        assert retry_withdraw.status_code == 400, retry_withdraw.text
-        assert retry_withdraw.json()["detail"] == "已关闭的申请不能撤回"
+        if terminal:
+            retry_withdraw = await _withdraw(system, fixture)
+            assert retry_start.status_code == 409, retry_start.text
+            assert "已关闭的申请不能开始审核" in retry_start.json()["detail"]
+            assert retry_withdraw.status_code == 409, retry_withdraw.text
+            assert "已关闭的申请不能撤回" in retry_withdraw.json()["detail"]
+        else:
+            assert retry_start.status_code == 200, retry_start.text
+            assert retry_start.json()["current_review_case_id"] == state.cases[0][0]
 
         await system.engine.dispose()
         state_after_retry = await _durable_state(system, fixture)

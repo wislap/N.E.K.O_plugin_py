@@ -323,7 +323,7 @@ test('an approval remains recoverable when the browser loses its successful resp
     await approveButton.click();
     const replayResponse = await replayResponsePromise;
     const replayBody = await replayResponse.text();
-    expect(replayResponse.status(), replayBody).toBe(400);
+    expect(replayResponse.status(), replayBody).toBe(409);
     expect(replayBody).toContain('审核案件已关闭');
 
     const recoveredDetailPromise = reviewerPage.waitForResponse((response) => (

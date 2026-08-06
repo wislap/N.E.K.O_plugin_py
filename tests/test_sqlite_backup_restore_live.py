@@ -373,13 +373,6 @@ async def test_online_backup_restores_a_consistent_and_writable_market_snapshot(
         await restored_engine.dispose()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#44: restore_sqlite.py does not "
-        "verify the checksum emitted by backup_sqlite.py"
-    ),
-)
 async def test_restore_rejects_valid_sqlite_gzip_when_sha256_does_not_match(
     tmp_path: Path,
 ):

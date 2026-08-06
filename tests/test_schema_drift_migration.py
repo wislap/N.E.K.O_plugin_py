@@ -9,6 +9,7 @@ import sys
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 PREVIOUS_HEAD = "20260804_0002"
+REVIEW_CASE_VERSION_PREVIOUS_HEAD = "20260805_0001"
 
 
 def alembic_environment(database: Path) -> dict[str, str]:
@@ -97,6 +98,47 @@ def test_alembic_head_matches_application_metadata(tmp_path: Path):
     checked = run_alembic(database, "check")
     assert checked.returncode == 0, checked.stderr
     assert "No new upgrade operations detected" in checked.stdout
+
+    with sqlite3.connect(database) as connection:
+        assert "state_version" in column_names(connection, "plugin_review_cases")
+
+
+def test_review_case_state_version_migration_round_trips(tmp_path: Path):
+    database = tmp_path / "review-case-state-version.db"
+    previous = run_alembic(
+        database,
+        "upgrade",
+        REVIEW_CASE_VERSION_PREVIOUS_HEAD,
+    )
+    assert previous.returncode == 0, previous.stderr
+
+    with sqlite3.connect(database) as connection:
+        assert "state_version" not in column_names(
+            connection,
+            "plugin_review_cases",
+        )
+
+    upgraded = run_alembic(database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+    with sqlite3.connect(database) as connection:
+        columns = {
+            row[1]: row
+            for row in connection.execute("pragma table_info(plugin_review_cases)")
+        }
+        assert columns["state_version"][3] == 1
+        assert columns["state_version"][4] == "'1'"
+
+    downgraded = run_alembic(
+        database,
+        "downgrade",
+        REVIEW_CASE_VERSION_PREVIOUS_HEAD,
+    )
+    assert downgraded.returncode == 0, downgraded.stderr
+    with sqlite3.connect(database) as connection:
+        assert "state_version" not in column_names(
+            connection,
+            "plugin_review_cases",
+        )
 
 
 def test_legacy_schema_cleanup_can_restore_only_the_retired_shape(tmp_path: Path):
