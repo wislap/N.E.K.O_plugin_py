@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, or_, desc, asc, delete, update
+from sqlalchemy import case, select, func, and_, or_, desc, asc, delete, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 
@@ -252,23 +253,45 @@ class PluginService:
         if not plugin:
             raise ValueError("插件不存在")
 
-        result = await db.execute(
-            select(PluginLike).where(
-                and_(PluginLike.plugin_id == plugin_id, PluginLike.user_id == user_id)
+        if liked:
+            mutation = await db.execute(
+                sqlite_insert(PluginLike)
+                .values(plugin_id=plugin_id, user_id=user_id)
+                .on_conflict_do_nothing(
+                    index_elements=[PluginLike.plugin_id, PluginLike.user_id]
+                )
             )
-        )
-        existing = result.scalar_one_or_none()
-
-        if liked and existing is None:
-            db.add(PluginLike(plugin_id=plugin_id, user_id=user_id))
-            plugin.likes = (plugin.likes or 0) + 1
-        elif not liked and existing is not None:
-            await db.delete(existing)
-            plugin.likes = max((plugin.likes or 0) - 1, 0)
+            if mutation.rowcount == 1:
+                await db.execute(
+                    update(Plugin)
+                    .where(Plugin.id == plugin_id)
+                    .values(likes=func.coalesce(Plugin.likes, 0) + 1)
+                )
+        else:
+            mutation = await db.execute(
+                delete(PluginLike).where(
+                    and_(
+                        PluginLike.plugin_id == plugin_id,
+                        PluginLike.user_id == user_id,
+                    )
+                )
+            )
+            if mutation.rowcount == 1:
+                current_likes = func.coalesce(Plugin.likes, 0)
+                await db.execute(
+                    update(Plugin)
+                    .where(Plugin.id == plugin_id)
+                    .values(
+                        likes=case(
+                            (current_likes > 0, current_likes - 1),
+                            else_=0,
+                        )
+                    )
+                )
 
         await db.commit()
-        await db.refresh(plugin)
-        return liked, plugin.likes or 0
+        likes = await db.scalar(select(Plugin.likes).where(Plugin.id == plugin_id))
+        return liked, likes or 0
     
     @staticmethod
     async def update_rating(db: AsyncSession, plugin_id: int, commit: bool = True) -> None:

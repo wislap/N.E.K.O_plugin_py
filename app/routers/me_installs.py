@@ -3,6 +3,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -69,31 +70,45 @@ async def record_my_install(
             detail="插件不存在或尚未发布",
         )
 
+    now = utc_now()
+    insert_install = sqlite_insert(UserPluginInstall).values(
+        user_id=current_user.id,
+        plugin_id=payload.plugin_id,
+        version=payload.version,
+        channel=payload.channel,
+        package_sha256=payload.package_sha256,
+        payload_hash=payload.payload_hash,
+        installed_plugin_id=payload.installed_plugin_id,
+        client_id=settings.DESKTOP_OAUTH_CLIENT_ID,
+        installed_at=now,
+        last_seen_at=now,
+        created_at=now,
+        updated_at=now,
+    )
+    await db.execute(
+        insert_install.on_conflict_do_update(
+            index_elements=[
+                UserPluginInstall.user_id,
+                UserPluginInstall.plugin_id,
+            ],
+            set_={
+                "version": insert_install.excluded.version,
+                "channel": insert_install.excluded.channel,
+                "package_sha256": insert_install.excluded.package_sha256,
+                "payload_hash": insert_install.excluded.payload_hash,
+                "installed_plugin_id": insert_install.excluded.installed_plugin_id,
+                "client_id": insert_install.excluded.client_id,
+                "last_seen_at": insert_install.excluded.last_seen_at,
+                "updated_at": insert_install.excluded.updated_at,
+            },
+        )
+    )
+    await db.commit()
+
     result = await db.execute(
         select(UserPluginInstall).where(
             UserPluginInstall.user_id == current_user.id,
             UserPluginInstall.plugin_id == payload.plugin_id,
         )
     )
-    record = result.scalar_one_or_none()
-    now = utc_now()
-    if record is None:
-        record = UserPluginInstall(
-            user_id=current_user.id,
-            plugin_id=payload.plugin_id,
-            installed_at=now,
-        )
-        db.add(record)
-
-    record.version = payload.version
-    record.channel = payload.channel
-    record.package_sha256 = payload.package_sha256
-    record.payload_hash = payload.payload_hash
-    record.installed_plugin_id = payload.installed_plugin_id
-    record.client_id = settings.DESKTOP_OAUTH_CLIENT_ID
-    record.last_seen_at = now
-    record.updated_at = now
-
-    await db.commit()
-    await db.refresh(record)
-    return record
+    return result.scalar_one()

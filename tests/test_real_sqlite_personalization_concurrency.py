@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import traceback
 
 import pytest
 from sqlalchemy import func, select
@@ -46,14 +45,12 @@ def _introspection_for_user(token: str) -> dict:
 
 async def test_same_user_concurrent_like_replays_converge_on_one_state(
     real_sqlite_market: RealSqliteMarket,
-    caplog,
 ):
     """Concurrent idempotent like writes converge through the public API."""
     system = real_sqlite_market
     await create_draft(system, "concurrent_like_owner")
     plugin_id = await seed_approved_plugin(system, slug="concurrent_like_replay")
 
-    caplog.clear()
     liked_responses = await asyncio.gather(
         *(
             system.client.put(
@@ -65,12 +62,6 @@ async def test_same_user_concurrent_like_replays_converge_on_one_state(
     )
 
     like_statuses = [response.status_code for response in liked_responses]
-    like_failures = [response for response in liked_responses if response.status_code >= 500]
-    like_error_traces = [
-        "".join(traceback.format_exception(*record.exc_info))
-        for record in caplog.records
-        if record.exc_info is not None
-    ]
     liked_detail = await system.client.get(
         f"/api/v1/plugins/{plugin_id}",
         headers=authorization(),
@@ -93,7 +84,6 @@ async def test_same_user_concurrent_like_replays_converge_on_one_state(
         )
     assert like_count == stored_likes == 1
 
-    caplog.clear()
     unliked_responses = await asyncio.gather(
         *(
             system.client.put(
@@ -132,20 +122,6 @@ async def test_same_user_concurrent_like_replays_converge_on_one_state(
         (response.status_code, response.text) for response in unliked_responses
     ]
     assert set(unlike_statuses) == {200}
-    if like_failures:
-        assert set(like_statuses) == {200, 500}, [
-            (response.status_code, response.text) for response in liked_responses
-        ]
-        assert len(like_error_traces) == len(like_failures)
-        assert all(
-            "UNIQUE constraint failed: plugin_likes.plugin_id, plugin_likes.user_id"
-            in trace
-            and "PluginService.set_like" in trace
-            for trace in like_error_traces
-        ), like_error_traces
-        pytest.xfail(
-            "#52 concurrent idempotent like replay leaks the plugin_likes unique conflict"
-        )
     assert set(like_statuses) == {200}
 
 
@@ -216,12 +192,6 @@ async def test_distinct_users_concurrent_likes_keep_public_and_durable_counts_eq
     assert durable_like_count == len(tokens)
     await assert_real_sqlite_is_healthy(system)
 
-    if public_likes != durable_like_count:
-        assert stored_likes == public_likes
-        assert 0 <= public_likes < durable_like_count
-        pytest.xfail(
-            "#53 concurrent likes from distinct users lose Plugin.likes counter updates"
-        )
     assert public_likes == stored_likes == durable_like_count
 
 
@@ -314,18 +284,11 @@ async def test_distinct_users_concurrent_unlikes_keep_public_and_durable_counts_
     assert durable_like_count == 0
     await assert_real_sqlite_is_healthy(system)
 
-    if public_likes != durable_like_count:
-        assert stored_likes == public_likes
-        assert 0 < public_likes < len(tokens)
-        pytest.xfail(
-            "#53 concurrent unlikes from distinct users lose Plugin.likes counter updates"
-        )
     assert public_likes == stored_likes == durable_like_count
 
 
 async def test_same_desktop_user_concurrent_install_upserts_keep_one_complete_snapshot(
     real_sqlite_market: RealSqliteMarket,
-    caplog,
 ):
     """Concurrent desktop install reports converge without torn record fields."""
     system = real_sqlite_market
@@ -344,7 +307,6 @@ async def test_same_desktop_user_concurrent_install_upserts_keep_one_complete_sn
         for index in range(8)
     ]
 
-    caplog.clear()
     responses = await asyncio.gather(
         *(
             system.client.post(
@@ -356,12 +318,6 @@ async def test_same_desktop_user_concurrent_install_upserts_keep_one_complete_sn
         )
     )
     response_statuses = [response.status_code for response in responses]
-    install_failures = [response for response in responses if response.status_code >= 500]
-    install_error_traces = [
-        "".join(traceback.format_exception(*record.exc_info))
-        for record in caplog.records
-        if record.exc_info is not None
-    ]
 
     listed = await system.client.get(
         "/api/v1/me/installs",
@@ -432,32 +388,5 @@ async def test_same_desktop_user_concurrent_install_upserts_keep_one_complete_sn
         "public_snapshot": public_snapshot,
         "unknown_fields": unknown_snapshot_fields,
     }
-    snapshot_is_torn = public_snapshot not in submitted_snapshots
-    if snapshot_is_torn:
-        common_source_indexes = set.intersection(*snapshot_source_indexes.values())
-        assert common_source_indexes == set(), snapshot_source_indexes
-
-    known_failures = []
-    if install_failures:
-        assert set(response_statuses) == {201, 500}, [
-            (response.status_code, response.text) for response in responses
-        ]
-        assert len(install_error_traces) == len(install_failures)
-        assert all(
-            "UNIQUE constraint failed: user_plugin_installs.user_id, "
-            "user_plugin_installs.plugin_id" in trace
-            and "record_my_install" in trace
-            for trace in install_error_traces
-        ), install_error_traces
-        known_failures.append(
-            "#55 concurrent first install reports leak the unique constraint as 500"
-        )
-    else:
-        assert set(response_statuses) == {201}
-
-    if snapshot_is_torn:
-        known_failures.append(
-            "#54 concurrent install upserts can persist fields from different payloads"
-        )
-    if known_failures:
-        pytest.xfail("; ".join(known_failures))
+    assert public_snapshot in submitted_snapshots, snapshot_source_indexes
+    assert set(response_statuses) == {201}
