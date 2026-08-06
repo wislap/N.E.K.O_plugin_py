@@ -9,18 +9,22 @@ transition, and worker presence lifecycle are exercised by independent real
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import signal
 import socketserver
 import sqlite3
 import subprocess
-import sys
 import threading
-from typing import cast, NamedTuple
+from typing import NamedTuple, cast
 
+from tests.review_worker_process_helpers import (
+    REPOSITORY,
+    start_worker,
+    worker_command,
+    worker_environment,
+)
+from tests.sqlite_process_helpers import migrate_to_head
 
-REPOSITORY = Path(__file__).resolve().parents[1]
 WORKER_ID = "restart-recovery-worker"
 
 
@@ -47,23 +51,6 @@ class _HangingProxyHandler(socketserver.BaseRequestHandler):
         self.request.recv(4096)
         server.request_received.set()
         server.release.wait(timeout=30)
-
-
-def _migrate(database: Path) -> None:
-    completed = subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "head"],
-        cwd=REPOSITORY,
-        env={
-            **os.environ,
-            "DATABASE_URL": f"sqlite+aiosqlite:///{database}",
-            "ENVIRONMENT": "development",
-        },
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert completed.returncode == 0, completed.stderr
 
 
 def _seed_queued_job(database: Path) -> int:
@@ -138,46 +125,6 @@ def _seed_queued_job(database: Path) -> int:
         return int(cursor.lastrowid)
 
 
-def _worker_environment(database: Path, *, proxy_port: int) -> dict[str, str]:
-    proxy = f"http://127.0.0.1:{proxy_port}"
-    return {
-        **os.environ,
-        "DATABASE_URL": f"sqlite+aiosqlite:///{database}",
-        "ENVIRONMENT": "development",
-        "REVIEW_JOB_RETRY_DELAY_SECONDS": "0",
-        "PYTHONUNBUFFERED": "1",
-        "HTTP_PROXY": proxy,
-        "HTTPS_PROXY": proxy,
-        "ALL_PROXY": proxy,
-        "NO_PROXY": "127.0.0.1,localhost",
-    }
-
-
-def _worker_command() -> list[str]:
-    return [
-        sys.executable,
-        "scripts/run_review_worker.py",
-        "--worker-id",
-        WORKER_ID,
-        "--once",
-        "--heartbeat-seconds",
-        "0.05",
-        "--lease-seconds",
-        "900",
-    ]
-
-
-def _start_worker(database: Path, *, proxy_port: int) -> subprocess.Popen[str]:
-    return subprocess.Popen(
-        _worker_command(),
-        cwd=REPOSITORY,
-        env=_worker_environment(database, proxy_port=proxy_port),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-
-
 def _job_state(database: Path, job_id: int) -> _JobState:
     with sqlite3.connect(database) as connection:
         row = connection.execute(
@@ -195,7 +142,7 @@ def _job_state(database: Path, job_id: int) -> _JobState:
 
 def test_killed_worker_job_is_reclaimed_by_a_restarted_process(tmp_path: Path):
     database = tmp_path / "worker-restart.sqlite3"
-    _migrate(database)
+    migrate_to_head(database)
     job_id = _seed_queued_job(database)
     request_received = threading.Event()
     release = threading.Event()
@@ -205,7 +152,11 @@ def test_killed_worker_job_is_reclaimed_by_a_restarted_process(tmp_path: Path):
         proxy.release = release
         proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
         proxy_thread.start()
-        first = _start_worker(database, proxy_port=proxy.server_address[1])
+        first = start_worker(
+            database,
+            proxy_port=proxy.server_address[1],
+            worker_id=WORKER_ID,
+        )
         try:
             assert request_received.wait(timeout=10), (
                 "worker did not reach the external GitHub boundary; "
@@ -243,9 +194,9 @@ def test_killed_worker_job_is_reclaimed_by_a_restarted_process(tmp_path: Path):
         connection.commit()
 
     restarted = subprocess.run(
-        _worker_command(),
+        worker_command(WORKER_ID),
         cwd=REPOSITORY,
-        env=_worker_environment(database, proxy_port=1),
+        env=worker_environment(database, proxy_port=1),
         check=False,
         capture_output=True,
         text=True,

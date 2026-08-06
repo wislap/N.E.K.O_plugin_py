@@ -1,12 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
-import subprocess
-import sys
 
 import pytest
 import pytest_asyncio
@@ -32,10 +29,10 @@ from tests.conftest import (
     TestRepositoryTargetResolver,
     build_zip_with_metadata,
 )
+from tests.sqlite_process_helpers import migrate_to_head
 
 
 pytestmark = pytest.mark.asyncio
-REPOSITORY = Path(__file__).resolve().parents[1]
 VALID_TOKEN = "real-sqlite-ory-token"
 DESKTOP_TOKEN = "real-sqlite-desktop-ory-token"
 
@@ -49,22 +46,6 @@ class RealSqliteMarket:
 
 def authorization(token: str = VALID_TOKEN) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
-
-
-def migrate_to_head(database: Path) -> None:
-    result = subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "head"],
-        cwd=REPOSITORY,
-        env={
-            **os.environ,
-            "ENVIRONMENT": "development",
-            "DATABASE_URL": f"sqlite+aiosqlite:///{database}",
-        },
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
 
 
 @pytest_asyncio.fixture()
