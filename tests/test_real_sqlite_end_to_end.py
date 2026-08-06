@@ -1,12 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
-import subprocess
-import sys
 
 import pytest
 import pytest_asyncio
@@ -28,12 +25,16 @@ from app.models.plugin import Plugin, PluginStatus
 from app.models.user import User
 from app.routers import submissions as submissions_router
 from app.services.readiness_service import expected_migration_heads
-from tests.conftest import TestRepositoryTargetResolver
+from tests.conftest import (
+    TestRepositoryTargetResolver,
+    build_zip_with_metadata,
+)
+from tests.sqlite_process_helpers import migrate_to_head
 
 
 pytestmark = pytest.mark.asyncio
-REPOSITORY = Path(__file__).resolve().parents[1]
 VALID_TOKEN = "real-sqlite-ory-token"
+DESKTOP_TOKEN = "real-sqlite-desktop-ory-token"
 
 
 @dataclass(frozen=True)
@@ -45,22 +46,6 @@ class RealSqliteMarket:
 
 def authorization(token: str = VALID_TOKEN) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
-
-
-def migrate_to_head(database: Path) -> None:
-    result = subprocess.run(
-        [sys.executable, "-m", "alembic", "upgrade", "head"],
-        cwd=REPOSITORY,
-        env={
-            **os.environ,
-            "ENVIRONMENT": "development",
-            "DATABASE_URL": f"sqlite+aiosqlite:///{database}",
-        },
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
 
 
 @pytest_asyncio.fixture()
@@ -96,13 +81,17 @@ async def real_sqlite_market(tmp_path: Path, monkeypatch) -> AsyncIterator[RealS
             yield database_session
 
     async def fake_introspect(token: str) -> dict:
-        if token != VALID_TOKEN:
+        if token not in {VALID_TOKEN, DESKTOP_TOKEN}:
             return {"active": False}
         return {
             "active": True,
             "sub": "auth-user-real-sqlite",
             "scope": "openid email profile",
-            "client_id": "neko-plugin-market-web-dev",
+            "client_id": (
+                "neko-desktop"
+                if token == DESKTOP_TOKEN
+                else "neko-plugin-market-web-dev"
+            ),
             "ext": {
                 "sub": "auth-user-real-sqlite",
                 "auth_user_id": "auth-user-real-sqlite",
@@ -300,4 +289,120 @@ async def test_wal_busy_timeout_survives_auth_and_download_write_contention(
     plugin = await system.client.get(f"/api/v1/plugins/{plugin_id}")
     assert plugin.status_code == 200
     assert plugin.json()["download_count"] == 16
+    await assert_real_sqlite_is_healthy(system)
+
+
+async def test_public_version_lifecycle_keeps_channels_and_yank_recovery_independent(
+    real_sqlite_market: RealSqliteMarket,
+    mock_github_release,
+):
+    """Public projections follow stable/beta publish, yank, and recovery transitions."""
+    system = real_sqlite_market
+    slug = "real_sqlite_version_lifecycle"
+
+    # Authenticate once so the canonical Auth User exists before the approved
+    # plugin is attached to it. All lifecycle assertions below use HTTP APIs.
+    await create_draft(system, "version_lifecycle_owner")
+    plugin_id = await seed_approved_plugin(system, slug=slug)
+    repository = f"n.e.k.o_plugin_{slug}"
+
+    async def publish(version: str, channel: str, payload: bytes) -> tuple[dict, str]:
+        release_url, package_sha256 = mock_github_release(
+            asset_bytes=build_zip_with_metadata(payload),
+            tag=f"v{version}",
+            owner="neko",
+            repo=repository,
+            asset_name=f"{slug}.neko-plugin",
+        )
+        response = await system.client.post(
+            f"/api/v1/plugins/{plugin_id}/versions/publish-from-release",
+            headers=authorization(),
+            json={"release_url": release_url, "channel": channel},
+        )
+        assert response.status_code == 201, response.text
+        return response.json(), package_sha256
+
+    stable_1_0, stable_1_0_sha = await publish("1.0.0", "stable", b"stable-v1")
+    beta_2_0, beta_2_0_sha = await publish("2.0.0-beta.1", "beta", b"beta-v2")
+    stable_1_1, _ = await publish("1.1.0", "stable", b"stable-v2")
+
+    stable_detail = await system.client.get(f"/api/v1/plugins/{plugin_id}")
+    beta_detail = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}?channel=beta"
+    )
+    assert stable_detail.status_code == beta_detail.status_code == 200
+    assert stable_detail.json()["latest_version"]["version"] == "1.1.0"
+    assert beta_detail.json()["latest_version"]["version"] == "2.0.0-beta.1"
+    assert beta_detail.json()["latest_version"]["channel"] == "beta"
+    assert beta_detail.json()["latest_version"]["package_sha256"] == beta_2_0_sha
+
+    yanked = await system.client.post(
+        f"/api/v1/plugins/{plugin_id}/versions/{stable_1_1['id']}/yank",
+        headers=authorization(),
+        json={"reason": "Latest stable package is broken."},
+    )
+    assert yanked.status_code == 200, yanked.text
+    assert yanked.json()["yanked"]["version"] == "1.1.0"
+    assert yanked.json()["promoted"]["version"] == "1.0.0"
+
+    promoted_detail = await system.client.get(f"/api/v1/plugins/{plugin_id}")
+    promoted_latest = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions/latest"
+    )
+    unchanged_beta = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions/latest?channel=beta"
+    )
+    assert promoted_detail.json()["latest_version"]["version"] == "1.0.0"
+    assert promoted_detail.json()["latest_version"]["package_sha256"] == stable_1_0_sha
+    assert promoted_latest.json()["id"] == stable_1_0["id"]
+    assert unchanged_beta.json()["id"] == beta_2_0["id"]
+
+    visible_versions = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions"
+    )
+    lifecycle_history = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions?include_yanked=true"
+    )
+    assert visible_versions.status_code == lifecycle_history.status_code == 200
+    assert {item["version"] for item in visible_versions.json()} == {
+        "1.0.0",
+        "2.0.0-beta.1",
+    }
+    assert {
+        item["version"] for item in lifecycle_history.json() if item["yanked_at"]
+    } == {"1.1.0"}
+
+    download = await system.client.post(f"/api/v1/plugins/{plugin_id}/download")
+    after_download = await system.client.get(f"/api/v1/plugins/{plugin_id}")
+    assert download.status_code == 200
+    assert after_download.json()["download_count"] == 1
+    assert (
+        after_download.json()["latest_version"]["package_url"]
+        == stable_1_0["package_url"]
+    )
+
+    stable_1_2, stable_1_2_sha = await publish("1.2.0", "stable", b"stable-v3")
+    recovered_detail = await system.client.get(f"/api/v1/plugins/{plugin_id}")
+    recovered_latest = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions/latest"
+    )
+    assert recovered_detail.json()["latest_version"]["version"] == "1.2.0"
+    assert recovered_detail.json()["latest_version"]["package_sha256"] == stable_1_2_sha
+    assert recovered_latest.json()["id"] == stable_1_2["id"]
+    latest_beta_after_recovery = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions/latest?channel=beta"
+    )
+    assert latest_beta_after_recovery.json()["id"] == beta_2_0["id"]
+
+    yanked_old_stable = await system.client.post(
+        f"/api/v1/plugins/{plugin_id}/versions/{stable_1_0['id']}/yank",
+        headers=authorization(),
+        json={"reason": "Retire the old stable after recovery."},
+    )
+    latest_after_old_yank = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions/latest"
+    )
+    assert yanked_old_stable.status_code == 200
+    assert yanked_old_stable.json()["promoted"] is None
+    assert latest_after_old_yank.json()["id"] == stable_1_2["id"]
     await assert_real_sqlite_is_healthy(system)

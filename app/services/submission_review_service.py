@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import and_, desc, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -384,6 +385,18 @@ class SubmissionReviewService:
                 ) from error
 
             transitioned_at = utc_now()
+            if (
+                submission.current_review_case is not None
+                and submission.current_review_case.status == ReviewCaseStatus.OPEN
+            ):
+                await self._claim_open_case(
+                    db,
+                    review_case=submission.current_review_case,
+                    decision=ReviewDecision.SUPERSEDED,
+                    actor_id=actor_id,
+                    summary=data.note or "用户提交了新的更新快照",
+                    closed_at=transitioned_at,
+                )
             claim = await db.execute(
                 update(PluginSubmission)
                 .where(
@@ -418,13 +431,6 @@ class SubmissionReviewService:
                     snapshot=snapshot,
                     requested_by=actor_id,
                 )
-
-            if submission.current_review_case and submission.current_review_case.status == ReviewCaseStatus.OPEN:
-                submission.current_review_case.status = ReviewCaseStatus.CLOSED
-                submission.current_review_case.decision = ReviewDecision.SUPERSEDED
-                submission.current_review_case.closed_by = actor_id
-                submission.current_review_case.closed_at = utc_now()
-                submission.current_review_case.decision_summary = data.note or "用户提交了新的更新快照"
 
             self._add_event(
                 db,
@@ -514,33 +520,64 @@ class SubmissionReviewService:
         reviewer_id: int,
         note: str | None = None,
     ) -> PluginSubmission:
-        if submission.status not in {SubmissionStatus.SUBMITTED, SubmissionStatus.IN_REVIEW}:
+        if submission.status == SubmissionStatus.CLOSED:
+            raise ConcurrentSubmissionTransitionError(
+                "申请状态已变化，已关闭的申请不能开始审核"
+            )
+        if submission.status not in {
+            SubmissionStatus.SUBMITTED,
+            SubmissionStatus.IN_REVIEW,
+        }:
             raise ValueError("只有已提交的申请可以开始审核")
         if submission.current_snapshot_id is None:
             raise ValueError("申请缺少当前快照")
         if submission.current_review_case and submission.current_review_case.status == ReviewCaseStatus.OPEN:
+            self._require_current_case_snapshot(
+                submission,
+                submission.current_review_case,
+            )
             return submission
 
         async with commit_or_rollback(db):
+            snapshot_id = submission.current_snapshot_id
             review_case = PluginReviewCase(
                 submission_id=submission.id,
-                snapshot_id=submission.current_snapshot_id,
+                snapshot_id=snapshot_id,
                 status=ReviewCaseStatus.OPEN,
                 opened_by=reviewer_id,
                 opened_at=utc_now(),
             )
             db.add(review_case)
             await db.flush()
-            submission.status = SubmissionStatus.IN_REVIEW
-            submission.current_review_case_id = review_case.id
-            submission.updated_at = utc_now()
+            transitioned_at = utc_now()
+            claim = await db.execute(
+                update(PluginSubmission)
+                .where(
+                    PluginSubmission.id == submission.id,
+                    PluginSubmission.status.in_(
+                        [SubmissionStatus.SUBMITTED, SubmissionStatus.IN_REVIEW]
+                    ),
+                    PluginSubmission.current_snapshot_id == snapshot_id,
+                    PluginSubmission.current_review_case_id.is_(None),
+                )
+                .values(
+                    status=SubmissionStatus.IN_REVIEW,
+                    current_review_case_id=review_case.id,
+                    updated_at=transitioned_at,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            if claim.rowcount != 1:
+                raise ConcurrentSubmissionTransitionError(
+                    "申请状态或快照已变化，请刷新后重试审核操作"
+                )
             self._add_event(
                 db,
                 submission_id=submission.id,
                 case_id=review_case.id,
                 actor_id=reviewer_id,
                 event_type=ReviewEventType.REVIEW_STARTED,
-                payload={"note": note, "snapshot_id": submission.current_snapshot_id},
+                payload={"note": note, "snapshot_id": snapshot_id},
             )
             await self.notification_service.review_started(
                 db,
@@ -560,6 +597,7 @@ class SubmissionReviewService:
     ) -> PluginReviewComment:
         self._require_open_case(review_case)
         async with commit_or_rollback(db):
+            await self._claim_open_case(db, review_case=review_case)
             comment = PluginReviewComment(
                 case_id=review_case.id,
                 author_id=actor_id,
@@ -605,6 +643,7 @@ class SubmissionReviewService:
             raise ValueError("审核案件不存在")
         self._require_open_case(review_case)
         async with commit_or_rollback(db):
+            await self._claim_open_case(db, review_case=review_case)
             if data.severity is not None:
                 comment.severity = data.severity
             if data.target_area is not None:
@@ -640,7 +679,10 @@ class SubmissionReviewService:
         if review_case is None:
             raise ValueError("审核案件不存在")
         self._require_open_case(review_case)
+        if comment.is_resolved is resolved:
+            return comment
         async with commit_or_rollback(db):
+            await self._claim_open_case(db, review_case=review_case)
             comment.is_resolved = resolved
             comment.resolved_by = actor_id if resolved else None
             comment.resolved_at = utc_now() if resolved else None
@@ -684,6 +726,7 @@ class SubmissionReviewService:
         submission = await self.get_submission(db, review_case.submission_id)
         if submission is None or submission.current_snapshot is None:
             raise ValueError("申请不存在或缺少快照")
+        self._require_current_case_snapshot(submission, review_case)
         async with commit_or_rollback(db):
             gate = await self.approval_policy.evaluate(
                 db,
@@ -697,18 +740,25 @@ class SubmissionReviewService:
                     )
                 if not summary or not summary.strip():
                     raise ValueError("例外通过必须填写审核结论摘要")
+            closed_at = utc_now()
+            await self._claim_open_case(
+                db,
+                review_case=review_case,
+                decision=ReviewDecision.APPROVED,
+                actor_id=actor_id,
+                summary=summary,
+                closed_at=closed_at,
+            )
+            await self._claim_terminal_submission(
+                db,
+                submission=submission,
+                review_case=review_case,
+                decision=ReviewDecision.APPROVED,
+                closed_at=closed_at,
+            )
             await self.approval_policy.lock_active_waiver_for_approval(db, gate)
             plugin = await self._ensure_approved_plugin(db, submission)
-            review_case.status = ReviewCaseStatus.CLOSED
-            review_case.decision = ReviewDecision.APPROVED
-            review_case.closed_by = actor_id
-            review_case.closed_at = utc_now()
-            review_case.decision_summary = summary
             submission.plugin_id = plugin.id
-            submission.status = SubmissionStatus.CLOSED
-            submission.decision = ReviewDecision.APPROVED
-            submission.closed_at = utc_now()
-            submission.updated_at = utc_now()
             self._add_event(
                 db,
                 submission_id=submission.id,
@@ -821,18 +871,49 @@ class SubmissionReviewService:
         note: str | None = None,
     ) -> PluginSubmission:
         if submission.status == SubmissionStatus.CLOSED:
-            raise ValueError("已关闭的申请不能撤回")
+            raise ConcurrentSubmissionTransitionError(
+                "申请状态已变化，已关闭的申请不能撤回"
+            )
+        review_case = submission.current_review_case
+        if (
+            review_case is not None
+            and review_case.status == ReviewCaseStatus.OPEN
+        ):
+            self._require_current_case_snapshot(submission, review_case)
         async with commit_or_rollback(db):
-            if submission.current_review_case and submission.current_review_case.status == ReviewCaseStatus.OPEN:
-                submission.current_review_case.status = ReviewCaseStatus.CLOSED
-                submission.current_review_case.decision = ReviewDecision.CANCELED
-                submission.current_review_case.closed_by = actor_id
-                submission.current_review_case.closed_at = utc_now()
-                submission.current_review_case.decision_summary = note
-            submission.status = SubmissionStatus.CLOSED
-            submission.decision = ReviewDecision.CANCELED
-            submission.closed_at = utc_now()
-            submission.updated_at = utc_now()
+            closed_at = utc_now()
+            if review_case is not None and review_case.status == ReviewCaseStatus.OPEN:
+                await self._claim_open_case(
+                    db,
+                    review_case=review_case,
+                    decision=ReviewDecision.CANCELED,
+                    actor_id=actor_id,
+                    summary=note,
+                    closed_at=closed_at,
+                )
+            claim = await db.execute(
+                update(PluginSubmission)
+                .where(
+                    PluginSubmission.id == submission.id,
+                    PluginSubmission.status == submission.status,
+                    PluginSubmission.status != SubmissionStatus.CLOSED,
+                    PluginSubmission.current_snapshot_id
+                    == submission.current_snapshot_id,
+                    PluginSubmission.current_review_case_id
+                    == submission.current_review_case_id,
+                )
+                .values(
+                    status=SubmissionStatus.CLOSED,
+                    decision=ReviewDecision.CANCELED,
+                    closed_at=closed_at,
+                    updated_at=closed_at,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            if claim.rowcount != 1:
+                raise ConcurrentSubmissionTransitionError(
+                    "申请状态已变化，请刷新后重试"
+                )
             self._add_event(
                 db,
                 submission_id=submission.id,
@@ -1167,33 +1248,24 @@ class SubmissionReviewService:
         submission = await self.get_submission(db, review_case.submission_id)
         if submission is None:
             raise ValueError("申请不存在")
+        self._require_current_case_snapshot(submission, review_case)
         async with commit_or_rollback(db):
             closed_at = utc_now()
-            claim = await db.execute(
-                update(PluginSubmission)
-                .where(
-                    PluginSubmission.id == submission.id,
-                    PluginSubmission.status == submission.status,
-                    PluginSubmission.current_snapshot_id == submission.current_snapshot_id,
-                    PluginSubmission.current_review_case_id == review_case.id,
-                )
-                .values(
-                    status=SubmissionStatus.CLOSED,
-                    decision=decision,
-                    closed_at=closed_at,
-                    updated_at=closed_at,
-                )
-                .execution_options(synchronize_session=False)
+            await self._claim_open_case(
+                db,
+                review_case=review_case,
+                decision=decision,
+                actor_id=actor_id,
+                summary=summary,
+                closed_at=closed_at,
             )
-            if claim.rowcount != 1:
-                raise ConcurrentSubmissionTransitionError(
-                    "申请状态已变化，请刷新后重试审核操作"
-                )
-            review_case.status = ReviewCaseStatus.CLOSED
-            review_case.decision = decision
-            review_case.closed_by = actor_id
-            review_case.closed_at = closed_at
-            review_case.decision_summary = summary
+            await self._claim_terminal_submission(
+                db,
+                submission=submission,
+                review_case=review_case,
+                decision=decision,
+                closed_at=closed_at,
+            )
             self._add_event(
                 db,
                 submission_id=submission.id,
@@ -1210,6 +1282,90 @@ class SubmissionReviewService:
                 decision=decision,
             )
         return await self._reload_submission(db, submission.id)
+
+    @staticmethod
+    def _require_current_case_snapshot(
+        submission: PluginSubmission,
+        review_case: PluginReviewCase,
+    ) -> None:
+        if (
+            submission.status != SubmissionStatus.IN_REVIEW
+            or submission.decision is not None
+            or submission.closed_at is not None
+            or submission.current_review_case_id != review_case.id
+            or submission.current_snapshot_id != review_case.snapshot_id
+        ):
+            raise ConcurrentSubmissionTransitionError(
+                "申请状态、快照或审核案件已变化，请刷新后重试审核操作"
+            )
+
+    async def _claim_open_case(
+        self,
+        db: AsyncSession,
+        *,
+        review_case: PluginReviewCase,
+        decision: ReviewDecision | None = None,
+        actor_id: int | None = None,
+        summary: str | None = None,
+        closed_at: datetime | None = None,
+    ) -> None:
+        """Acquire one mutation turn for an open case using its observed version."""
+        expected_version = review_case.state_version
+        values: dict = {"state_version": expected_version + 1}
+        if decision is not None:
+            values.update(
+                status=ReviewCaseStatus.CLOSED,
+                decision=decision,
+                closed_by=actor_id,
+                closed_at=closed_at or utc_now(),
+                decision_summary=summary,
+            )
+        claim = await db.execute(
+            update(PluginReviewCase)
+            .where(
+                PluginReviewCase.id == review_case.id,
+                PluginReviewCase.submission_id == review_case.submission_id,
+                PluginReviewCase.snapshot_id == review_case.snapshot_id,
+                PluginReviewCase.status == ReviewCaseStatus.OPEN,
+                PluginReviewCase.state_version == expected_version,
+            )
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        if claim.rowcount != 1:
+            raise ConcurrentSubmissionTransitionError(
+                "审核案件状态已变化，请刷新后重试审核操作"
+            )
+
+    async def _claim_terminal_submission(
+        self,
+        db: AsyncSession,
+        *,
+        submission: PluginSubmission,
+        review_case: PluginReviewCase,
+        decision: ReviewDecision,
+        closed_at: datetime,
+    ) -> None:
+        claim = await db.execute(
+            update(PluginSubmission)
+            .where(
+                PluginSubmission.id == submission.id,
+                PluginSubmission.status == SubmissionStatus.IN_REVIEW,
+                PluginSubmission.current_snapshot_id == review_case.snapshot_id,
+                PluginSubmission.current_review_case_id == review_case.id,
+            )
+            .values(
+                status=SubmissionStatus.CLOSED,
+                decision=decision,
+                closed_at=closed_at,
+                updated_at=closed_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if claim.rowcount != 1:
+            raise ConcurrentSubmissionTransitionError(
+                "申请状态已变化，请刷新后重试审核操作"
+            )
 
     async def _ensure_approved_plugin(self, db: AsyncSession, submission: PluginSubmission) -> Plugin:
         snapshot = submission.current_snapshot
@@ -1388,7 +1544,9 @@ class SubmissionReviewService:
     @staticmethod
     def _require_open_case(review_case: PluginReviewCase) -> None:
         if review_case.status != ReviewCaseStatus.OPEN:
-            raise ValueError("审核案件已关闭")
+            raise ConcurrentSubmissionTransitionError(
+                "审核案件状态已变化，审核案件已关闭"
+            )
 
     @staticmethod
     def _add_event(

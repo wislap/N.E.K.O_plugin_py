@@ -405,5 +405,7 @@ async def withdraw_submission(
             note=data.note if data else None,
         )
         return (await service.enrich_submissions_with_progress(db, [withdrawn]))[0]
+    except ConcurrentSubmissionTransitionError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
         raise _bad_request(error)

@@ -3,9 +3,11 @@ import { defineConfig, devices } from '@playwright/test';
 const authDomainUrl = process.env.E2E_AUTH_DOMAIN_URL ?? 'http://127.0.0.1:4470';
 const authorizationToken = process.env.AUTHORIZATION_INTERNAL_TOKEN ?? 'local-e2e-authorization-token';
 const reuseExistingServers = process.env.E2E_ISOLATE_MARKET_SERVERS !== 'true';
+const excludeGithubFailureSpecs = process.env.E2E_EXCLUDE_GITHUB_FAILURE_SPECS === 'true';
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: excludeGithubFailureSpecs ? '**/github-failure-recovery.spec.ts' : undefined,
   globalSetup: './e2e/global-setup.ts',
   timeout: 30_000,
   expect: {
@@ -31,7 +33,9 @@ export default defineConfig({
         ENVIRONMENT: 'development',
         SECRET_KEY: 'local-e2e-market-secret',
         AUTH_DOMAIN_SERVICE_URL: authDomainUrl,
-        AUTHORIZATION_INTERNAL_TOKEN: authorizationToken
+        AUTHORIZATION_INTERNAL_TOKEN: authorizationToken,
+        GITHUB_API_BASE_URL: process.env.GITHUB_API_BASE_URL ?? 'https://api.github.com',
+        GITHUB_API_TIMEOUT_SECONDS: process.env.GITHUB_API_TIMEOUT_SECONDS ?? '10'
       }
     },
     {

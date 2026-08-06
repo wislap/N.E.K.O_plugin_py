@@ -5,6 +5,7 @@ ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 FRONTEND_DIR="$ROOT_DIR/NEKO_Plugins_Market"
 AUTH_ENV_FILE="${MARKET_E2E_AUTH_ENV_FILE:-$ROOT_DIR/../auth-platform/.env}"
 AUTH_DOMAIN_CONTAINER="${MARKET_E2E_AUTH_DOMAIN_CONTAINER:-neko-ory-auth-domain-service-1}"
+E2E_LOCK_FILE="${MARKET_E2E_LOCK_FILE:-/tmp/neko-market-e2e.lock}"
 E2E_RUN_DIR="$(mktemp -d)"
 E2E_DATABASE_PATH="$E2E_RUN_DIR/plugin_market.db"
 
@@ -67,6 +68,11 @@ if [ -z "${GITHUB_TOKEN:-}" ]; then
   exit 1
 fi
 
+if ! command -v flock >/dev/null 2>&1; then
+  echo "flock is required to serialize E2E access to shared Auth services and ports." >&2
+  exit 1
+fi
+
 DATABASE_URL="sqlite+aiosqlite:///$E2E_DATABASE_PATH"
 E2E_MARKET_DATABASE_PATH="$E2E_DATABASE_PATH"
 E2E_SKIP_GLOBAL_MARKET_RESET="true"
@@ -78,6 +84,12 @@ UV_CACHE_DIR="$ROOT_DIR/.uv-cache" uv run pytest -q tests/test_real_sqlite_end_t
 ENVIRONMENT=development UV_CACHE_DIR="$ROOT_DIR/.uv-cache" uv run alembic upgrade head
 DEMO_SEED_ENABLED=true ENVIRONMENT=development UV_CACHE_DIR="$ROOT_DIR/.uv-cache" \
   uv run python scripts/dev_seed.py
+
+# Kratos/Hydra/Auth Domain and the Market ports are shared by local E2E runs.
+# Keep the lock through global setup, browser execution, and web-server teardown.
+exec 9>"$E2E_LOCK_FILE"
+echo "Waiting for the shared E2E lock: $E2E_LOCK_FILE"
+flock 9
 
 cd "$FRONTEND_DIR"
 npm run test:e2e:critical

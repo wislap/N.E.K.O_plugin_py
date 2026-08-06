@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     
     # GitHub 配置
     GITHUB_TOKEN: Optional[str] = None
+    GITHUB_API_BASE_URL: str = "https://api.github.com"
+    GITHUB_API_TIMEOUT_SECONDS: float = 10.0
     REVIEW_AUTO_ENQUEUE_ON_SUBMIT: bool = False
     REVIEW_JOB_MAX_ATTEMPTS: int = 10
     REVIEW_JOB_RETRY_DELAY_SECONDS: int = 60
@@ -142,6 +144,8 @@ class Settings(BaseSettings):
             raise ValueError("REVIEW_KEEP_RUNS_PER_SNAPSHOT 必须至少为 1！")
         if self.MAX_REQUEST_BODY_BYTES < 1:
             raise ValueError("MAX_REQUEST_BODY_BYTES 必须至少为 1！")
+        if self.GITHUB_API_TIMEOUT_SECONDS <= 0:
+            raise ValueError("GITHUB_API_TIMEOUT_SECONDS 必须大于 0！")
         if self.REVIEW_JOB_MAX_ATTEMPTS < 1:
             raise ValueError("REVIEW_JOB_MAX_ATTEMPTS 必须至少为 1！")
         if self.REVIEW_JOB_MAX_ATTEMPTS > MAX_REVIEW_JOB_ATTEMPTS:
