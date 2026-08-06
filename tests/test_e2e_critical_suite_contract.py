@@ -12,6 +12,7 @@ def test_critical_e2e_suite_includes_required_full_flow_specs():
     required_specs = (
         "e2e/login-upload-full-flow.spec.ts",
         "e2e/auth-refresh-write-replay.spec.ts",
+        "e2e/auth-my-plugins-session-recovery.spec.ts",
         "e2e/ui-approval-publish-download.spec.ts",
         "e2e/submission-approval-publish.spec.ts",
         "e2e/plugin-download-full-flow.spec.ts",
@@ -21,6 +22,7 @@ def test_critical_e2e_suite_includes_required_full_flow_specs():
         "e2e/approval-network-recovery.spec.ts",
         "e2e/oauth-code-response-recovery.spec.ts",
         "e2e/upload-draft-page-close-recovery.spec.ts",
+        "e2e/revision-response-recovery-full-flow.spec.ts",
     )
     command = package["scripts"]["test:e2e:critical"]
     assert "\n" not in command and "\r" not in command
