@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import io
+import json
+import zipfile
 
+import httpx
 import pytest
+import respx
 from sqlalchemy import select
 
-from app.models import Notification, Version
+from app.models import Notification, Plugin, Version
 from tests.conftest import build_zip_with_metadata
 from tests.test_real_sqlite_end_to_end import (
     RealSqliteMarket,
@@ -18,6 +24,195 @@ from tests.test_real_sqlite_end_to_end import (
 
 
 pytestmark = pytest.mark.asyncio
+
+_SOURCE_REPOSITORY = "Project-N-E-K-O/N.E.K.O"
+_VERIFIER_COMMIT = "f" * 40
+_VERIFICATION_SUMMARY = "标准 GitHub Actions 发布证据已通过校验"
+
+
+class _TwoReleaseResolveGate:
+    def __init__(self, expected_tags: set[str]) -> None:
+        self.expected_tags = expected_tags
+        self.arrivals: list[str] = []
+        self.released_arrivals: tuple[str, ...] | None = None
+        self._ready = asyncio.Event()
+
+    async def respond(self, *, tag: str, payload: dict) -> httpx.Response:
+        if not self._ready.is_set():
+            self.arrivals.append(tag)
+            if len(self.arrivals) == len(self.expected_tags):
+                assert set(self.arrivals) == self.expected_tags
+                self.released_arrivals = tuple(self.arrivals)
+                self._ready.set()
+        await asyncio.wait_for(self._ready.wait(), timeout=5)
+        return httpx.Response(200, json=payload)
+
+
+@pytest.fixture
+def gated_github_boundary():
+    with respx.mock(assert_all_called=False) as router:
+        yield router
+
+
+def _register_gated_release(
+    router,
+    gate: _TwoReleaseResolveGate,
+    *,
+    asset_bytes: bytes,
+    payload_hash: str,
+    tag: str,
+    owner: str,
+    repository: str,
+    asset_name: str,
+    source_commit: str,
+    workflow_run_id: int,
+    artifact_id: int,
+) -> dict[str, str | None]:
+    package_sha256 = hashlib.sha256(asset_bytes).hexdigest()
+    release_url = f"https://github.com/{owner}/{repository}/releases/tag/{tag}"
+    package_url = (
+        f"https://github.com/{owner}/{repository}/releases/download/"
+        f"{tag}/{asset_name}"
+    )
+    evidence_url = (
+        f"https://github.com/{owner}/{repository}/releases/download/"
+        f"{tag}/market-evidence.json"
+    )
+    release_tag = tag.removeprefix("v").removeprefix("V")
+    expected_plugin_id = asset_name.removesuffix(".neko-plugin")
+    evidence = {
+        "schema_version": 1,
+        "mode": "release",
+        "ref_type": "tag",
+        "ref_name": tag,
+        "plugin_id": expected_plugin_id,
+        "version": release_tag,
+        "source_commit": source_commit,
+        "workflow_run_id": workflow_run_id,
+        "neko_repository": _SOURCE_REPOSITORY,
+        "neko_commit": _VERIFIER_COMMIT,
+        "package": {
+            "name": asset_name,
+            "sha256": package_sha256,
+            "size": len(asset_bytes),
+            "payload_hash": payload_hash,
+        },
+    }
+    evidence_bytes = json.dumps(evidence, sort_keys=True).encode()
+    artifact_buffer = io.BytesIO()
+    with zipfile.ZipFile(
+        artifact_buffer,
+        "w",
+        compression=zipfile.ZIP_DEFLATED,
+    ) as archive:
+        archive.writestr("market-evidence.json", evidence_bytes)
+    artifact_bytes = artifact_buffer.getvalue()
+    release_payload = {
+        "tag_name": tag,
+        "html_url": release_url,
+        "target_commitish": source_commit,
+        "assets": [
+            {
+                "name": asset_name,
+                "browser_download_url": package_url,
+                "size": len(asset_bytes),
+                "digest": f"sha256:{package_sha256}",
+            },
+            {
+                "name": "market-evidence.json",
+                "browser_download_url": evidence_url,
+                "size": len(evidence_bytes),
+            },
+        ],
+    }
+
+    async def gated_metadata(_request: httpx.Request) -> httpx.Response:
+        return await gate.respond(tag=tag, payload=release_payload)
+
+    api_root = f"https://api.github.com/repos/{owner}/{repository}"
+    router.get(f"{api_root}/releases/tags/{tag}").mock(
+        side_effect=gated_metadata
+    )
+    router.get(evidence_url).mock(
+        return_value=httpx.Response(200, content=evidence_bytes)
+    )
+    router.get(f"{api_root}/actions/runs/{workflow_run_id}").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "conclusion": "success",
+                "event": "push",
+                "head_branch": tag,
+                "path": ".github/workflows/release.yml",
+                "head_sha": source_commit,
+                "referenced_workflows": [
+                    {
+                        "path": (
+                            f"{_SOURCE_REPOSITORY}/.github/workflows/"
+                            "plugin-market-release.yml@main"
+                        ),
+                        "sha": _VERIFIER_COMMIT,
+                    }
+                ],
+            },
+        )
+    )
+    artifact_url = f"{api_root}/actions/artifacts/{artifact_id}/zip"
+    router.get(
+        f"{api_root}/actions/runs/{workflow_run_id}/artifacts",
+        params={"per_page": "100"},
+    ).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "total_count": 1,
+                "artifacts": [
+                    {
+                        "id": artifact_id,
+                        "name": f"{expected_plugin_id}-market-evidence",
+                        "expired": False,
+                        "size_in_bytes": len(artifact_bytes),
+                        "archive_download_url": artifact_url,
+                    }
+                ],
+            },
+        )
+    )
+    router.get(artifact_url).mock(
+        return_value=httpx.Response(200, content=artifact_bytes)
+    )
+    return {
+        "version": release_tag,
+        "channel": "stable",
+        "yanked_at": None,
+        "release_url": release_url,
+        "release_tag": release_tag,
+        "download_url": package_url,
+        "package_url": package_url,
+        "package_sha256": package_sha256,
+        "payload_hash": payload_hash,
+        "source_commit": source_commit,
+        "source_repo_url": f"https://github.com/{owner}/{repository}",
+        "verification_status": "passed",
+        "verification_summary": _VERIFICATION_SUMMARY,
+    }
+
+
+def _assert_public_frozen_facts(
+    actual: dict,
+    expected: dict[str, object],
+) -> None:
+    for field, expected_value in expected.items():
+        assert actual[field] == expected_value, (field, actual, expected)
+
+
+def _assert_database_frozen_facts(
+    actual: Version,
+    expected: dict[str, object],
+) -> None:
+    for field, expected_value in expected.items():
+        assert getattr(actual, field) == expected_value, (field, actual, expected)
 
 
 async def _publish_release(
@@ -120,6 +315,296 @@ async def test_same_release_concurrent_publish_has_one_frozen_latest_version(
     assert versions[0].package_sha256 == expected_sha256
     assert versions[0].package_url == expected_package_url
     await assert_real_sqlite_is_healthy(system)
+
+
+async def test_different_releases_concurrent_publish_preserves_both_and_one_latest(
+    gated_github_boundary,
+    real_sqlite_market: RealSqliteMarket,
+):
+    """Distinct public publishes both persist and converge on the newest record."""
+    system = real_sqlite_market
+    slug = "concurrent_publish_distinct"
+    repository = f"n.e.k.o_plugin_{slug}"
+    await create_draft(system, "concurrent_publish_distinct_owner")
+    plugin_id = await seed_approved_plugin(system, slug=slug)
+
+    async with system.sessions() as database:
+        plugin_row = await database.get(Plugin, plugin_id)
+    assert plugin_row is not None
+    expected_publisher_id = plugin_row.author_id
+
+    payload_hash_1_0 = "1" * 64
+    payload_hash_1_1 = "2" * 64
+    asset_1_0 = build_zip_with_metadata(
+        b"concurrent-distinct-v1",
+        payload_hash=payload_hash_1_0,
+    )
+    asset_1_1 = build_zip_with_metadata(
+        b"concurrent-distinct-v2",
+        payload_hash=payload_hash_1_1,
+    )
+    gate = _TwoReleaseResolveGate({"v1.0.0", "v1.1.0"})
+    expected_1_0 = _register_gated_release(
+        gated_github_boundary,
+        gate,
+        asset_bytes=asset_1_0,
+        payload_hash=payload_hash_1_0,
+        tag="v1.0.0",
+        owner="neko",
+        repository=repository,
+        asset_name=f"{slug}.neko-plugin",
+        source_commit="1" * 40,
+        workflow_run_id=12346,
+        artifact_id=9002,
+    )
+    expected_1_1 = _register_gated_release(
+        gated_github_boundary,
+        gate,
+        asset_bytes=asset_1_1,
+        payload_hash=payload_hash_1_1,
+        tag="v1.1.0",
+        owner="neko",
+        repository=repository,
+        asset_name=f"{slug}.neko-plugin",
+        source_commit="2" * 40,
+        workflow_run_id=12347,
+        artifact_id=9003,
+    )
+    expected_1_0["published_by"] = expected_publisher_id
+    expected_1_1["published_by"] = expected_publisher_id
+    expected_frozen_facts = {
+        "1.0.0": expected_1_0,
+        "1.1.0": expected_1_1,
+    }
+    requested_releases = (
+        ("1.0.0", str(expected_1_0["release_url"])),
+        ("1.1.0", str(expected_1_1["release_url"])),
+    )
+
+    responses = await asyncio.gather(
+        *(
+            system.client.post(
+                f"/api/v1/plugins/{plugin_id}/versions/publish-from-release",
+                headers=authorization(),
+                json={"release_url": release_url, "channel": "stable"},
+            )
+            for _version, release_url in requested_releases
+        )
+    )
+
+    assert gate.released_arrivals is not None
+    assert len(gate.released_arrivals) == 2
+    assert set(gate.released_arrivals) == {"v1.0.0", "v1.1.0"}
+    initial_evidence = [
+        (response.status_code, response.text) for response in responses
+    ]
+    assert all(response.status_code < 500 for response in responses), initial_evidence
+    assert sorted(response.status_code for response in responses) in (
+        [201, 201],
+        [201, 409],
+    ), initial_evidence
+    for (requested_version, _release_url), response in zip(
+        requested_releases,
+        responses,
+        strict=True,
+    ):
+        if response.status_code == 201:
+            assert response.json()["version"] == requested_version, initial_evidence
+            _assert_public_frozen_facts(
+                response.json(),
+                expected_frozen_facts[requested_version],
+            )
+        else:
+            assert response.json() == {
+                "detail": f"该版本号 {requested_version} 已存在",
+                "code": "version_already_exists",
+            }, initial_evidence
+    successful_responses = [
+        response for response in responses if response.status_code == 201
+    ]
+    conflicted_versions = {
+        requested_version
+        for (requested_version, _release_url), response in zip(
+            requested_releases,
+            responses,
+            strict=True,
+        )
+        if response.status_code == 409
+    }
+    published_by_version = {
+        response.json()["version"]: response.json()
+        for response in successful_responses
+    }
+    assert len(published_by_version) == len(successful_responses), initial_evidence
+
+    # Freeze the original concurrent outcome before a recovery retry can alter
+    # history. This distinguishes the #60 evidence from the final recovered state.
+    initial_history_response = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions?include_yanked=true"
+    )
+    assert initial_history_response.status_code == 200
+    initial_history = initial_history_response.json()
+    assert len(initial_history) == len(successful_responses), initial_evidence
+    assert {item["version"] for item in initial_history} == set(
+        published_by_version
+    )
+    assert [item["id"] for item in initial_history if item["is_latest"]] == [
+        initial_history[0]["id"]
+    ]
+    for item in initial_history:
+        _assert_public_frozen_facts(
+            item,
+            expected_frozen_facts[item["version"]],
+        )
+
+    async with system.sessions() as database:
+        initial_versions = (
+            await database.execute(
+                select(Version)
+                .where(Version.plugin_id == plugin_id)
+                .order_by(Version.created_at.desc(), Version.id.desc())
+            )
+        ).scalars().all()
+        initial_notifications = (
+            await database.execute(select(Notification).order_by(Notification.id))
+        ).scalars().all()
+    assert [version.id for version in initial_versions] == [
+        item["id"] for item in initial_history
+    ]
+    for version in initial_versions:
+        _assert_database_frozen_facts(
+            version,
+            expected_frozen_facts[version.version],
+        )
+    assert initial_notifications == []
+
+    issue_60_reproduced = bool(conflicted_versions)
+    if issue_60_reproduced:
+        assert len(successful_responses) == 1, initial_evidence
+        assert len(conflicted_versions) == 1, initial_evidence
+        assert conflicted_versions.isdisjoint(
+            {item["version"] for item in initial_history}
+        ), initial_evidence
+        retry_version = next(iter(conflicted_versions))
+        retry_release_url = dict(requested_releases)[retry_version]
+        retry_response = await system.client.post(
+            f"/api/v1/plugins/{plugin_id}/versions/publish-from-release",
+            headers=authorization(),
+            json={"release_url": retry_release_url, "channel": "stable"},
+        )
+        assert retry_response.status_code == 201, (
+            initial_evidence,
+            retry_response.status_code,
+            retry_response.text,
+        )
+        retry_body = retry_response.json()
+        assert retry_body["version"] == retry_version
+        _assert_public_frozen_facts(
+            retry_body,
+            expected_frozen_facts[retry_version],
+        )
+        published_by_version[retry_version] = retry_body
+
+    assert set(published_by_version) == {"1.0.0", "1.1.0"}
+    for version, published in published_by_version.items():
+        _assert_public_frozen_facts(
+            published,
+            expected_frozen_facts[version],
+        )
+
+    # Force the final recovery audit through fresh SQLite connections.
+    await system.engine.dispose()
+    final_history_response = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions?include_yanked=true"
+    )
+    final_latest_response = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions/latest"
+    )
+    final_plugin_response = await system.client.get(f"/api/v1/plugins/{plugin_id}")
+    assert (
+        final_history_response.status_code
+        == final_latest_response.status_code
+        == final_plugin_response.status_code
+        == 200
+    )
+    final_history = final_history_response.json()
+    final_latest = final_latest_response.json()
+    final_plugin = final_plugin_response.json()
+    assert len(final_history) == 2
+    final_history_by_version = {
+        item["version"]: item for item in final_history
+    }
+    assert set(final_history_by_version) == {"1.0.0", "1.1.0"}
+    for version, persisted in final_history_by_version.items():
+        _assert_public_frozen_facts(
+            persisted,
+            expected_frozen_facts[version],
+        )
+
+    latest_id = final_latest["id"]
+    assert [item["id"] for item in final_history if item["is_latest"]] == [
+        latest_id
+    ]
+    # R3.13/R5.4 define latest by successful publication order
+    # (created_at DESC, id DESC), not by comparing SemVer strings.
+    assert latest_id == final_history[0]["id"]
+    _assert_public_frozen_facts(
+        final_latest,
+        expected_frozen_facts[final_latest["version"]],
+    )
+    expected_latest = expected_frozen_facts[final_latest["version"]]
+    assert final_plugin["latest_version"] == {
+        "version": expected_latest["version"],
+        "channel": expected_latest["channel"],
+        "package_url": expected_latest["package_url"],
+        "package_sha256": expected_latest["package_sha256"],
+        "payload_hash": expected_latest["payload_hash"],
+        "verification_status": expected_latest["verification_status"],
+        "verification_summary": expected_latest["verification_summary"],
+        "created_at": final_latest["created_at"],
+    }
+
+    async with system.sessions() as database:
+        final_versions = (
+            await database.execute(
+                select(Version)
+                .where(Version.plugin_id == plugin_id)
+                .order_by(Version.created_at.desc(), Version.id.desc())
+            )
+        ).scalars().all()
+        final_notifications = (
+            await database.execute(select(Notification).order_by(Notification.id))
+        ).scalars().all()
+
+    assert [version.id for version in final_versions] == [
+        item["id"] for item in final_history
+    ]
+    assert {version.version for version in final_versions} == {
+        "1.0.0",
+        "1.1.0",
+    }
+    assert [version.id for version in final_versions if version.is_latest] == [
+        latest_id
+    ]
+    for version in final_versions:
+        _assert_database_frozen_facts(
+            version,
+            expected_frozen_facts[version.version],
+        )
+    assert final_notifications == []
+    await assert_real_sqlite_is_healthy(system)
+
+    # Suppress only the original, frozen #60 outcome after the conflicted
+    # release has recovered and every final public/DB invariant has passed.
+    if issue_60_reproduced:
+        pytest.xfail(
+            "Project-N-E-K-O/N.E.K.O-PluginMarket#60: distinct concurrent "
+            "publish can lose one version to the partial latest index"
+        )
+
+    assert [response.status_code for response in responses] == [201, 201], (
+        initial_evidence
+    )
 
 
 async def test_latest_concurrent_yank_has_one_transition_notification_and_promotion(
