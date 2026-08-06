@@ -392,11 +392,6 @@ test('a draft survives its page closing before submit reaches Market and remains
     await detailDialog.locator('aside nav').getByRole('button', { name: /^版本更新/ }).click();
     await expect(detailDialog.getByRole('button', { name: '提交新 Revision' })).toBeVisible();
   }
-  const draftHasNoRecoveryAction = await continueDraftAction.count() === 0;
-  test.fail(
-    draftHasNoRecoveryAction,
-    'Project-N-E-K-O/N.E.K.O-PluginMarket#67: a recovered durable draft has no UI submit action',
-  );
   await expect(continueDraftAction).toHaveCount(1);
 
   const recoveredSubmitResponsePromise = recoveryPage.waitForResponse((response) => (
@@ -428,7 +423,9 @@ test('a draft survives its page closing before submit reaches Market and remains
     'draft_created',
     'submitted',
   ]);
-  expect(recovered.reviewJobs).toHaveLength(1);
+  // This E2E topology keeps REVIEW_AUTO_ENQUEUE_ON_SUBMIT disabled. Recovery
+  // must use the normal submit endpoint and preserve that deployment policy.
+  expect(recovered.reviewJobs).toEqual([]);
   expect(recovered.reviewCases).toEqual([]);
   expect(recovered.plugins).toEqual([]);
   expect(recovered.notifications).toEqual([]);

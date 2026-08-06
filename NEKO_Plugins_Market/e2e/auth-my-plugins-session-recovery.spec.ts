@@ -267,20 +267,7 @@ test('a rejected refresh on My Plugins returns to login and recovers through the
     identity: { traits: { email: alice.email } },
   });
 
-  const loginLink = page.getByRole('link', { name: '授权登录' });
-  await expect(loginLink).toHaveAttribute('href', LOGIN_DESTINATION);
   const protectedHeading = page.getByRole('heading', { name: '我的插件申请' });
-  const knownProtectedRouteLeak = (
-    new URL(page.url()).hash === '#/my/plugins'
-    && await protectedHeading.isVisible()
-    && await page.getByText('无法验证 Ory 凭据', { exact: true }).isVisible()
-    && await loginLink.isVisible()
-  );
-  if (knownProtectedRouteLeak) {
-    // Continue through the same public login destination so the remaining SSO
-    // recovery contract is still exercised while #69 remains open.
-    await loginLink.click();
-  }
   await expect(page).toHaveURL((url) => url.hash === LOGIN_DESTINATION);
   await expect(page.getByRole('heading', { name: '授权 N.E.K.O. Market' })).toBeVisible();
   await expect(protectedHeading).toHaveCount(0);
@@ -342,12 +329,4 @@ test('a rejected refresh on My Plugins returns to login and recovers through the
     requestFinished: 2,
     pending: 0,
   });
-  test.fail(
-    knownProtectedRouteLeak,
-    'Project-N-E-K-O/N.E.K.O-PluginMarket#69: rejected refresh leaves My Plugins mounted after the Market session is cleared',
-  );
-  expect(
-    knownProtectedRouteLeak,
-    'A cleared Market session must not leave the protected My Plugins page mounted',
-  ).toBe(false);
 });

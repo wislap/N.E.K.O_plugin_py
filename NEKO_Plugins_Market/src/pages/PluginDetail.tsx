@@ -181,15 +181,17 @@ export function PluginDetail() {
         downloads: plugin.downloads + 1
       });
     } catch (error) {
-      logError(error, {
+      reportError(error, {
         title: '下载计数记录失败',
         severity: 'warn',
+        userMessage: '暂时无法开始下载，请稍后重试。',
         context: {
           module: 'pluginDetail',
           action: 'recordDownload',
           pluginId: plugin.id
         }
       });
+      return;
     } finally {
       setIsDownloading(false);
     }

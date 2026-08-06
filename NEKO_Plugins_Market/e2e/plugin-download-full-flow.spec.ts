@@ -348,24 +348,6 @@ test('failed download recording has no package side effects and a retry succeeds
     finalPackagePopupCount: 1,
     finalPackageRequestCount: 1,
   };
-  const knownIssueSideEffects = {
-    packagePopupsAfterFailure: 1,
-    packageRequestsAfterFailure: 1,
-    finalPackagePopupCount: 2,
-    finalPackageRequestCount: 2,
-  };
-  const matchesExpectedContract = (
-    JSON.stringify(observedSideEffects) === JSON.stringify(expectedSideEffects)
-  );
-  const matchesKnownIssue = (
-    JSON.stringify(observedSideEffects) === JSON.stringify(knownIssueSideEffects)
-  );
-  if (matchesExpectedContract || matchesKnownIssue) {
-    test.fail(
-      true,
-      'Project-N-E-K-O/N.E.K.O-PluginMarket#51: a failed record request still opens the package URL',
-    );
-  }
   expect(observedSideEffects).toEqual(expectedSideEffects);
 });
 

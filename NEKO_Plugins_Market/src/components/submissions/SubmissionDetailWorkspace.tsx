@@ -278,6 +278,7 @@ export function SubmissionDetailWorkspace({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [requestingCheck, setRequestingCheck] = useState<string | null>(null);
+  const [submittingDraft, setSubmittingDraft] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [loadingOlderActivity, setLoadingOlderActivity] = useState(false);
@@ -541,6 +542,30 @@ export function SubmissionDetailWorkspace({
     }
   }
 
+  async function submitDraft() {
+    if (!submissionId || submittingDraft) return;
+    setSubmittingDraft(true);
+    setError("");
+    try {
+      await submissionsApi.submit(submissionId);
+      await loadWorkspace(submissionId, true);
+      onSubmissionChanged();
+      notifySuccess("草稿已提交审核");
+    } catch (submitError) {
+      setError(getErrorMessage(submitError, "草稿提交失败"));
+      reportError(submitError, {
+        title: "草稿提交失败",
+        context: {
+          module: "submissionDetailWorkspace",
+          action: "submitDraft",
+          submissionId,
+        },
+      });
+    } finally {
+      setSubmittingDraft(false);
+    }
+  }
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -628,6 +653,16 @@ export function SubmissionDetailWorkspace({
                     </h2>
                   </div>
                   <div className="flex max-w-full flex-wrap items-center gap-2">
+                    {submission?.status === "draft" && (
+                      <Button
+                        size="sm"
+                        disabled={submittingDraft}
+                        onClick={() => void submitDraft()}
+                      >
+                        <CheckCircle2 className="mr-2 h-4 w-4" />
+                        {submittingDraft ? "正在提交草稿" : "继续提交草稿"}
+                      </Button>
+                    )}
                     {workspace?.submission.plugin_id &&
                       workspace.submission.decision === "approved" && (
                         <Button

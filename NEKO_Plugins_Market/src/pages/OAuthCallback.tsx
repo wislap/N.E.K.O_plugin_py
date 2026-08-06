@@ -48,9 +48,15 @@ export function OAuthCallback() {
         navigate(nextPath, { replace: true });
       })
       .catch((reason) => {
+        let nextPath = "/";
+        try {
+          nextPath = cancelOryAuthorization(callbackSearch);
+        } catch {
+          // Invalid or expired transactions must fall back to the public home.
+        }
         setError({
           kind: "failed",
-          retryPath: authRoute("login", "/"),
+          retryPath: authRoute("login", nextPath),
           detail: oauthCallbackErrorDetail(reason),
         });
       });

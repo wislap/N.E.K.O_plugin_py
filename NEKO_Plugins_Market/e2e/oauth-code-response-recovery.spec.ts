@@ -223,15 +223,6 @@ test('OAuth login recovers when the browser loses a successful code exchange res
   expect(passwordSubmissionCount, 'The active Ory session must avoid a second credential login').toBe(1);
 
   const finalLocation = new URL(page.url());
-  const originalNextWasLost = (
-    finalLocation.origin === MARKET_ORIGIN
-    && finalLocation.pathname === '/'
-    && finalLocation.hash === '#/'
-  );
-  test.fail(
-    originalNextWasLost,
-    'Project-N-E-K-O/N.E.K.O-PluginMarket#63: OAuth recovery loses the original /upload continuation',
-  );
   expect(finalLocation.origin).toBe(MARKET_ORIGIN);
   expect(finalLocation.pathname).toBe('/');
   expect(finalLocation.hash).toBe('#/upload');

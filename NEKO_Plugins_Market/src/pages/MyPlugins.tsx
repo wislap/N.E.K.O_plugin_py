@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SubmissionDetailWorkspace } from "@/components/submissions/SubmissionDetailWorkspace";
 import { submissionsApi, type PluginSubmission } from "@/services/submissions";
+import { isMarketSessionChangeStorageKey } from "@/services/auth-session";
 import { authRoute, currentMarketPath } from "@/services/oauth";
 import { listContainer, softReveal } from "@/lib/animations";
 import { isDebugAuthEnabled } from "@/lib/debug";
@@ -116,17 +117,35 @@ export function MyPlugins() {
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token && !isDebugAuthEnabled) {
-      navigate(authRoute("login", currentMarketPath(location)), {
+    const protectedPath = currentMarketPath(location);
+    const redirectToLoginIfSignedOut = () => {
+      if (localStorage.getItem("token") || isDebugAuthEnabled) return;
+      if (currentMarketPath() !== protectedPath) return;
+      navigate(authRoute("login", protectedPath), {
         replace: true,
       });
-      return;
-    }
+    };
+    const syncStoredSession = (event: StorageEvent) => {
+      if (isMarketSessionChangeStorageKey(event.key)) {
+        redirectToLoginIfSignedOut();
+      }
+    };
+
+    redirectToLoginIfSignedOut();
+    window.addEventListener("auth:changed", redirectToLoginIfSignedOut);
+    window.addEventListener("storage", syncStoredSession);
+    return () => {
+      window.removeEventListener("auth:changed", redirectToLoginIfSignedOut);
+      window.removeEventListener("storage", syncStoredSession);
+    };
+  }, [location, navigate]);
+
+  useEffect(() => {
+    if (!localStorage.getItem("token") && !isDebugAuthEnabled) return;
 
     const timer = window.setTimeout(() => void loadSubmissions(true), 0);
     return () => window.clearTimeout(timer);
-  }, [loadSubmissions, location, navigate]);
+  }, [loadSubmissions, location]);
 
   const stats = useMemo(
     () => ({

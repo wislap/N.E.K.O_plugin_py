@@ -307,11 +307,11 @@ export function Header() {
         }
       });
     }
+    navigate('/', { replace: true });
     await revokeMarketAuthorization();
     setCurrentUser(null);
     setNotifications([]);
     setUnreadCount(0);
-    navigate('/', { replace: true });
   };
 
   const openNotification = async (notification: Notification) => {
