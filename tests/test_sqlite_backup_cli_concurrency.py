@@ -195,14 +195,6 @@ def _restore_and_verify_claim(
     assert fixture == ("concurrent-backup-snapshot", 256 * 1024 * 1024)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ConcurrentBackupCollision,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#45: concurrent backup_sqlite.py "
-        "processes share second-resolution temporary and final paths"
-    ),
-)
 def test_concurrent_backup_clis_produce_independently_restorable_claims(
     tmp_path: Path,
 ) -> None:

@@ -181,14 +181,6 @@ def _finish_wrapper(running: _RunningWrapper) -> subprocess.CompletedProcess[str
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=CloudPackagePartialReportPublished,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#68: the cloud package wrapper "
-        "publishes truncated SSH output and loses exit 255"
-    ),
-)
 def test_package_wrapper_rejects_partial_json_and_preserves_ssh_status(
     tmp_path: Path,
 ) -> None:
@@ -294,14 +286,6 @@ def _valid_report(*, successful: bool) -> dict:
         pytest.param(0, True, id="success"),
         pytest.param(14, False, id="valid-nonzero"),
     ],
-)
-@pytest.mark.xfail(
-    strict=True,
-    raises=CloudPackagePartialReportPublished,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#68: the cloud package wrapper "
-        "exposes a final report path while SSH is still writing"
-    ),
 )
 def test_package_wrapper_publishes_one_complete_report_and_preserves_status(
     tmp_path: Path,

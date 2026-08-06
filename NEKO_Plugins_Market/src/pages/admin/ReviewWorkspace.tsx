@@ -197,10 +197,14 @@ export default function ReviewWorkspace() {
   const approvalGate = approvalGateQuery.data;
   const humanReview = approvalGate?.human_review ?? detail?.review_counts;
 
-  const currentCase = detail?.review_cases.find((item) => item.id === detail.current_review_case_id)
-    ?? detail?.review_cases.find((item) => item.status === "open")
-    ?? null;
-  const comments = currentCase?.comments ?? [];
+  const referencedCase = detail?.review_cases.find(
+    (item) => item.id === detail.current_review_case_id,
+  ) ?? null;
+  const currentCase = referencedCase?.status === "open"
+    ? referencedCase
+    : detail?.review_cases.find((item) => item.status === "open") ?? null;
+  const displayedCase = currentCase ?? referencedCase;
+  const comments = displayedCase?.comments ?? [];
   const snapshot = detail?.current_snapshot;
   const evidenceQuery = useReviewEvidence(activeSelectedId, snapshot?.id ?? null);
   const findingDiffQuery = useReviewFindingDiff(activeSelectedId, snapshot?.id ?? null);
@@ -603,7 +607,7 @@ export default function ReviewWorkspace() {
             <p className="text-sm text-muted-foreground">按严重程度标记问题，resolve 后解除阻塞。</p>
           </div>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-            {!currentCase && (
+            {!displayedCase && (
               <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
                 接手人工审核后可以添加评论
               </div>
@@ -625,20 +629,22 @@ export default function ReviewWorkspace() {
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <p className="whitespace-pre-wrap text-sm">{comment.body}</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={isBusy}
-                    onClick={() => runAction(
-                      () => comment.is_resolved
-                        ? mutations.reopenComment.mutateAsync(comment.id)
-                        : mutations.resolveComment.mutateAsync(comment.id),
-                      comment.is_resolved ? "评论已重新打开" : "评论已解决"
-                    )}
-                  >
-                    <CircleDot className="mr-2 h-4 w-4" />
-                    {comment.is_resolved ? "重新打开" : "标记解决"}
-                  </Button>
+                  {currentCase && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => runAction(
+                        () => comment.is_resolved
+                          ? mutations.reopenComment.mutateAsync(comment.id)
+                          : mutations.resolveComment.mutateAsync(comment.id),
+                        comment.is_resolved ? "评论已重新打开" : "评论已解决"
+                      )}
+                    >
+                      <CircleDot className="mr-2 h-4 w-4" />
+                      {comment.is_resolved ? "重新打开" : "标记解决"}
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             ))}

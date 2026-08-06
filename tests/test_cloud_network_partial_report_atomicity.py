@@ -69,14 +69,6 @@ printf '20260806T120000Z\n'
     return result, report_directory, ssh_calls
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=CloudNetworkPartialReportPublished,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#68: the cloud network wrapper "
-        "publishes truncated SSH output and loses exit 255"
-    ),
-)
 def test_cloud_wrapper_does_not_publish_partial_json_after_ssh_disconnect(
     tmp_path: Path,
 ) -> None:
@@ -197,8 +189,8 @@ def test_cloud_wrapper_publishes_valid_json_and_preserves_probe_failure_status(
     assert "- api.github.com: 1/1 passed" in result.stdout
     assert "- github.com: 0/1 passed" in result.stdout
     reports = list(report_directory.glob("github-network-*.json"))
-    assert [report.name for report in reports] == [
-        "github-network-20260806T120000Z.json"
-    ]
+    assert len(reports) == 1
+    assert reports[0].name.startswith("github-network-20260806T120000Z-")
+    assert reports[0].name.endswith(".json")
     assert json.loads(reports[0].read_text(encoding="utf-8")) == valid_report
     assert ssh_calls.read_text(encoding="utf-8").splitlines() == ["ssh"]

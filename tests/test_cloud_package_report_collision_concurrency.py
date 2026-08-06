@@ -241,14 +241,6 @@ def _cleanup_wrappers(running: list[_RunningWrapper]) -> None:
         raise cleanup_errors[0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=CloudPackageConcurrentReportCollision,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#41: concurrent package wrappers "
-        "started in one second overwrite the same final report path"
-    ),
-)
 def test_concurrent_package_wrappers_publish_distinct_same_second_reports(
     tmp_path: Path,
 ) -> None:

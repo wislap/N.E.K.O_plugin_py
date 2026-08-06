@@ -25,44 +25,82 @@ case "$ROUNDS:$TIMEOUT" in
 esac
 
 mkdir -p "$REPORT_DIR"
-REPORT_PATH="$REPORT_DIR/github-package-$(date -u +%Y%m%dT%H%M%SZ).json"
+REPORT_STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+REPORT_TMP="$(mktemp "$REPORT_DIR/github-package-$REPORT_STAMP-XXXXXX.json.tmp")"
+REPORT_PATH="${REPORT_TMP%.tmp}"
 
 set +e
 ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 "$SSH_TARGET" \
   "python3 - --url '$PACKAGE_URL' --expected-size '$PACKAGE_SIZE' --expected-sha256 '$PACKAGE_SHA256' --rounds '$ROUNDS' --timeout '$TIMEOUT' --json" \
-  < "$ROOT_DIR/scripts/check_github_package.py" > "$REPORT_PATH"
+  < "$ROOT_DIR/scripts/check_github_package.py" > "$REPORT_TMP"
 PROBE_STATUS=$?
 set -e
 
-if [ ! -s "$REPORT_PATH" ]; then
+if [ ! -s "$REPORT_TMP" ]; then
   echo "Cloud package probe produced no report (ssh/probe exit $PROBE_STATUS)." >&2
-  rm -f "$REPORT_PATH"
-  exit "$PROBE_STATUS"
+  rm -f "$REPORT_TMP"
+  if [ "$PROBE_STATUS" -ne 0 ]; then
+    exit "$PROBE_STATUS"
+  fi
+  exit 2
 fi
 
-python3 - "$REPORT_PATH" <<'PY'
+set +e
+python3 - "$REPORT_TMP" "$REPORT_PATH" <<'PY'
 import json
+import os
 import sys
 
-report_path = sys.argv[1]
-with open(report_path, encoding="utf-8") as handle:
-    report = json.load(handle)
+report_tmp, report_path = sys.argv[1:]
+try:
+    with open(report_tmp, encoding="utf-8") as handle:
+        report = json.load(handle)
+    asset = report["asset"]
+    summary = report["summary"]
+    attempts = report["attempts"]
+    if not isinstance(asset, dict) or not isinstance(summary, dict) or not isinstance(attempts, list):
+        raise ValueError("asset, summary, or attempts has an invalid shape")
+    output_lines = [
+        f"Report: {report_path}",
+        (
+            "GitHub immutable package: "
+            f"{summary['success_count']}/{summary['attempt_count']} passed; "
+            f"success rate {summary['success_rate']:.2%}"
+        ),
+        (
+            f"Expected bytes: {asset['expected_size']}; "
+            f"sha256: {asset['expected_sha256']}"
+        ),
+    ]
+    for attempt in attempts:
+        output_lines.append(
+            f"- round {attempt['round']}: {attempt['stage']}; "
+            f"HTTP {attempt['status']}; {attempt['bytes_read']} bytes; "
+            f"{attempt['total_ms']:.2f} ms; redirects={attempt['redirects']}"
+        )
+except (
+    AttributeError,
+    KeyError,
+    OSError,
+    TypeError,
+    ValueError,
+    json.JSONDecodeError,
+) as error:
+    print(f"Invalid cloud package report: {error}", file=sys.stderr)
+    raise SystemExit(2)
 
-asset = report["asset"]
-summary = report["summary"]
-print(f"Report: {report_path}")
-print(
-    "GitHub immutable package: "
-    f"{summary['success_count']}/{summary['attempt_count']} passed; "
-    f"success rate {summary['success_rate']:.2%}"
-)
-print(f"Expected bytes: {asset['expected_size']}; sha256: {asset['expected_sha256']}")
-for attempt in report["attempts"]:
-    print(
-        f"- round {attempt['round']}: {attempt['stage']}; "
-        f"HTTP {attempt['status']}; {attempt['bytes_read']} bytes; "
-        f"{attempt['total_ms']:.2f} ms; redirects={attempt['redirects']}"
-    )
+os.replace(report_tmp, report_path)
+print("\n".join(output_lines))
 PY
+REPORT_STATUS=$?
+set -e
+
+if [ "$REPORT_STATUS" -ne 0 ]; then
+  rm -f "$REPORT_TMP"
+  if [ "$PROBE_STATUS" -ne 0 ]; then
+    exit "$PROBE_STATUS"
+  fi
+  exit "$REPORT_STATUS"
+fi
 
 exit "$PROBE_STATUS"

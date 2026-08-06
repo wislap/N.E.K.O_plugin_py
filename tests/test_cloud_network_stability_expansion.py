@@ -575,14 +575,6 @@ printf '20260806T120000Z\n'
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=CloudNetworkReportCollision,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#41: second-resolution report names "
-        "overwrite rapid consecutive cloud network probes"
-    ),
-)
 def test_network_cloud_wrapper_preserves_each_report_started_in_same_second(
     tmp_path: Path,
 ) -> None:

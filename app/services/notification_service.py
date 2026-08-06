@@ -125,18 +125,24 @@ class NotificationService:
         user_id: int,
         notification_id: int,
     ) -> Notification | None:
-        notification = await db.get(Notification, notification_id)
-        if not notification or notification.user_id != user_id:
-            return None
         now = utc_now()
-        if notification.dismissed_at is None:
-            notification.dismissed_at = now
-        if not notification.is_read:
-            notification.is_read = True
-            notification.read_at = now
+        result = await db.execute(
+            update(Notification)
+            .where(
+                Notification.id == notification_id,
+                Notification.user_id == user_id,
+            )
+            .values(
+                dismissed_at=func.coalesce(Notification.dismissed_at, now),
+                is_read=True,
+                read_at=func.coalesce(Notification.read_at, now),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            return None
         await db.commit()
-        await db.refresh(notification)
-        return notification
+        return await db.get(Notification, notification_id, populate_existing=True)
 
     @staticmethod
     async def mark_all_read(db: AsyncSession, user_id: int) -> int:

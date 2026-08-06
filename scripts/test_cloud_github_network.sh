@@ -21,41 +21,75 @@ case "$ROUNDS:$TIMEOUT:$WORKERS" in
 esac
 
 mkdir -p "$REPORT_DIR"
-REPORT_PATH="$REPORT_DIR/github-network-$(date -u +%Y%m%dT%H%M%SZ).json"
+REPORT_STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+REPORT_TMP="$(mktemp "$REPORT_DIR/github-network-$REPORT_STAMP-XXXXXX.json.tmp")"
+REPORT_PATH="${REPORT_TMP%.tmp}"
 
 set +e
 ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 "$SSH_TARGET" \
   "python3 - --rounds $ROUNDS --timeout $TIMEOUT --workers $WORKERS --doh both --json" \
-  < "$ROOT_DIR/scripts/check_github_network.py" > "$REPORT_PATH"
+  < "$ROOT_DIR/scripts/check_github_network.py" > "$REPORT_TMP"
 PROBE_STATUS=$?
 set -e
 
-if [ ! -s "$REPORT_PATH" ]; then
+if [ ! -s "$REPORT_TMP" ]; then
   echo "Cloud probe produced no report (ssh/probe exit $PROBE_STATUS)." >&2
-  rm -f "$REPORT_PATH"
-  exit "$PROBE_STATUS"
+  rm -f "$REPORT_TMP"
+  if [ "$PROBE_STATUS" -ne 0 ]; then
+    exit "$PROBE_STATUS"
+  fi
+  exit 2
 fi
 
-python3 - "$REPORT_PATH" <<'PY'
+set +e
+python3 - "$REPORT_TMP" "$REPORT_PATH" <<'PY'
 import json
+import os
 import sys
 
-report_path = sys.argv[1]
-with open(report_path, encoding="utf-8") as handle:
-    report = json.load(handle)
+report_tmp, report_path = sys.argv[1:]
+try:
+    with open(report_tmp, encoding="utf-8") as handle:
+        report = json.load(handle)
+    summary = report["summary"]
+    if not isinstance(summary, dict) or not isinstance(summary.get("hosts", {}), dict):
+        raise ValueError("summary or hosts has an invalid shape")
+    output_lines = [
+        f"Report: {report_path}",
+        (
+            "GitHub network: "
+            f"{summary.get('successes', 0)}/{summary.get('attempts', 0)} passed; "
+            f"failure rate {summary.get('failure_rate', 0):.2%}"
+        ),
+    ]
+    for host, stats in summary.get("hosts", {}).items():
+        output_lines.append(
+            f"- {host}: "
+            f"{stats.get('successes', 0)}/{stats.get('attempts', 0)} passed"
+        )
+except (
+    AttributeError,
+    KeyError,
+    OSError,
+    TypeError,
+    ValueError,
+    json.JSONDecodeError,
+) as error:
+    print(f"Invalid cloud network report: {error}", file=sys.stderr)
+    raise SystemExit(2)
 
-summary = report.get("summary", {})
-print(f"Report: {report_path}")
-print(
-    "GitHub network: "
-    f"{summary.get('successes', 0)}/{summary.get('attempts', 0)} passed; "
-    f"failure rate {summary.get('failure_rate', 0):.2%}"
-)
-for host, stats in summary.get("hosts", {}).items():
-    print(
-        f"- {host}: "
-        f"{stats.get('successes', 0)}/{stats.get('attempts', 0)} passed"
-    )
+os.replace(report_tmp, report_path)
+print("\n".join(output_lines))
 PY
+REPORT_STATUS=$?
+set -e
+
+if [ "$REPORT_STATUS" -ne 0 ]; then
+  rm -f "$REPORT_TMP"
+  if [ "$PROBE_STATUS" -ne 0 ]; then
+    exit "$PROBE_STATUS"
+  fi
+  exit "$REPORT_STATUS"
+fi
 
 exit "$PROBE_STATUS"

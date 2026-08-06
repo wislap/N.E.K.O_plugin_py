@@ -1252,6 +1252,5 @@ test("a lost reviewer-reject response converges after explicit admin refresh", a
     }
   }
   if (cleanupError !== null) throw cleanupError;
-  test.fail(true, "GitHub #74 remains open until closed-case actions disappear");
   if (closedCaseActionsVisible) throw new ClosedCaseActionsVisible();
 });

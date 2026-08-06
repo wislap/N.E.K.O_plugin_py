@@ -192,13 +192,52 @@ def test_network_cloud_wrapper_removes_empty_report_after_ssh_failure(tmp_path: 
     assert "Cloud probe produced no report (ssh/probe exit 255)." in result.stderr
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Project-N-E-K-O/N.E.K.O-PluginMarket#41: second-resolution report names overwrite "
-        "rapid consecutive cloud probes"
-    ),
+@pytest.mark.parametrize("wrapper", [NETWORK_WRAPPER, PACKAGE_WRAPPER])
+def test_cloud_wrapper_rejects_empty_success_report(
+    tmp_path: Path,
+    wrapper: Path,
+):
+    result = _run_wrapper(wrapper, tmp_path, stdout="", status=0)
+
+    assert result.returncode == 2
+    assert list((tmp_path / "reports").iterdir()) == []
+    assert "produced no report" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("wrapper", "report"),
+    [
+        pytest.param(
+            NETWORK_WRAPPER,
+            {"summary": {"hosts": {"github.com": None}}},
+            id="network",
+        ),
+        pytest.param(
+            PACKAGE_WRAPPER,
+            {"asset": {}, "summary": {}, "attempts": []},
+            id="package",
+        ),
+    ],
 )
+def test_cloud_wrapper_rejects_well_formed_report_with_invalid_shape(
+    tmp_path: Path,
+    wrapper: Path,
+    report: dict,
+):
+    result = _run_wrapper(
+        wrapper,
+        tmp_path,
+        stdout=json.dumps(report),
+        status=0,
+    )
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert list((tmp_path / "reports").iterdir()) == []
+    assert "invalid" in result.stderr.lower()
+    assert "Traceback" not in result.stderr
+
+
 def test_package_cloud_wrapper_preserves_each_report_when_runs_start_in_same_second(tmp_path: Path):
     first_report = {
         "asset": {"expected_size": 42, "expected_sha256": "a" * 64},
