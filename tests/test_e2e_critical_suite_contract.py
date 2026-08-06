@@ -20,6 +20,7 @@ def test_critical_e2e_suite_includes_required_full_flow_specs():
         "e2e/upload-two-tab-concurrency.spec.ts",
         "e2e/approval-network-recovery.spec.ts",
         "e2e/oauth-code-response-recovery.spec.ts",
+        "e2e/upload-draft-page-close-recovery.spec.ts",
     )
     command = package["scripts"]["test:e2e:critical"]
     assert "\n" not in command and "\r" not in command
