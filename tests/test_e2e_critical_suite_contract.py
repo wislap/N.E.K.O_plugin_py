@@ -16,6 +16,8 @@ def test_critical_e2e_suite_includes_required_full_flow_specs():
         "e2e/ui-approval-publish-download.spec.ts",
         "e2e/submission-approval-publish.spec.ts",
         "e2e/plugin-download-full-flow.spec.ts",
+        "e2e/auth-navigation-logout.spec.ts",
+        "e2e/upload-network-recovery.spec.ts",
     )
     command = package["scripts"]["test:e2e:critical"]
     assert "\n" not in command and "\r" not in command
