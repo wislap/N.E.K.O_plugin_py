@@ -24,6 +24,7 @@ const AUTH_NEXT_FALLBACK = "/";
 const OAUTH_REQUEST_TIMEOUT_MS = 10_000;
 const REVOKE_TIMEOUT_MS = 3_000;
 const REFRESH_LOCK_NAME = "neko-plugin-market.oauth.refresh";
+const REFRESH_GENERATION_KEY = "neko-plugin-market.oauth.refresh-generation";
 const AUTH_NEXT_BLOCKED_PATHS = new Set([
   "/login",
   "/register",
@@ -70,6 +71,7 @@ const marketRefreshCoordinator = {
     if (!globalThis.navigator?.locks) {
       return Promise.reject(new Error("当前浏览器不支持安全的登录续期，请升级浏览器后重新登录。"));
     }
+    const generationBeforeLock = localStorage.getItem(REFRESH_GENERATION_KEY);
     const abortController = new AbortController();
     const timeout = setTimeout(() => {
       const error = new Error("等待登录续期锁超时，请稍后重试。");
@@ -79,9 +81,19 @@ const marketRefreshCoordinator = {
     return globalThis.navigator.locks.request<Promise<T>>(
       REFRESH_LOCK_NAME,
       { signal: abortController.signal },
-      () => {
+      async () => {
         clearTimeout(timeout);
-        return task();
+        const currentGeneration = localStorage.getItem(REFRESH_GENERATION_KEY);
+        if (currentGeneration !== generationBeforeLock) {
+          return getStoredAccessToken() as T;
+        }
+        const result = await task();
+        const parsedGeneration = Number.parseInt(currentGeneration ?? "0", 10);
+        localStorage.setItem(
+          REFRESH_GENERATION_KEY,
+          String(Number.isSafeInteger(parsedGeneration) ? parsedGeneration + 1 : 1),
+        );
+        return result;
       },
     ).then((result) => result).finally(() => clearTimeout(timeout));
   },

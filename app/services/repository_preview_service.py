@@ -25,10 +25,12 @@ class GitHubRepositoryPreviewService:
         *,
         target_resolver: GitHubRepositoryTargetResolver = repository_target_resolver,
         token: str | None = None,
+        api_base_url: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.target_resolver = target_resolver
         self.token = token if token is not None else settings.GITHUB_TOKEN
+        self.api_base_url = api_base_url or settings.GITHUB_API_BASE_URL
         self.transport = transport
 
     async def preview(
@@ -51,9 +53,9 @@ class GitHubRepositoryPreviewService:
         plugin_payload: dict[str, Any] = {}
         workflow_status: str = "unknown"
         async with httpx.AsyncClient(
-            base_url="https://api.github.com",
+            base_url=self.api_base_url,
             headers=headers,
-            timeout=httpx.Timeout(10.0),
+            timeout=httpx.Timeout(settings.GITHUB_API_TIMEOUT_SECONDS),
             transport=self.transport,
         ) as client:
             try:
@@ -70,6 +72,8 @@ class GitHubRepositoryPreviewService:
             except httpx.HTTPStatusError as error:
                 if error.response.status_code == 404:
                     raise ValueError("GitHub 仓库不存在或不可公开访问") from error
+                if error.response.status_code == 429:
+                    raise ValueError("GitHub API 请求额度已用尽，请稍后重试") from error
                 raise ValueError("GitHub 仓库信息暂时无法读取") from error
             except httpx.HTTPError as error:
                 raise ValueError("GitHub 仓库信息暂时无法读取") from error

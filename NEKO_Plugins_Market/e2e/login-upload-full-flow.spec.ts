@@ -465,4 +465,21 @@ test('Ory login persists a plugin upload for both author and reviewer', async ({
       await reviewerContext.close();
     }
   });
+
+  await test.step('withdraw the verified fixture submission through the author API', async () => {
+    const response = await page.context().request.post(
+      `${API_BASE_URL}/review/submissions/${submitted.id}/withdraw`,
+      {
+        headers: { authorization: `Bearer ${await marketToken(page)}` },
+        data: { note: 'E2E fixture cleanup after author and reviewer verification' },
+      },
+    );
+    const body = await response.text();
+    expect(response.status(), body).toBe(200);
+    expect(JSON.parse(body) as Submission).toMatchObject({
+      id: submitted.id,
+      status: 'closed',
+      decision: 'canceled',
+    });
+  });
 });

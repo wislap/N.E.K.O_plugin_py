@@ -26,9 +26,11 @@ class GitHubRepositoryTargetResolver:
         self,
         *,
         token: str | None = None,
+        api_base_url: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ):
         self.token = token if token is not None else settings.GITHUB_TOKEN
+        self.api_base_url = api_base_url or settings.GITHUB_API_BASE_URL
         self.transport = transport
 
     async def resolve(
@@ -53,9 +55,9 @@ class GitHubRepositoryTargetResolver:
 
         try:
             async with httpx.AsyncClient(
-                base_url="https://api.github.com",
+                base_url=self.api_base_url,
                 headers=headers,
-                timeout=httpx.Timeout(10.0),
+                timeout=httpx.Timeout(settings.GITHUB_API_TIMEOUT_SECONDS),
                 transport=self.transport,
             ) as client:
                 ref = (submitted_ref or "").strip()
@@ -77,6 +79,8 @@ class GitHubRepositoryTargetResolver:
         except httpx.HTTPStatusError as error:
             if error.response.status_code == 404:
                 raise ValueError("GitHub 仓库、分支或 commit 不存在或不可访问") from error
+            if error.response.status_code == 429:
+                raise ValueError("GitHub API 请求额度已用尽，请稍后重试") from error
             raise ValueError("GitHub commit 解析暂时失败") from error
         except httpx.HTTPError as error:
             raise ValueError("GitHub commit 解析暂时失败") from error

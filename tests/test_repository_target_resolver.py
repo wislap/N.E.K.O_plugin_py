@@ -39,6 +39,28 @@ async def test_resolver_locks_the_default_branch_to_an_immutable_commit():
     ]
 
 
+async def test_resolver_can_use_a_configured_github_api_boundary():
+    requested_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        return httpx.Response(200, json={"sha": "d" * 40})
+
+    resolver = GitHubRepositoryTargetResolver(
+        api_base_url="http://127.0.0.1:4399",
+        transport=httpx.MockTransport(handler),
+    )
+    await resolver.resolve(
+        "https://github.com/Project-N-E-K-O/n.e.k.o_plugin_demo",
+        submitted_ref="main",
+        claimed_commit=None,
+    )
+
+    assert requested_urls == [
+        "http://127.0.0.1:4399/repos/Project-N-E-K-O/n.e.k.o_plugin_demo/commits/main"
+    ]
+
+
 async def test_resolver_verifies_a_claimed_full_commit_without_trusting_a_moving_ref():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path.endswith("/commits/main")

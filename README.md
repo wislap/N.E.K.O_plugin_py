@@ -166,6 +166,20 @@ scripts/test_critical_flows.sh
 E2E 身份、更新 Hydra client，并授予测试 owner；不要指向共享或生产 Auth
 控制面。若 8000 或 5173 已被占用，测试会明确失败，不会复用未知服务。
 
+完整浏览器 E2E 也使用临时 SQLite 数据库，并串行占用共享 Auth 环境
+和本地端口。默认先用真实 GitHub 跑登录、投稿、驳回修订、审批发布与
+插件下载全链路，再用本地 GitHub 边界故障注入验证 404、429 和超时恢复：
+
+```bash
+scripts/test_all_e2e.sh
+
+# 仅跑一个用例或文件
+scripts/test_all_e2e.sh e2e/submission-approval-publish.spec.ts
+```
+
+脚本会尝试从环境、Auth 容器和 `gh auth token` 发现所需 token；也可在
+前端目录执行 `npm run test:e2e:isolated` 运行同一入口。
+
 从部署服务器检查 GitHub、API、Raw、Codeload 和资产域名的 DNS、TCP、TLS
 及 HTTP 稳定性，并在本地保留 JSON 报告：
 
@@ -177,6 +191,16 @@ MARKET_NETWORK_SSH_TARGET=user@server scripts/test_cloud_github_network.sh
 TLS、HTTP、混合或间歇性失败，退出码 2 表示内部错误或无结果。其他非零状态
 还可能来自参数或 SSH 错误。报告写入忽略版本控制的
 `network-test-results/`。
+
+要进一步验证 GitHub Release 重定向和完整插件包下载，使用固定资产 ID、
+字节数和 SHA-256 执行不可变包探针：
+
+```bash
+MARKET_NETWORK_SSH_TARGET=user@server scripts/test_cloud_github_package.sh
+```
+
+默认从部署服务器下载 3 轮完整包；任一轮出现网络、HTTP、长度或校验和
+异常都会以非零状态退出，并把 JSON 证据写入同一报告目录。
 
 ### 7. Docker Compose 开发环境
 
