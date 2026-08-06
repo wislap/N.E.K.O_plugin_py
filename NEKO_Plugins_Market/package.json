@@ -14,6 +14,7 @@
     "verify:auth-sdk": "node tools/auth-sdk-provenance.mjs",
     "verify:auth-build-config": "node tools/validate-auth-build-config.mjs",
     "test:e2e": "playwright test",
+    "test:e2e:critical": "playwright test e2e/login-upload-full-flow.spec.ts e2e/plugin-download-full-flow.spec.ts",
     "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {

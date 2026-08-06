@@ -155,6 +155,29 @@ cd NEKO_Plugins_Market
 npm run build
 ```
 
+真实数据库与登录、投稿、审核、插件下载关键链路使用独立的临时 SQLite
+数据库，并强制启动自己的 Market 前后端进程：
+
+```bash
+scripts/test_critical_flows.sh
+```
+
+该测试需要 GitHub token 和专用的 Auth 开发环境。Auth 全局准备会重建固定的
+E2E 身份、更新 Hydra client，并授予测试 owner；不要指向共享或生产 Auth
+控制面。若 8000 或 5173 已被占用，测试会明确失败，不会复用未知服务。
+
+从部署服务器检查 GitHub、API、Raw、Codeload 和资产域名的 DNS、TCP、TLS
+及 HTTP 稳定性，并在本地保留 JSON 报告：
+
+```bash
+MARKET_NETWORK_SSH_TARGET=user@server scripts/test_cloud_github_network.sh
+```
+
+默认对六个域名各执行 10 轮，并发探测；探针退出码 10–14 分别表示 DNS、连接、
+TLS、HTTP、混合或间歇性失败，退出码 2 表示内部错误或无结果。其他非零状态
+还可能来自参数或 SSH 错误。报告写入忽略版本控制的
+`network-test-results/`。
+
 ### 7. Docker Compose 开发环境
 
 项目提供开发版 Compose，可以替代手动启动 `uvicorn` 和 `npm run dev`：
