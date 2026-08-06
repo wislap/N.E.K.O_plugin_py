@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketRoot = path.resolve(frontendRoot, '..');
@@ -234,6 +234,139 @@ test('approved plugin downloads through the public market and persists its count
     page.getByText('次下载', { exact: true }).locator('..')
       .getByText(formatDetailDownloadCount(expectedCount), { exact: true }),
   ).toBeVisible();
+});
+
+test('failed download recording has no package side effects and a retry succeeds once', async ({ context, page, request }) => {
+  const before = readPluginFromSqlite(approvedPluginSlug);
+  const packageRequestsBeforeFailure = packageRequestCount;
+  const packagePopups: Page[] = [];
+  let recordAttempts = 0;
+  let releaseFirstResponse = () => {};
+  const firstResponseGate = new Promise<void>((resolve) => {
+    releaseFirstResponse = resolve;
+  });
+
+  page.on('popup', (popup) => packagePopups.push(popup));
+  await page.route(`**/api/v1/plugins/${before.id}/download`, async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    recordAttempts += 1;
+    if (recordAttempts === 1) {
+      await firstResponseGate;
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'controlled download recording failure' }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto(`/#/plugin/${before.id}`);
+  await expect(page.getByRole('heading', { name: before.name }).first()).toBeVisible();
+  const downloadStat = page.getByText('次下载', { exact: true }).locator('..');
+  const downloadButton = page.getByRole('button', {
+    name: /^(安装插件|安装到 N\.E\.K\.O|正在记录\.\.\.)$/,
+  });
+  await expect(downloadButton).toBeEnabled();
+
+  const failedResponsePromise = page.waitForResponse((response) => (
+    new URL(response.url()).pathname === `/api/v1/plugins/${before.id}/download`
+      && response.request().method() === 'POST'
+  ));
+  await downloadButton.click();
+  await expect(downloadButton).toBeDisabled();
+  releaseFirstResponse();
+
+  const failedResponse = await failedResponsePromise;
+  expect(failedResponse.status()).toBe(503);
+  await expect(downloadButton).toBeEnabled();
+  await page.waitForTimeout(500);
+
+  const packagePopupsAfterFailure = packagePopups.length;
+  const packageRequestsAfterFailure = packageRequestCount;
+  expect(
+    readPluginFromSqlite(approvedPluginSlug).downloadCount,
+    'A failed record request must not increment the real SQLite count',
+  ).toBe(before.downloadCount);
+  await expect(
+    downloadStat.getByText(formatDetailDownloadCount(before.downloadCount), { exact: true }),
+  ).toBeVisible();
+
+  const retryResponsePromise = page.waitForResponse((response) => (
+    new URL(response.url()).pathname === `/api/v1/plugins/${before.id}/download`
+      && response.request().method() === 'POST'
+  ));
+  const retryPackageRequestPromise = context.waitForEvent('request', (browserRequest) => (
+    browserRequest.url() === e2ePackageUrl
+  ));
+  const retryPopupPromise = page.waitForEvent('popup');
+  await downloadButton.click();
+
+  const retryResponse = await retryResponsePromise;
+  expect(retryResponse.status()).toBe(200);
+  await expect(retryResponse.json()).resolves.toMatchObject({ message: '下载记录已更新' });
+  const retryPopup = await retryPopupPromise;
+  const retryPackageRequest = await retryPackageRequestPromise;
+  expect(retryPackageRequest.url()).toBe(e2ePackageUrl);
+  expect(retryPackageRequest.frame().page()).toBe(retryPopup);
+
+  const expectedCount = before.downloadCount + 1;
+  await expect(downloadStat.getByText(formatDetailDownloadCount(expectedCount), { exact: true })).toBeVisible();
+  await expect.poll(
+    () => readPluginFromSqlite(approvedPluginSlug).downloadCount,
+    { message: 'Only the successful retry should increment the real SQLite count' },
+  ).toBe(expectedCount);
+  expect(recordAttempts).toBe(2);
+
+  await page.waitForTimeout(500);
+  const finalPackagePopupCount = packagePopups.length;
+  const finalPackageRequestCount = packageRequestCount;
+
+  const detailAfter = await request.get(`${apiBaseUrl}/plugins/${before.id}`);
+  expect(detailAfter.status()).toBe(200);
+  expect(((await detailAfter.json()) as PublicPlugin).download_count).toBe(expectedCount);
+
+  await Promise.all(packagePopups.map(async (popup) => {
+    if (!popup.isClosed()) {
+      await popup.close();
+    }
+  }));
+
+  const observedSideEffects = {
+    packagePopupsAfterFailure,
+    packageRequestsAfterFailure: packageRequestsAfterFailure - packageRequestsBeforeFailure,
+    finalPackagePopupCount,
+    finalPackageRequestCount: finalPackageRequestCount - packageRequestsBeforeFailure,
+  };
+  const expectedSideEffects = {
+    packagePopupsAfterFailure: 0,
+    packageRequestsAfterFailure: 0,
+    finalPackagePopupCount: 1,
+    finalPackageRequestCount: 1,
+  };
+  const knownIssueSideEffects = {
+    packagePopupsAfterFailure: 1,
+    packageRequestsAfterFailure: 1,
+    finalPackagePopupCount: 2,
+    finalPackageRequestCount: 2,
+  };
+  const matchesExpectedContract = (
+    JSON.stringify(observedSideEffects) === JSON.stringify(expectedSideEffects)
+  );
+  const matchesKnownIssue = (
+    JSON.stringify(observedSideEffects) === JSON.stringify(knownIssueSideEffects)
+  );
+  if (matchesExpectedContract || matchesKnownIssue) {
+    test.fail(
+      true,
+      'Project-N-E-K-O/N.E.K.O-PluginMarket#51: a failed record request still opens the package URL',
+    );
+  }
+  expect(observedSideEffects).toEqual(expectedSideEffects);
 });
 
 test('unpublished plugin stays hidden and cannot record a download', async ({ page, request }) => {

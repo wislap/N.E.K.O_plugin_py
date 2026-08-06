@@ -36,9 +36,23 @@ const alice = {
 const API_BASE_URL = process.env.E2E_MARKET_API_URL ?? 'http://127.0.0.1:8000/api/v1';
 const repositoryUrl = 'https://github.com/HMUG12/n.e.k.o_plugin_rvc_singer';
 
+test.afterEach(async ({ context }) => {
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 async function apiGet<T>(page: Page, pathname: string) {
   const response = await page.context().request.get(`${API_BASE_URL}${pathname}`, {
     headers: { authorization: `Bearer ${await marketToken(page)}` },
+    timeout: 10_000,
+  });
+  const body = await response.text();
+  expect(response.status(), `GET ${pathname}: ${body}`).toBe(200);
+  return JSON.parse(body) as T;
+}
+
+async function apiGetWithAccessToken<T>(page: Page, pathname: string, accessToken: string) {
+  const response = await page.context().request.get(`${API_BASE_URL}${pathname}`, {
+    headers: { authorization: `Bearer ${accessToken}` },
     timeout: 10_000,
   });
   const body = await response.text();
@@ -199,4 +213,103 @@ test('two tabs share one real refresh when the same access token expires', async
   await expect.poll(() => marketToken(secondPage)).not.toBe(accessTokenBeforeRefresh);
   await expect(page).toHaveURL(/#\/my\/plugins$/);
   await expect(secondPage).toHaveURL(/#\/my\/plugins$/);
+});
+
+test('a rejected refresh does not replay an upload write and returns the cleared session to login', async ({ page }) => {
+  test.setTimeout(90_000);
+  const pluginName = `Rejected Refresh E2E ${Date.now().toString(36)}`;
+  const draftStatuses: number[] = [];
+  const submitStatuses: number[] = [];
+  let draftRequestCount = 0;
+  let submitRequestCount = 0;
+  const refreshAttempts: Array<{ refreshToken: string | null; status: number }> = [];
+
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (request.method() === 'POST' && url.pathname === '/api/v1/review/submissions/drafts') {
+      draftRequestCount += 1;
+    }
+    if (
+      request.method() === 'POST'
+      && /\/api\/v1\/review\/submissions\/\d+\/submit$/.test(url.pathname)
+    ) {
+      submitRequestCount += 1;
+    }
+  });
+  page.on('response', (response) => {
+    const request = response.request();
+    const url = new URL(response.url());
+    if (request.method() === 'POST' && url.pathname === '/api/v1/review/submissions/drafts') {
+      draftStatuses.push(response.status());
+    }
+    if (
+      request.method() === 'POST'
+      && /\/api\/v1\/review\/submissions\/\d+\/submit$/.test(url.pathname)
+    ) {
+      submitStatuses.push(response.status());
+    }
+    if (
+      request.method() === 'POST'
+      && url.pathname === '/oauth2/token'
+      && request.postData()?.includes('grant_type=refresh_token')
+    ) {
+      refreshAttempts.push({
+        refreshToken: new URLSearchParams(request.postData() ?? '').get('refresh_token'),
+        status: response.status(),
+      });
+    }
+  });
+
+  await loginThroughOry(page, alice, '/upload');
+  const validAccessToken = await marketToken(page);
+  const minePath = `/review/submissions/mine?q=${encodeURIComponent(pluginName)}&page_size=100`;
+  const before = await apiGetWithAccessToken<Paginated<Submission>>(page, minePath, validAccessToken);
+  expect(before.items).toHaveLength(0);
+
+  await page.getByLabel('仓库 URL').fill(repositoryUrl);
+  await page.getByLabel('插件名称').fill(pluginName);
+  await page.getByLabel('简介').fill('Rejects an upload replay when the refresh credential is invalid.');
+  await page.getByRole('combobox').filter({ has: page.getByText('选择分区') }).click();
+  await page.getByRole('option', { name: '功能区' }).click();
+  await page.getByRole('button', { name: '工具', exact: true }).click();
+
+  await page.evaluate(() => {
+    localStorage.setItem('token', 'expired-access-token-for-rejected-refresh-e2e');
+    localStorage.setItem('refreshToken', 'invalid-refresh-token-for-rejected-refresh-e2e');
+  });
+  await page.getByRole('button', { name: '提交审核申请' }).click();
+
+  await expect.poll(() => refreshAttempts, {
+    message: 'Hydra must definitively reject the invalid refresh credential once',
+    timeout: 10_000,
+  }).toEqual([{
+    refreshToken: 'invalid-refresh-token-for-rejected-refresh-e2e',
+    status: 400,
+  }]);
+  await expect(page).toHaveURL((url) => url.hash === '#/login?next=%2Fupload', {
+    timeout: 10_000,
+  });
+  await expect(page.getByRole('heading', { name: '授权 N.E.K.O. Market' })).toBeVisible();
+  // Keep observing after navigation and credential cleanup so a cancelled or
+  // immediately-late replay cannot escape the request counters or DB audit.
+  await page.waitForTimeout(500);
+  expect(draftRequestCount).toBe(1);
+  expect(submitRequestCount).toBe(0);
+  expect(draftStatuses).toEqual([401]);
+  expect(submitStatuses).toEqual([]);
+
+  await expect.poll(() => page.evaluate(() => ({
+    accessToken: localStorage.getItem('token'),
+    refreshToken: localStorage.getItem('refreshToken'),
+    sessionSource: localStorage.getItem('oryAuthSessionSource'),
+    currentUser: localStorage.getItem('currentUser'),
+  }))).toEqual({
+    accessToken: null,
+    refreshToken: null,
+    sessionSource: null,
+    currentUser: null,
+  });
+
+  const after = await apiGetWithAccessToken<Paginated<Submission>>(page, minePath, validAccessToken);
+  expect(after.items).toHaveLength(0);
 });
