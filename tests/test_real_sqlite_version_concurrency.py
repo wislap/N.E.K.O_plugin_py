@@ -18,10 +18,9 @@ from tests.test_real_sqlite_end_to_end import (
     assert_real_sqlite_is_healthy,
     authorization,
     create_draft,
-    real_sqlite_market,
+    real_sqlite_market,  # noqa: F401
     seed_approved_plugin,
 )
-
 
 pytestmark = pytest.mark.asyncio
 
@@ -46,6 +45,69 @@ class _TwoReleaseResolveGate:
                 self._ready.set()
         await asyncio.wait_for(self._ready.wait(), timeout=5)
         return httpx.Response(200, json=payload)
+
+
+class _PublishYankArrivalGate:
+    """Rendezvous a publish at GitHub with a yank at the public HTTP seam."""
+
+    def __init__(
+        self,
+        *,
+        tag: str,
+        yank_path: str,
+        release_order: str,
+    ) -> None:
+        assert release_order in {"yank_first", "publish_first", "race"}
+        self.tag = tag
+        self.yank_path = yank_path
+        self.release_order = release_order
+        self.external_arrivals: list[str] = []
+        self.request_arrivals: list[str] = []
+        self.released_arrivals: tuple[str, str] | None = None
+        self.completion_order: list[str] = []
+        self._external_arrived = asyncio.Event()
+        self._request_arrived = asyncio.Event()
+        self._ready = asyncio.Event()
+        self._publish_completed = asyncio.Event()
+        self._yank_completed = asyncio.Event()
+
+    def _release_if_ready(self) -> None:
+        if self._external_arrived.is_set() and self._request_arrived.is_set():
+            self.released_arrivals = (
+                self.external_arrivals[0],
+                self.request_arrivals[0],
+            )
+            self._ready.set()
+
+    async def respond(self, *, tag: str, payload: dict) -> httpx.Response:
+        assert tag == self.tag
+        self.external_arrivals.append(tag)
+        assert self.external_arrivals == [self.tag]
+        self._external_arrived.set()
+        self._release_if_ready()
+        await asyncio.wait_for(self._ready.wait(), timeout=5)
+        if self.release_order == "yank_first":
+            await asyncio.wait_for(self._yank_completed.wait(), timeout=5)
+        return httpx.Response(200, json=payload)
+
+    async def observe_request(self, request: httpx.Request) -> None:
+        if request.method != "POST" or request.url.path != self.yank_path:
+            return
+        self.request_arrivals.append(request.url.path)
+        assert self.request_arrivals == [self.yank_path]
+        self._request_arrived.set()
+        self._release_if_ready()
+        await asyncio.wait_for(self._ready.wait(), timeout=5)
+        if self.release_order == "publish_first":
+            await asyncio.wait_for(self._publish_completed.wait(), timeout=5)
+
+    def mark_completed(self, operation: str) -> None:
+        assert operation in {"publish", "yank"}
+        self.completion_order.append(operation)
+        if operation == "publish":
+            self._publish_completed.set()
+        else:
+            self._yank_completed.set()
 
 
 @pytest.fixture
@@ -231,7 +293,7 @@ async def _publish_release(
 
 
 async def test_same_release_concurrent_publish_has_one_frozen_latest_version(
-    real_sqlite_market: RealSqliteMarket,
+    real_sqlite_market: RealSqliteMarket,  # noqa: F811
     mock_github_release,
 ):
     """Duplicate public publishes converge on one immutable SQLite version."""
@@ -319,7 +381,7 @@ async def test_same_release_concurrent_publish_has_one_frozen_latest_version(
 
 async def test_different_releases_concurrent_publish_preserves_both_and_one_latest(
     gated_github_boundary,
-    real_sqlite_market: RealSqliteMarket,
+    real_sqlite_market: RealSqliteMarket,  # noqa: F811
 ):
     """Distinct public publishes both persist and converge on the newest record."""
     system = real_sqlite_market
@@ -608,7 +670,7 @@ async def test_different_releases_concurrent_publish_preserves_both_and_one_late
 
 
 async def test_latest_concurrent_yank_has_one_transition_notification_and_promotion(
-    real_sqlite_market: RealSqliteMarket,
+    real_sqlite_market: RealSqliteMarket,  # noqa: F811
     mock_github_release,
 ):
     """Concurrent public yanks make exactly one latest lifecycle transition."""
@@ -758,3 +820,297 @@ async def test_latest_concurrent_yank_has_one_transition_notification_and_promot
         409,
     ], evidence
     assert len(notifications) == 1, evidence
+
+
+@pytest.mark.parametrize(
+    "release_order",
+    ["yank_first", "publish_first", "race"],
+)
+async def test_publish_new_version_crossed_with_yank_keeps_one_coherent_latest(
+    release_order: str,
+    gated_github_boundary,
+    real_sqlite_market: RealSqliteMarket,  # noqa: F811
+):
+    """Crossed public publish/yank requests preserve one coherent lifecycle."""
+    system = real_sqlite_market
+    slug = "publish_yank_crossed"
+    repository = f"n.e.k.o_plugin_{slug}"
+    await create_draft(system, "publish_yank_crossed_owner")
+    plugin_id = await seed_approved_plugin(system, slug=slug)
+
+    async with system.sessions() as database:
+        plugin_row = await database.get(Plugin, plugin_id)
+    assert plugin_row is not None
+    expected_publisher_id = plugin_row.author_id
+
+    frozen_fields = (
+        "version",
+        "channel",
+        "release_url",
+        "release_tag",
+        "download_url",
+        "package_url",
+        "package_sha256",
+        "payload_hash",
+        "source_commit",
+        "source_repo_url",
+        "published_by",
+        "verification_status",
+        "verification_summary",
+    )
+
+    async def register_and_publish(
+        *,
+        tag: str,
+        payload_hash: str,
+        payload: bytes,
+        source_commit: str,
+        workflow_run_id: int,
+        artifact_id: int,
+    ) -> tuple[dict, dict[str, object]]:
+        release_gate = _TwoReleaseResolveGate({tag})
+        expected = _register_gated_release(
+            gated_github_boundary,
+            release_gate,
+            asset_bytes=build_zip_with_metadata(
+                payload,
+                payload_hash=payload_hash,
+            ),
+            payload_hash=payload_hash,
+            tag=tag,
+            owner="neko",
+            repository=repository,
+            asset_name=f"{slug}.neko-plugin",
+            source_commit=source_commit,
+            workflow_run_id=workflow_run_id,
+            artifact_id=artifact_id,
+        )
+        expected["published_by"] = expected_publisher_id
+        published = await _publish_release(
+            system,
+            plugin_id=plugin_id,
+            release_url=str(expected["release_url"]),
+        )
+        frozen = {field: expected[field] for field in frozen_fields}
+        _assert_public_frozen_facts(published, frozen)
+        return published, frozen
+
+    version_1_0, frozen_1_0 = await register_and_publish(
+        tag="v1.0.0",
+        payload_hash="a" * 64,
+        payload=b"publish-yank-v1",
+        source_commit="1" * 40,
+        workflow_run_id=12348,
+        artifact_id=9004,
+    )
+    version_1_1, frozen_1_1 = await register_and_publish(
+        tag="v1.1.0",
+        payload_hash="b" * 64,
+        payload=b"publish-yank-v2",
+        source_commit="2" * 40,
+        workflow_run_id=12349,
+        artifact_id=9005,
+    )
+    latest_before = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions/latest"
+    )
+    assert latest_before.status_code == 200
+    assert latest_before.json()["id"] == version_1_1["id"]
+
+    yank_path = (
+        f"/api/v1/plugins/{plugin_id}/versions/{version_1_1['id']}/yank"
+    )
+    overlap_gate = _PublishYankArrivalGate(
+        tag="v1.2.0",
+        yank_path=yank_path,
+        release_order=release_order,
+    )
+    expected_1_2 = _register_gated_release(
+        gated_github_boundary,
+        overlap_gate,
+        asset_bytes=build_zip_with_metadata(
+            b"publish-yank-v3",
+            payload_hash="c" * 64,
+        ),
+        payload_hash="c" * 64,
+        tag="v1.2.0",
+        owner="neko",
+        repository=repository,
+        asset_name=f"{slug}.neko-plugin",
+        source_commit="3" * 40,
+        workflow_run_id=12350,
+        artifact_id=9006,
+    )
+    expected_1_2["published_by"] = expected_publisher_id
+    frozen_1_2 = {field: expected_1_2[field] for field in frozen_fields}
+
+    request_hooks = system.client.event_hooks.setdefault("request", [])
+    request_hooks.append(overlap_gate.observe_request)
+
+    async def publish_crossed() -> httpx.Response:
+        try:
+            return await system.client.post(
+                f"/api/v1/plugins/{plugin_id}/versions/publish-from-release",
+                headers=authorization(),
+                json={
+                    "release_url": expected_1_2["release_url"],
+                    "channel": "stable",
+                },
+            )
+        finally:
+            overlap_gate.mark_completed("publish")
+
+    async def yank_crossed() -> httpx.Response:
+        try:
+            return await system.client.post(
+                yank_path,
+                headers=authorization(),
+                json={"reason": "Withdraw crossed v1.1 release."},
+            )
+        finally:
+            overlap_gate.mark_completed("yank")
+
+    try:
+        publish_response, yank_response = await asyncio.gather(
+            publish_crossed(),
+            yank_crossed(),
+        )
+    finally:
+        request_hooks.remove(overlap_gate.observe_request)
+
+    assert overlap_gate.external_arrivals == ["v1.2.0"]
+    assert overlap_gate.request_arrivals == [yank_path]
+    assert overlap_gate.released_arrivals == ("v1.2.0", yank_path)
+    if release_order == "yank_first":
+        assert overlap_gate.completion_order == ["yank", "publish"]
+    elif release_order == "publish_first":
+        assert overlap_gate.completion_order == ["publish", "yank"]
+    else:
+        assert set(overlap_gate.completion_order) == {"publish", "yank"}
+    response_evidence = {
+        "publish": (publish_response.status_code, publish_response.text),
+        "yank": (yank_response.status_code, yank_response.text),
+    }
+    assert publish_response.status_code == 201, response_evidence
+    assert yank_response.status_code == 200, response_evidence
+
+    published_1_2 = publish_response.json()
+    yank_transition = yank_response.json()
+    _assert_public_frozen_facts(published_1_2, frozen_1_2)
+    assert published_1_2["is_latest"] is True
+    assert published_1_2["yanked_at"] is None
+    assert yank_transition["yanked"]["id"] == version_1_1["id"]
+    assert yank_transition["yanked"]["is_latest"] is False
+    assert yank_transition["yanked"]["yanked_at"] is not None
+    _assert_public_frozen_facts(yank_transition["yanked"], frozen_1_1)
+    promoted = yank_transition["promoted"]
+    if promoted is not None:
+        promoted_frozen_facts = {
+            version_1_0["id"]: frozen_1_0,
+            published_1_2["id"]: frozen_1_2,
+        }
+        assert promoted["id"] in promoted_frozen_facts, yank_transition
+        _assert_public_frozen_facts(
+            promoted,
+            promoted_frozen_facts[promoted["id"]],
+        )
+        assert promoted["is_latest"] is True
+    if release_order == "yank_first":
+        assert promoted is not None
+        assert promoted["id"] == version_1_0["id"]
+    elif release_order == "publish_first":
+        assert promoted is None
+
+    # Every final observation must cross a newly opened SQLite connection.
+    await system.engine.dispose()
+    history_response = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions?include_yanked=true"
+    )
+    latest_response = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions/latest"
+    )
+    plugin_response = await system.client.get(f"/api/v1/plugins/{plugin_id}")
+    assert (
+        history_response.status_code
+        == latest_response.status_code
+        == plugin_response.status_code
+        == 200
+    )
+    history = history_response.json()
+    latest = latest_response.json()
+    plugin = plugin_response.json()
+    history_by_version = {item["version"]: item for item in history}
+    assert len(history) == 3
+    assert set(history_by_version) == {"1.0.0", "1.1.0", "1.2.0"}
+    assert history_by_version["1.0.0"]["is_latest"] is False
+    assert history_by_version["1.0.0"]["yanked_at"] is None
+    assert history_by_version["1.1.0"]["is_latest"] is False
+    assert history_by_version["1.1.0"]["yanked_at"] is not None
+    assert history_by_version["1.2.0"]["is_latest"] is True
+    assert history_by_version["1.2.0"]["yanked_at"] is None
+    frozen_by_version = {
+        "1.0.0": frozen_1_0,
+        "1.1.0": frozen_1_1,
+        "1.2.0": frozen_1_2,
+    }
+    for version, persisted in history_by_version.items():
+        _assert_public_frozen_facts(
+            persisted,
+            frozen_by_version[version],
+        )
+    assert latest["id"] == published_1_2["id"]
+    _assert_public_frozen_facts(latest, frozen_1_2)
+    assert plugin["latest_version"] == {
+        "version": "1.2.0",
+        "channel": "stable",
+        "package_url": frozen_1_2["package_url"],
+        "package_sha256": frozen_1_2["package_sha256"],
+        "payload_hash": frozen_1_2["payload_hash"],
+        "verification_status": frozen_1_2["verification_status"],
+        "verification_summary": frozen_1_2["verification_summary"],
+        "created_at": latest["created_at"],
+    }
+
+    async with system.sessions() as database:
+        versions = (
+            await database.execute(
+                select(Version)
+                .where(Version.plugin_id == plugin_id)
+                .order_by(Version.id)
+            )
+        ).scalars().all()
+        notifications = (
+            await database.execute(select(Notification).order_by(Notification.id))
+        ).scalars().all()
+
+    assert [version.version for version in versions] == [
+        "1.0.0",
+        "1.1.0",
+        "1.2.0",
+    ]
+    assert [version.version for version in versions if version.is_latest] == [
+        "1.2.0"
+    ]
+    assert [version.version for version in versions if version.yanked_at] == [
+        "1.1.0"
+    ]
+    for version in versions:
+        _assert_database_frozen_facts(
+            version,
+            frozen_by_version[version.version],
+        )
+
+    expected_notification_count = 1 if promoted is not None else 0
+    assert len(notifications) == expected_notification_count, {
+        "transition": yank_transition,
+        "notifications": [
+            (item.id, item.type, item.content, item.target_url)
+            for item in notifications
+        ],
+    }
+    for notification in notifications:
+        assert notification.user_id == expected_publisher_id
+        assert notification.type == "version.yanked"
+        assert notification.content == "Withdraw crossed v1.1 release."
+        assert notification.target_url == f"/plugin/{plugin_id}?tab=versions"
+    await assert_real_sqlite_is_healthy(system)

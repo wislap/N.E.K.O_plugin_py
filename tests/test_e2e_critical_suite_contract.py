@@ -1,7 +1,6 @@
 import json
-from pathlib import Path
 import shlex
-
+from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 
@@ -19,6 +18,7 @@ def test_critical_e2e_suite_includes_required_full_flow_specs():
         "e2e/auth-navigation-logout.spec.ts",
         "e2e/upload-network-recovery.spec.ts",
         "e2e/upload-two-tab-concurrency.spec.ts",
+        "e2e/approval-network-recovery.spec.ts",
     )
     command = package["scripts"]["test:e2e:critical"]
     assert "\n" not in command and "\r" not in command
