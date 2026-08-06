@@ -15,7 +15,7 @@
     "verify:auth-build-config": "node tools/validate-auth-build-config.mjs",
     "test:e2e": "playwright test",
     "test:e2e:isolated": "../scripts/test_all_e2e.sh",
-    "test:e2e:critical": "playwright test e2e/login-upload-full-flow.spec.ts e2e/ui-approval-publish-download.spec.ts e2e/submission-approval-publish.spec.ts e2e/plugin-download-full-flow.spec.ts",
+    "test:e2e:critical": "playwright test e2e/login-upload-full-flow.spec.ts e2e/auth-refresh-write-replay.spec.ts e2e/ui-approval-publish-download.spec.ts e2e/submission-approval-publish.spec.ts e2e/plugin-download-full-flow.spec.ts",
     "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {

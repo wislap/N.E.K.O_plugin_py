@@ -12,6 +12,7 @@ def test_critical_e2e_suite_includes_required_full_flow_specs():
     )
     required_specs = (
         "e2e/login-upload-full-flow.spec.ts",
+        "e2e/auth-refresh-write-replay.spec.ts",
         "e2e/ui-approval-publish-download.spec.ts",
         "e2e/submission-approval-publish.spec.ts",
         "e2e/plugin-download-full-flow.spec.ts",

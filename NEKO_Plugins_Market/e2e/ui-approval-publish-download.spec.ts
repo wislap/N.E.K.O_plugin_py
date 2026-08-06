@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, type Request, test } from '@playwright/test';
 
 import {
   apiJson,
@@ -106,8 +106,8 @@ async function submitWithBoundedGitHubRetry(
   return response;
 }
 
-test('browser UI covers upload, review approval, release publish, and public download', async ({ browser, page, request }) => {
-  test.setTimeout(120_000);
+test('browser UI full flow deduplicates rapid upload and download actions', async ({ browser, page, request }) => {
+  test.setTimeout(240_000);
   const pluginName = `Store Search UI E2E ${Date.now().toString(36)}`;
   let submitted: Submission;
 
@@ -129,39 +129,76 @@ test('browser UI covers upload, review approval, release publish, and public dow
     expect(previewResponse.status(), await previewResponse.text()).toBe(200);
     await expect(page.getByText('仓库信息已读取')).toBeVisible();
 
-    const draftResponsePromise = page.waitForResponse((response) => (
-      response.request().method() === 'POST'
-      && new URL(response.url()).pathname === '/api/v1/review/submissions/drafts'
-    ));
-    const submitResponsePromise = page.waitForResponse((response) => (
-      response.request().method() === 'POST'
-      && /\/api\/v1\/review\/submissions\/\d+\/submit$/.test(new URL(response.url()).pathname)
-    ));
-    await page.getByRole('button', { name: '提交审核申请' }).click();
-
-    const draftResponse = await draftResponsePromise;
-    expect(draftResponse.status(), await draftResponse.text()).toBe(201);
-    const draft = await draftResponse.json() as Submission;
-    expect(draft.current_snapshot).toMatchObject({
-      plugin_name: pluginName,
-      plugin_slug: 'store_search',
-      repo_url: repositoryUrl,
+    const draftRoutePattern = '**/api/v1/review/submissions/drafts';
+    let draftRequestCount = 0;
+    let submitRequestCount = 0;
+    const countSubmitRequest = (browserRequest: Request) => {
+      if (
+        browserRequest.method() === 'POST'
+        && /\/api\/v1\/review\/submissions\/\d+\/submit$/.test(new URL(browserRequest.url()).pathname)
+      ) {
+        submitRequestCount += 1;
+      }
+    };
+    await page.route(draftRoutePattern, async (route) => {
+      draftRequestCount += 1;
+      const upstream = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      await route.fulfill({ response: upstream });
     });
+    page.on('request', countSubmitRequest);
 
-    const submitResponse = await submitWithBoundedGitHubRetry(
-      page,
-      draft.id,
-      await submitResponsePromise,
-    );
-    const submitBody = await submitResponse.text();
-    expect(submitResponse.status(), submitBody).toBe(200);
-    submitted = JSON.parse(submitBody) as Submission;
-    expect(submitted).toMatchObject({
-      id: draft.id,
-      status: 'submitted',
-      decision: null,
-      current_snapshot_id: draft.current_snapshot_id,
-    });
+    try {
+      const draftResponsePromise = page.waitForResponse((response) => (
+        response.request().method() === 'POST'
+        && new URL(response.url()).pathname === '/api/v1/review/submissions/drafts'
+      ));
+      const submitResponsePromise = page.waitForResponse((response) => (
+        response.request().method() === 'POST'
+        && /\/api\/v1\/review\/submissions\/\d+\/submit$/.test(new URL(response.url()).pathname)
+      ));
+      await page.getByRole('button', { name: '提交审核申请' }).dblclick();
+      await expect(page.getByRole('button', { name: '提交中...' })).toBeDisabled();
+
+      const draftResponse = await draftResponsePromise;
+      expect(draftResponse.status(), await draftResponse.text()).toBe(201);
+      const draft = await draftResponse.json() as Submission;
+      expect(draft.current_snapshot).toMatchObject({
+        plugin_name: pluginName,
+        plugin_slug: 'store_search',
+        repo_url: repositoryUrl,
+      });
+
+      const submitResponse = await submitWithBoundedGitHubRetry(
+        page,
+        draft.id,
+        await submitResponsePromise,
+      );
+      const submitBody = await submitResponse.text();
+      expect(submitResponse.status(), submitBody).toBe(200);
+      submitted = JSON.parse(submitBody) as Submission;
+      expect(submitted).toMatchObject({
+        id: draft.id,
+        status: 'submitted',
+        decision: null,
+        current_snapshot_id: draft.current_snapshot_id,
+      });
+
+      expect(draftRequestCount, 'Rapid double-click should create one draft').toBe(1);
+      expect(submitRequestCount, 'Rapid double-click should submit one draft').toBe(1);
+      const mine = await apiJson<{ items: Submission[] }>(
+        page,
+        'GET',
+        `/review/submissions/mine?q=${encodeURIComponent(pluginName)}&page_size=100`,
+      );
+      expect(
+        mine.items.filter((item) => item.current_snapshot?.plugin_name === pluginName),
+        'The real submission API should expose one persisted application',
+      ).toHaveLength(1);
+    } finally {
+      page.off('request', countSubmitRequest);
+      await page.unroute(draftRoutePattern);
+    }
 
     if (!page.url().includes(`/my/plugins?submission=${submitted.id}`)) {
       await page.goto(`/#/my/plugins?submission=${submitted.id}`);
@@ -340,6 +377,28 @@ test('browser UI covers upload, review approval, release publish, and public dow
       const installButton = publicPage.getByRole('button', { name: /^(安装插件|安装到 N\.E\.K\.O)$/ });
       await expect(installButton).toBeEnabled();
 
+      const downloadRoutePattern = `**/api/v1/plugins/${approved.plugin_id}/download`;
+      let downloadRecordRequestCount = 0;
+      await publicPage.route(downloadRoutePattern, async (route) => {
+        downloadRecordRequestCount += 1;
+        const upstream = await route.fetch();
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        await route.fulfill({ response: upstream });
+      });
+      let packageNavigationRequestCount = 0;
+      let packagePopupCount = 0;
+      const countPackageNavigation = (browserRequest: Request) => {
+        if (
+          browserRequest.isNavigationRequest()
+          && browserRequest.url() === published.package_url
+        ) {
+          packageNavigationRequestCount += 1;
+        }
+      };
+      publicContext.on('request', countPackageNavigation);
+      publicPage.on('popup', () => {
+        packagePopupCount += 1;
+      });
       const recordResponsePromise = publicPage.waitForResponse((response) => (
         response.request().method() === 'POST'
         && new URL(response.url()).pathname === `/api/v1/plugins/${approved.plugin_id}/download`
@@ -352,12 +411,24 @@ test('browser UI covers upload, review approval, release publish, and public dow
         timeout: 20_000,
       });
       const packagePopupPromise = publicPage.waitForEvent('popup');
-      await installButton.click();
+      await installButton.dblclick();
+      await expect(publicPage.getByRole('button', { name: '正在记录...' })).toBeDisabled();
       const recordResponse = await recordResponsePromise;
       expect(recordResponse.status(), await recordResponse.text()).toBe(200);
       const packageNavigationRequest = await packageNavigationRequestPromise;
       expect(packageNavigationRequest.url()).toBe(published.package_url);
-      await packagePopupPromise;
+      const packagePopup = await packagePopupPromise;
+      expect(
+        packageNavigationRequest.frame().page(),
+        'The dynamic package navigation must belong to the popup opened by the install click',
+      ).toBe(packagePopup);
+
+      // The response delay has completed. Keep observing for a bounded quiet
+      // window so an immediately-late duplicate cannot satisfy an eager poll.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(downloadRecordRequestCount, 'Rapid double-click should record one download request').toBe(1);
+      expect(packageNavigationRequestCount, 'Rapid double-click should navigate to the package once').toBe(1);
+      expect(packagePopupCount, 'Rapid double-click should open one package popup').toBe(1);
 
       await expect.poll(async () => {
         const response = await request.get(`${API_BASE_URL}/plugins/${approved.plugin_id}`);
@@ -369,6 +440,8 @@ test('browser UI covers upload, review approval, release publish, and public dow
       const packageBytes = await packageResponse.body();
       expect(packageBytes.length).toBeGreaterThan(0);
       expect(createHash('sha256').update(packageBytes).digest('hex')).toBe(published.package_sha256);
+      publicContext.off('request', countPackageNavigation);
+      await publicPage.unroute(downloadRoutePattern);
     } finally {
       await publicContext.close();
     }
