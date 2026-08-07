@@ -120,3 +120,14 @@ def test_production_readiness_bypasses_spa_and_drives_backend_healthcheck():
 
     assert "handle /ready" in caddyfile
     assert "urlopen('http://127.0.0.1:8000/ready'" in compose
+
+
+def test_production_setup_does_not_request_retired_local_admin_credentials():
+    deployment_surfaces = (
+        REPOSITORY / ".env.production.example",
+        REPOSITORY / "scripts/prod_compose.sh",
+        REPOSITORY / "docs/production-deploy.md",
+    )
+
+    for path in deployment_surfaces:
+        assert "INITIAL_ADMIN_" not in path.read_text(), path

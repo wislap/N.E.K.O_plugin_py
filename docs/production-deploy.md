@@ -45,7 +45,8 @@ cp .env.production.example .env.production
 2. Edit `.env.production`:
 
 - Set `SECRET_KEY` to a strong random value.
-- Set `INITIAL_ADMIN_PASSWORD` before first start.
+- Assign production administrator roles in the Auth Domain before first start;
+  Market does not bootstrap local administrator credentials.
 - Set `MARKET_SITE_ADDRESS` to your domain, for example `market.example.com`.
 - Set `FRONTEND_BASE_URL` and `ALLOWED_HOSTS` to the public origin.
 - Set `ORY_HYDRA_ADMIN_URL` and `AUTH_DOMAIN_SERVICE_URL` to the Auth

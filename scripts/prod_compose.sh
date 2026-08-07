@@ -28,7 +28,6 @@ ensure_env() {
 Created $ENV_FILE from .env.production.example.
 Edit it before starting production:
   - SECRET_KEY
-  - INITIAL_ADMIN_PASSWORD
   - MARKET_SITE_ADDRESS
   - FRONTEND_BASE_URL
   - ALLOWED_HOSTS
@@ -38,10 +37,10 @@ EOF
 }
 
 guard_placeholders() {
-  if grep -Eq 'change-me-with-openssl-rand-hex-32|change-me-before-first-start' "$ENV_FILE"; then
+  if grep -Eq 'change-me-with-openssl-rand-hex-32' "$ENV_FILE"; then
     cat >&2 <<EOF
 $ENV_FILE still contains placeholder secrets.
-Please update SECRET_KEY and INITIAL_ADMIN_PASSWORD before starting production.
+Please update SECRET_KEY before starting production.
 EOF
     exit 1
   fi
