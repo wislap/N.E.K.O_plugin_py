@@ -5,11 +5,13 @@ import os
 import sys
 from pathlib import Path
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from app.services.reference_data_service import (
+    PRODUCTION_ZONES,
+)
 
 DEMO_EMAIL_DOMAIN = "neko-demo.com"
 LEGACY_DEMO_EMAIL_DOMAINS = ["demo.local"]
@@ -61,50 +63,7 @@ DEMO_USERS = [
 ]
 
 
-DEFAULT_ZONES = [
-    {
-        "name": "游戏区",
-        "slug": "game",
-        "description": "游戏辅助、数据查询、攻略工具",
-        "icon": "Gamepad2",
-        "color": "#EF4444",
-        "sort_order": 1,
-    },
-    {
-        "name": "陪玩区",
-        "slug": "companion",
-        "description": "陪玩匹配、语音互动、社交工具",
-        "icon": "Heart",
-        "color": "#EC4899",
-        "sort_order": 2,
-    },
-    {
-        "name": "功能区",
-        "slug": "function",
-        "description": "实用工具、效率提升、系统增强",
-        "icon": "Settings",
-        "color": "#3B82F6",
-        "sort_order": 3,
-    },
-    {
-        "name": "娱乐区",
-        "slug": "entertainment",
-        "description": "趣味插件、休闲娱乐、互动玩法",
-        "icon": "Sparkles",
-        "color": "#8B5CF6",
-        "sort_order": 4,
-    },
-    {
-        "name": "工具区",
-        "slug": "tool",
-        "description": "开发工具、调试助手、管理工具",
-        "icon": "Wrench",
-        "color": "#10B981",
-        "sort_order": 5,
-    },
-]
-
-
+DEFAULT_ZONES = [dict(zone) for zone in PRODUCTION_ZONES]
 DEFAULT_CATEGORIES = [
     {
         "name": "效率工具",

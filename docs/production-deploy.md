@@ -176,6 +176,70 @@ docker run --rm \
 
 Adjust the volume name if your Compose project name differs.
 
+## Pre-launch database rotation
+
+When all existing Market content is pre-launch test data, rotate to a new
+database file instead of deleting the relational graph table by table. Auth
+accounts and roles remain in the separate Auth Domain; users recreate their
+Market projection on their next login.
+
+1. Freeze all public traffic and stop both database writers:
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml \
+  stop caddy backend review-worker
+```
+
+2. Create a verified final backup of the old database and copy the `.db.gz`
+   and `.sha256` files off-host. Keep `/data/plugin_market.db` untouched.
+
+3. Change only `DATABASE_URL` to a new, explicit path, for example:
+
+```env
+DATABASE_URL=sqlite+aiosqlite:////data/plugin_market-production-202608.db
+```
+
+4. Migrate and initialize the new database. The reference-data command is
+   idempotent: it requires explicit and different new/archived paths, refuses a
+   non-empty or outdated target, checks SQLite integrity and foreign keys,
+   inserts the five protocol-defined zones, preserves operator edits for
+   existing slugs, and fails on ambiguous name conflicts. Categories remain an
+   explicit business decision and are not created by this command.
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml run --rm \
+  migrate
+docker compose --env-file .env.production -f docker-compose.prod.yml run --rm \
+  backend python scripts/bootstrap_reference_data.py \
+    --expected-database /data/plugin_market-production-202608.db \
+    --archived-database /data/plugin_market.db
+```
+
+5. While Caddy remains stopped, verify the Alembic head, `integrity_check`,
+   `foreign_key_check`, empty business tables, five zones and zero categories.
+   Start `backend`, `review-worker` and the already healthy frontend, verify the
+   backend `/ready` endpoint from inside the Compose network, and only then
+   start Caddy:
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml \
+  up -d backend review-worker frontend
+docker compose --env-file .env.production -f docker-compose.prod.yml exec -T \
+  backend python -c \
+  'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8000/ready").read().decode())'
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d caddy
+curl -fsS https://market.example.com/health
+curl -fsS https://market.example.com/api/v1/zones
+curl -fsS https://market.example.com/api/v1/plugins
+```
+
+Complete an authenticated login, draft, submission and review smoke test after
+the public read-only checks pass.
+
+Rollback is a configuration switch, not a restore: stop `backend` and
+`review-worker`, restore the old `DATABASE_URL`, and run Compose again. Retain
+the old database file read-only for the agreed archival period.
+
 ## Restore
 
 Restore requires stopping the backend so no process writes the database while it
