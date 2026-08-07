@@ -460,53 +460,32 @@ async def test_different_releases_concurrent_publish_preserves_both_and_one_late
     initial_evidence = [
         (response.status_code, response.text) for response in responses
     ]
-    assert all(response.status_code < 500 for response in responses), initial_evidence
-    assert sorted(response.status_code for response in responses) in (
-        [201, 201],
-        [201, 409],
-    ), initial_evidence
+    assert [response.status_code for response in responses] == [201, 201], (
+        initial_evidence
+    )
     for (requested_version, _release_url), response in zip(
         requested_releases,
         responses,
         strict=True,
     ):
-        if response.status_code == 201:
-            assert response.json()["version"] == requested_version, initial_evidence
-            _assert_public_frozen_facts(
-                response.json(),
-                expected_frozen_facts[requested_version],
-            )
-        else:
-            assert response.json() == {
-                "detail": f"该版本号 {requested_version} 已存在",
-                "code": "version_already_exists",
-            }, initial_evidence
-    successful_responses = [
-        response for response in responses if response.status_code == 201
-    ]
-    conflicted_versions = {
-        requested_version
-        for (requested_version, _release_url), response in zip(
-            requested_releases,
-            responses,
-            strict=True,
+        assert response.json()["version"] == requested_version, initial_evidence
+        _assert_public_frozen_facts(
+            response.json(),
+            expected_frozen_facts[requested_version],
         )
-        if response.status_code == 409
-    }
     published_by_version = {
         response.json()["version"]: response.json()
-        for response in successful_responses
+        for response in responses
     }
-    assert len(published_by_version) == len(successful_responses), initial_evidence
+    assert len(published_by_version) == len(responses), initial_evidence
 
-    # Freeze the original concurrent outcome before a recovery retry can alter
-    # history. This distinguishes the #60 evidence from the final recovered state.
+    # Audit the original concurrent outcome through the public history projection.
     initial_history_response = await system.client.get(
         f"/api/v1/plugins/{plugin_id}/versions?include_yanked=true"
     )
     assert initial_history_response.status_code == 200
     initial_history = initial_history_response.json()
-    assert len(initial_history) == len(successful_responses), initial_evidence
+    assert len(initial_history) == len(responses), initial_evidence
     assert {item["version"] for item in initial_history} == set(
         published_by_version
     )
@@ -540,33 +519,6 @@ async def test_different_releases_concurrent_publish_preserves_both_and_one_late
         )
     assert initial_notifications == []
 
-    issue_60_reproduced = bool(conflicted_versions)
-    if issue_60_reproduced:
-        assert len(successful_responses) == 1, initial_evidence
-        assert len(conflicted_versions) == 1, initial_evidence
-        assert conflicted_versions.isdisjoint(
-            {item["version"] for item in initial_history}
-        ), initial_evidence
-        retry_version = next(iter(conflicted_versions))
-        retry_release_url = dict(requested_releases)[retry_version]
-        retry_response = await system.client.post(
-            f"/api/v1/plugins/{plugin_id}/versions/publish-from-release",
-            headers=authorization(),
-            json={"release_url": retry_release_url, "channel": "stable"},
-        )
-        assert retry_response.status_code == 201, (
-            initial_evidence,
-            retry_response.status_code,
-            retry_response.text,
-        )
-        retry_body = retry_response.json()
-        assert retry_body["version"] == retry_version
-        _assert_public_frozen_facts(
-            retry_body,
-            expected_frozen_facts[retry_version],
-        )
-        published_by_version[retry_version] = retry_body
-
     assert set(published_by_version) == {"1.0.0", "1.1.0"}
     for version, published in published_by_version.items():
         _assert_public_frozen_facts(
@@ -574,7 +526,7 @@ async def test_different_releases_concurrent_publish_preserves_both_and_one_late
             expected_frozen_facts[version],
         )
 
-    # Force the final recovery audit through fresh SQLite connections.
+    # Force the final audit through fresh SQLite connections.
     await system.engine.dispose()
     final_history_response = await system.client.get(
         f"/api/v1/plugins/{plugin_id}/versions?include_yanked=true"
@@ -655,19 +607,6 @@ async def test_different_releases_concurrent_publish_preserves_both_and_one_late
         )
     assert final_notifications == []
     await assert_real_sqlite_is_healthy(system)
-
-    # Suppress only the original, frozen #60 outcome after the conflicted
-    # release has recovered and every final public/DB invariant has passed.
-    if issue_60_reproduced:
-        pytest.xfail(
-            "Project-N-E-K-O/N.E.K.O-PluginMarket#60: distinct concurrent "
-            "publish can lose one version to the partial latest index"
-        )
-
-    assert [response.status_code for response in responses] == [201, 201], (
-        initial_evidence
-    )
-
 
 async def test_latest_concurrent_yank_has_one_transition_notification_and_promotion(
     real_sqlite_market: RealSqliteMarket,  # noqa: F811
@@ -801,17 +740,6 @@ async def test_latest_concurrent_yank_has_one_transition_notification_and_promot
         for notification in notifications
     ), evidence
     await assert_real_sqlite_is_healthy(system)
-
-    # Only suppress the exact known #50 failure shape after every unrelated
-    # HTTP projection, lifecycle, payload and SQLite health assertion passed.
-    # Any 5xx, malformed response, wrong promotion or corrupt DB still fails.
-    if (
-        len(successful) > 1 or len(notifications) > 1
-    ) and len(notifications) >= len(successful):
-        pytest.xfail(
-            "Project-N-E-K-O/N.E.K.O-PluginMarket#50: concurrent yank can "
-            "return multiple successes and write duplicate notifications"
-        )
 
     assert sorted(response.status_code for response in responses) == [
         200,

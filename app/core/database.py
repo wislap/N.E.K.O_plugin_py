@@ -18,9 +18,13 @@ if settings.DATABASE_URL.startswith("sqlite"):
     def _configure_sqlite(dbapi_connection, _connection_record) -> None:
         cursor = dbapi_connection.cursor()
         try:
+            # WAL initialization can need a write lock when several processes
+            # open a fresh database together. Install the busy handler before
+            # any PRAGMA that may contend so worker startup waits instead of
+            # crashing with SQLITE_BUSY.
+            cursor.execute("PRAGMA busy_timeout=5000")
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.execute("PRAGMA journal_mode=WAL")
-            cursor.execute("PRAGMA busy_timeout=5000")
         finally:
             cursor.close()
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from typing import List, Literal, Optional
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -64,6 +64,23 @@ def _ensure_channel_valid(channel: str) -> None:
             "invalid_channel",
             f"不支持的 channel: {channel}（仅允许 {', '.join(ALLOWED_CHANNELS)}）",
         )
+
+
+async def _serialize_plugin_write(db: AsyncSession, plugin_id: int) -> None:
+    """Serialize one plugin's version transition at the write boundary."""
+    bind = db.get_bind()
+    if bind.dialect.name == "sqlite":
+        if db.in_transaction():
+            # The service only performs reads before this boundary. Commit that
+            # read transaction so BEGIN IMMEDIATE can acquire the SQLite writer
+            # lock without expiring caller-owned ORM objects via rollback.
+            await db.commit()
+        await db.execute(text("BEGIN IMMEDIATE"))
+        return
+
+    await db.execute(
+        select(Plugin.id).where(Plugin.id == plugin_id).with_for_update()
+    )
 
 
 class VersionService:
@@ -154,7 +171,12 @@ class VersionService:
         _ensure_channel_valid(channel)
         _ensure_can_manage_versions(plugin, actor)
 
-        if not plugin.repo_url:
+        plugin_id = plugin.id
+        plugin_repo_url = plugin.repo_url
+        plugin_slug = plugin.slug
+        actor_id = actor.id
+
+        if not plugin_repo_url:
             # 只有 repo_url 已配置才允许发版（spec R3.3 校验前置条件）
             raise VersionDomainError(
                 "release_repo_mismatch",
@@ -163,12 +185,12 @@ class VersionService:
 
         requested_reference = parse_release_reference(
             release_url=release_url,
-            plugin_repo_url=plugin.repo_url,
+            plugin_repo_url=plugin_repo_url,
         )
         requested_release_url = requested_reference.normalized_tag_url
         if requested_release_url is not None:
             existing_query = select(Version.release_url).where(
-                Version.plugin_id == plugin.id,
+                Version.plugin_id == plugin_id,
                 Version.release_url.is_not(None),
             )
             existing_release_urls = (await db.execute(existing_query)).scalars()
@@ -176,7 +198,7 @@ class VersionService:
                 try:
                     existing_reference = parse_release_reference(
                         release_url=existing_release_url,
-                        plugin_repo_url=plugin.repo_url,
+                        plugin_repo_url=plugin_repo_url,
                     )
                 except ReleaseFetchError:
                     continue
@@ -190,18 +212,29 @@ class VersionService:
         # ReleaseFetchError 由全局 handler 透传转 4xx/502；不在此 catch
         resolved = await fetcher.fetch_and_resolve(
             release_url=release_url,
-            plugin_repo_url=plugin.repo_url,
-            expected_plugin_id=plugin.slug,
+            plugin_repo_url=plugin_repo_url,
+            expected_plugin_id=plugin_slug,
         )
 
         new_version: Optional[Version] = None
-        plugin_id_for_log = plugin.id
-        actor_id_for_log = actor.id
         try:
             async with commit_or_rollback(db):
+                await _serialize_plugin_write(db, plugin_id)
+                existing_version_id = await db.scalar(
+                    select(Version.id).where(
+                        Version.plugin_id == plugin_id,
+                        Version.version == resolved.release_tag,
+                    )
+                )
+                if existing_version_id is not None:
+                    raise VersionDomainError(
+                        "version_already_exists",
+                        f"该版本号 {resolved.release_tag} 已存在",
+                    )
+
                 # 1) 把同 plugin + 同 channel 的旧 latest 置 false
                 old_latest_q = select(Version).where(
-                    Version.plugin_id == plugin.id,
+                    Version.plugin_id == plugin_id,
                     Version.channel == channel,
                     Version.is_latest.is_(True),
                 )
@@ -212,7 +245,7 @@ class VersionService:
 
                 # 2) 插入新 Version 行
                 new_version = Version(
-                    plugin_id=plugin.id,
+                    plugin_id=plugin_id,
                     version=resolved.release_tag,
                     channel=channel,
                     is_latest=True,
@@ -225,31 +258,48 @@ class VersionService:
                     release_tag=resolved.release_tag,
                     release_url=resolved.release_url_canonical,
                     source_commit=resolved.source_commit or None,
-                    source_repo_url=plugin.repo_url,
-                    published_by=actor.id,
+                    source_repo_url=plugin_repo_url,
+                    published_by=actor_id,
                     verification_status=resolved.verification_status,
                     verification_summary=resolved.verification_summary,
                 )
                 db.add(new_version)
                 await db.flush()
         except IntegrityError as exc:
-            # 命中 (plugin_id, version) 唯一索引或 partial unique index
-            logger.info(
-                "version.publish_from_release outcome=failed plugin_id=%s "
-                "actor_id=%s release_url=%s channel=%s error_kind=integrity",
-                plugin_id_for_log, actor_id_for_log, release_url, channel,
+            # commit_or_rollback has already rolled back, so verify the domain
+            # fact before translating a database error into a public conflict.
+            duplicate_version_id = await db.scalar(
+                select(Version.id).where(
+                    Version.plugin_id == plugin_id,
+                    Version.version == resolved.release_tag,
+                )
             )
-            raise VersionDomainError(
-                "version_already_exists",
-                f"该版本号 {resolved.release_tag} 已存在",
-            ) from exc
+            if duplicate_version_id is not None:
+                logger.info(
+                    "version.publish_from_release outcome=failed plugin_id=%s "
+                    "actor_id=%s release_url=%s channel=%s "
+                    "error_kind=duplicate_version",
+                    plugin_id, actor_id, release_url, channel,
+                )
+                raise VersionDomainError(
+                    "version_already_exists",
+                    f"该版本号 {resolved.release_tag} 已存在",
+                ) from exc
+
+            logger.exception(
+                "version.publish_from_release outcome=failed plugin_id=%s "
+                "actor_id=%s release_url=%s channel=%s "
+                "error_kind=unexpected_integrity",
+                plugin_id, actor_id, release_url, channel,
+            )
+            raise
 
         assert new_version is not None  # commit_or_rollback 没抛即代表 commit 成功
         await db.refresh(new_version)
         logger.info(
             "version.publish_from_release outcome=success plugin_id=%s "
             "actor_id=%s release_url=%s channel=%s version=%s",
-            plugin_id_for_log, actor_id_for_log, release_url, channel,
+            plugin_id, actor_id, release_url, channel,
             resolved.release_tag,
         )
         return new_version
@@ -283,28 +333,49 @@ class VersionService:
         if version.yanked_at is not None:
             raise VersionDomainError("version_already_yanked", "该版本已被撤回")
 
+        plugin_id = plugin.id
+        plugin_name = plugin.name
+        plugin_author_id = plugin.author_id
+        version_id = version.id
+        actor_id = actor.id
+        actor_can_manage_all = _can_manage_all_versions(actor)
         promoted: Optional[Version] = None
+        yanked_version: Optional[Version] = None
         latest_changed = False
 
         async with commit_or_rollback(db):
-            now = utc_now()
-            version.yanked_at = now
-            version.yanked_reason = reason
-            version.yanked_by = actor.id
+            await _serialize_plugin_write(db, plugin_id)
+            yanked_version = await db.get(
+                Version,
+                version_id,
+                populate_existing=True,
+            )
+            if yanked_version is None or yanked_version.plugin_id != plugin_id:
+                raise VersionDomainError("forbidden", "版本不属于该插件")
+            if yanked_version.yanked_at is not None:
+                raise VersionDomainError(
+                    "version_already_yanked",
+                    "该版本已被撤回",
+                )
 
-            if version.is_latest:
+            now = utc_now()
+            yanked_version.yanked_at = now
+            yanked_version.yanked_reason = reason
+            yanked_version.yanked_by = actor_id
+
+            if yanked_version.is_latest:
                 latest_changed = True
-                version.is_latest = False
+                yanked_version.is_latest = False
                 # 让 partial unique index 在 flush 时看到旧 latest 已让位
                 await db.flush()
 
                 candidate_q = (
                     select(Version)
                     .where(
-                        Version.plugin_id == plugin.id,
-                        Version.channel == version.channel,
+                        Version.plugin_id == plugin_id,
+                        Version.channel == yanked_version.channel,
                         Version.yanked_at.is_(None),
-                        Version.id != version.id,
+                        Version.id != version_id,
                     )
                     .order_by(desc(Version.created_at), desc(Version.id))
                     .limit(1)
@@ -318,28 +389,29 @@ class VersionService:
             if latest_changed:
                 actor_label = (
                     "管理员"
-                    if _can_manage_all_versions(actor) and actor.id != plugin.author_id
+                    if actor_can_manage_all and actor_id != plugin_author_id
                     else "作者本人"
                 )
                 NotificationService.add(
                     db,
-                    user_id=plugin.author_id,
+                    user_id=plugin_author_id,
                     type="version.yanked",
                     title=(
-                        f"插件「{plugin.name}」的 v{version.version} "
-                        f"({version.channel}) 已被{actor_label}撤回"
+                        f"插件「{plugin_name}」的 v{yanked_version.version} "
+                        f"({yanked_version.channel}) 已被{actor_label}撤回"
                     ),
                     content=reason,
-                    target_url=f"/plugin/{plugin.id}?tab=versions",
+                    target_url=f"/plugin/{plugin_id}?tab=versions",
                 )
 
-        await db.refresh(version)
+        assert yanked_version is not None
+        await db.refresh(yanked_version)
         if promoted is not None:
             await db.refresh(promoted)
         logger.info(
             "version.yank outcome=success plugin_id=%s version_id=%s "
             "actor_id=%s latest_changed=%s promoted_version_id=%s",
-            plugin.id, version.id, actor.id, latest_changed,
+            plugin_id, version_id, actor_id, latest_changed,
             promoted.id if promoted else None,
         )
-        return version, promoted
+        return yanked_version, promoted
