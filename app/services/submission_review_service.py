@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import enum
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,14 +28,16 @@ from app.models.plugin_submission import (
 )
 from app.models.user import User
 from app.models.zone import Zone
-from app.schemas.common import PaginatedResponse
 from app.schemas.plugin_submission import (
     MAX_SUBMISSION_CONTENT_TOTAL_CHARS,
     ReviewCommentCreate,
     ReviewCommentUpdate,
     ReviewCounts,
     ReviewProgress,
+    ReviewProgressActor,
     ReviewProgressAutomatedCheck,
+    ReviewResponsibility,
+    ReviewTerminalKind,
     SubmissionContent,
     SubmissionDraftCreate,
     SubmissionDraftUpdate,
@@ -75,6 +78,11 @@ from app.utils.plugin_validator import (
 )
 
 
+class ReviewSubmissionScope(str, enum.Enum):
+    OPEN = "open"
+    ARCHIVE = "archive"
+
+
 @dataclass(frozen=True)
 class SubmissionFilters:
     q: str | None = None
@@ -82,6 +90,21 @@ class SubmissionFilters:
     decision: ReviewDecision | None = None
     severity: ReviewCommentSeverity | None = None
     unresolved_only: bool = False
+    scope: ReviewSubmissionScope | None = None
+    responsibility: ReviewResponsibility | None = None
+    terminal_kind: ReviewTerminalKind | None = None
+
+
+@dataclass
+class SubmissionPage:
+    items: list[PluginSubmission]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    has_next: bool
+    has_prev: bool
+    facets: dict[str, int]
 
 
 class OpenSubmissionExistsError(ValueError):
@@ -932,12 +955,20 @@ class SubmissionReviewService:
         page: int = 1,
         page_size: int = 20,
         author_id: int | None = None,
-    ) -> PaginatedResponse[PluginSubmission]:
-        query = select(PluginSubmission).options(*self.load_options)
+    ) -> SubmissionPage:
+        query = select(PluginSubmission)
         count_query = select(func.count(PluginSubmission.id))
         conditions = []
         if author_id is not None:
             conditions.append(PluginSubmission.author_id == author_id)
+        if filters.scope == ReviewSubmissionScope.OPEN:
+            conditions.append(
+                PluginSubmission.status.in_(
+                    (SubmissionStatus.SUBMITTED, SubmissionStatus.IN_REVIEW)
+                )
+            )
+        elif filters.scope == ReviewSubmissionScope.ARCHIVE:
+            conditions.append(PluginSubmission.status == SubmissionStatus.CLOSED)
         if filters.status is not None:
             conditions.append(PluginSubmission.status == filters.status)
         if filters.decision is not None:
@@ -975,15 +1006,146 @@ class SubmissionReviewService:
             query = query.where(and_(*conditions))
             count_query = count_query.where(and_(*conditions))
 
+        if filters.scope == ReviewSubmissionScope.OPEN:
+            result = await db.execute(
+                query.options(
+                    selectinload(PluginSubmission.current_snapshot),
+                    selectinload(PluginSubmission.current_review_case),
+                )
+            )
+            candidates = list(result.scalars().unique().all())
+            current_case_ids = {
+                submission.current_review_case_id
+                for submission in candidates
+                if submission.current_review_case_id is not None
+            }
+            unresolved_by_case: dict[int, int] = {}
+            if current_case_ids:
+                unresolved_result = await db.execute(
+                    select(
+                        PluginReviewComment.case_id,
+                        func.count(PluginReviewComment.id),
+                    )
+                    .where(
+                        PluginReviewComment.case_id.in_(current_case_ids),
+                        PluginReviewComment.is_resolved.is_(False),
+                    )
+                    .group_by(PluginReviewComment.case_id)
+                )
+                unresolved_by_case = dict(unresolved_result.all())
+            snapshots = [
+                submission.current_snapshot
+                for submission in candidates
+                if submission.current_snapshot is not None
+            ]
+            matrices = await self.check_matrix_service.evaluate_many(
+                db,
+                snapshots=snapshots,
+            )
+            for submission in candidates:
+                setattr(
+                    submission,
+                    "review_counts",
+                    ReviewCounts(
+                        unresolved=unresolved_by_case.get(
+                            submission.current_review_case_id,
+                            0,
+                        )
+                    ),
+                )
+                matrix = (
+                    matrices.get(submission.current_snapshot_id)
+                    if submission.current_snapshot_id is not None
+                    else None
+                )
+                setattr(
+                    submission,
+                    "review_progress",
+                    self._review_progress(submission, matrix),
+                )
+            facets = self._review_submission_facets()
+            for submission in candidates:
+                facets[self._review_responsibility(submission).value] += 1
+            if filters.responsibility is not None:
+                candidates = [
+                    submission
+                    for submission in candidates
+                    if self._review_responsibility(submission)
+                    == filters.responsibility
+                ]
+            priority = {
+                ReviewResponsibility.REVIEWER: 0,
+                ReviewResponsibility.AUTHOR: 1,
+                ReviewResponsibility.SYSTEM: 2,
+            }
+            candidates.sort(
+                key=lambda submission: (
+                    priority[self._review_responsibility(submission)],
+                    (
+                        submission.submitted_at or submission.created_at
+                    ).timestamp(),
+                )
+            )
+            page_result = await self._review_submission_page(
+                db,
+                candidates,
+                facets=facets,
+                page=page,
+                page_size=page_size,
+            )
+            for submission in page_result.items:
+                matrix = (
+                    matrices.get(submission.current_snapshot_id)
+                    if submission.current_snapshot_id is not None
+                    else None
+                )
+                self.enrich_submission_with_progress(submission, matrix)
+            return page_result
+
+        if filters.scope == ReviewSubmissionScope.ARCHIVE:
+            result = await db.execute(query)
+            candidates = list(result.scalars().unique().all())
+            terminal_kinds = await self._terminal_kinds(db, candidates)
+            facets = self._review_submission_facets()
+            for submission in candidates:
+                terminal_kind = terminal_kinds.get(
+                    submission.id,
+                    ReviewTerminalKind.UNKNOWN,
+                )
+                setattr(submission, "terminal_kind", terminal_kind)
+                facets[terminal_kind.value] += 1
+            if filters.terminal_kind is not None:
+                candidates = [
+                    submission
+                    for submission in candidates
+                    if terminal_kinds.get(
+                        submission.id,
+                        ReviewTerminalKind.UNKNOWN,
+                    )
+                    == filters.terminal_kind
+                ]
+            candidates.sort(
+                key=lambda submission: submission.updated_at.timestamp(),
+                reverse=True,
+            )
+            return await self._review_submission_page(
+                db,
+                candidates,
+                facets=facets,
+                page=page,
+                page_size=page_size,
+            )
+
         total = await db.scalar(count_query) or 0
         result = await db.execute(
-            query.order_by(desc(PluginSubmission.updated_at))
+            query.options(*self.load_options)
+            .order_by(desc(PluginSubmission.updated_at))
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
         items = list(result.scalars().unique().all())
         total_pages = (total + page_size - 1) // page_size
-        return PaginatedResponse(
+        return SubmissionPage(
             items=items,
             total=total,
             page=page,
@@ -991,7 +1153,84 @@ class SubmissionReviewService:
             total_pages=total_pages,
             has_next=page < total_pages,
             has_prev=page > 1,
+            facets=self._review_submission_facets(),
         )
+
+    @staticmethod
+    def _review_responsibility(
+        submission: PluginSubmission,
+    ) -> ReviewResponsibility:
+        progress = getattr(submission, "review_progress", None)
+        if progress and progress.next_actor == ReviewProgressActor.AUTHOR:
+            return ReviewResponsibility.AUTHOR
+        if progress and progress.next_actor == ReviewProgressActor.SYSTEM:
+            return ReviewResponsibility.SYSTEM
+        return ReviewResponsibility.REVIEWER
+
+    @staticmethod
+    def _review_submission_facets() -> dict[str, int]:
+        return {
+            "reviewer": 0,
+            "author": 0,
+            "system": 0,
+            "approved": 0,
+            "rejected": 0,
+            "author_withdrawn": 0,
+            "reviewer_closed": 0,
+            "superseded": 0,
+            "unknown": 0,
+        }
+
+    async def _review_submission_page(
+        self,
+        db: AsyncSession,
+        candidates: list[PluginSubmission],
+        *,
+        facets: dict[str, int],
+        page: int,
+        page_size: int,
+    ) -> SubmissionPage:
+        total = len(candidates)
+        total_pages = (total + page_size - 1) // page_size
+        offset = (page - 1) * page_size
+        page_ids = [
+            submission.id
+            for submission in candidates[offset : offset + page_size]
+        ]
+        items = await self._load_submission_details(db, page_ids)
+        return SubmissionPage(
+            items=items,
+            total=total,
+            page=page,
+            page_size=page_size,
+            total_pages=total_pages,
+            has_next=page < total_pages,
+            has_prev=page > 1,
+            facets=facets,
+        )
+
+    async def _load_submission_details(
+        self,
+        db: AsyncSession,
+        submission_ids: list[int],
+    ) -> list[PluginSubmission]:
+        if not submission_ids:
+            return []
+        result = await db.execute(
+            select(PluginSubmission)
+            .options(*self.load_options)
+            .where(PluginSubmission.id.in_(submission_ids))
+            .execution_options(populate_existing=True)
+        )
+        submissions_by_id = {
+            submission.id: submission
+            for submission in result.scalars().unique().all()
+        }
+        return [
+            submissions_by_id[submission_id]
+            for submission_id in submission_ids
+            if submission_id in submissions_by_id
+        ]
 
     async def overview(self, db: AsyncSession) -> dict[str, int]:
         values = {key: 0 for key in ("draft", "submitted", "in_review", "closed", "approved", "rejected")}
@@ -1080,6 +1319,7 @@ class SubmissionReviewService:
             db,
             snapshots=snapshots,
         )
+        terminal_kinds = await self._terminal_kinds(db, submissions)
         for submission in submissions:
             matrix = (
                 matrices.get(submission.current_snapshot_id)
@@ -1087,7 +1327,60 @@ class SubmissionReviewService:
                 else None
             )
             self.enrich_submission_with_progress(submission, matrix)
+            setattr(submission, "terminal_kind", terminal_kinds.get(submission.id))
         return submissions
+
+    @staticmethod
+    async def _terminal_kinds(
+        db: AsyncSession,
+        submissions: list[PluginSubmission],
+    ) -> dict[int, ReviewTerminalKind]:
+        terminal_kinds: dict[int, ReviewTerminalKind] = {}
+        canceled_ids: list[int] = []
+        for submission in submissions:
+            if submission.status != SubmissionStatus.CLOSED:
+                continue
+            if submission.decision == ReviewDecision.APPROVED:
+                terminal_kinds[submission.id] = ReviewTerminalKind.APPROVED
+            elif submission.decision == ReviewDecision.REJECTED:
+                terminal_kinds[submission.id] = ReviewTerminalKind.REJECTED
+            elif submission.decision == ReviewDecision.SUPERSEDED:
+                terminal_kinds[submission.id] = ReviewTerminalKind.SUPERSEDED
+            elif submission.decision == ReviewDecision.CANCELED:
+                canceled_ids.append(submission.id)
+            else:
+                terminal_kinds[submission.id] = ReviewTerminalKind.UNKNOWN
+        if not canceled_ids:
+            return terminal_kinds
+
+        result = await db.execute(
+            select(
+                PluginReviewEvent.submission_id,
+                PluginReviewEvent.event_type,
+            )
+            .where(
+                PluginReviewEvent.submission_id.in_(canceled_ids),
+                PluginReviewEvent.event_type.in_(
+                    (ReviewEventType.WITHDRAWN, ReviewEventType.CLOSED)
+                ),
+            )
+            .order_by(
+                PluginReviewEvent.submission_id,
+                PluginReviewEvent.created_at.desc(),
+                PluginReviewEvent.id.desc(),
+            )
+        )
+        for submission_id, event_type in result.all():
+            if submission_id in terminal_kinds:
+                continue
+            terminal_kinds[submission_id] = (
+                ReviewTerminalKind.AUTHOR_WITHDRAWN
+                if event_type == ReviewEventType.WITHDRAWN
+                else ReviewTerminalKind.REVIEWER_CLOSED
+            )
+        for submission_id in canceled_ids:
+            terminal_kinds.setdefault(submission_id, ReviewTerminalKind.UNKNOWN)
+        return terminal_kinds
 
     def enrich_submission_with_progress(
         self,

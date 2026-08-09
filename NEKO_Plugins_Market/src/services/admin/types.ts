@@ -5,6 +5,7 @@ export type {
   SystemSetting,
   User
 } from "@/services/types";
+import type { PaginatedResponse } from "@/services/types";
 import type { ReviewJobStatus } from "@/admin/reviewJobStatus";
 import type { ReviewApprovalStatus } from "@/admin/reviewApprovalStatus";
 import type {
@@ -13,12 +14,14 @@ import type {
 } from "@/admin/reviewCheckState";
 import type { ReviewWorkerActivity, ReviewWorkerHealth } from "@/admin/reviewWorkerState";
 import type { SubmissionReviewProgress } from "@/lib/review-progress";
+import type { ReviewDecision, ReviewTerminalKind } from "@/admin/reviewTerminalState";
 
 export type {
   ReviewCheckConclusion,
   ReviewCheckExecutionState
 } from "@/admin/reviewCheckState";
 export type { ReviewWorkerActivity, ReviewWorkerHealth } from "@/admin/reviewWorkerState";
+export type { ReviewDecision, ReviewTerminalKind } from "@/admin/reviewTerminalState";
 
 export interface UserPermissions {
   user_id: number;
@@ -139,7 +142,8 @@ export interface ReviewSubmission {
   author_id: number;
   author_name?: string | null;
   status: "draft" | "submitted" | "in_review" | "closed";
-  decision?: "approved" | "rejected" | "canceled" | "superseded" | null;
+  decision?: ReviewDecision | null;
+  terminal_kind?: ReviewTerminalKind | null;
   current_snapshot_id?: number | null;
   current_review_case_id?: number | null;
   current_snapshot?: ReviewSubmissionSnapshot | null;
@@ -149,6 +153,22 @@ export interface ReviewSubmission {
   updated_at: string;
   submitted_at?: string | null;
   closed_at?: string | null;
+}
+
+export interface ReviewSubmissionFacets {
+  reviewer: number;
+  author: number;
+  system: number;
+  approved: number;
+  rejected: number;
+  author_withdrawn: number;
+  reviewer_closed: number;
+  superseded: number;
+  unknown: number;
+}
+
+export interface ReviewSubmissionPage extends PaginatedResponse<ReviewSubmission> {
+  facets: ReviewSubmissionFacets;
 }
 
 export interface ReviewComment {

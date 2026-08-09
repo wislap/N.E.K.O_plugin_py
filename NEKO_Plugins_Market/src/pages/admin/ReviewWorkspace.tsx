@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   CheckCircle2,
   CircleDot,
@@ -24,17 +24,22 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ReviewEvidencePanel } from "@/components/admin/ReviewEvidencePanel";
 import { ReviewCheckMatrixPanel } from "@/components/admin/ReviewCheckMatrixPanel";
-import { ReviewWorkerOperationsPanel } from "@/components/admin/ReviewWorkerOperationsPanel";
 import { ReviewApprovalGatePanel } from "@/components/admin/ReviewApprovalGatePanel";
 import { ReviewFindingDiffPanel } from "@/components/review/ReviewFindingDiffPanel";
 import { ReviewTimeline } from "@/components/review/ReviewTimeline";
-import type { ReviewComment, ReviewCommentPayload, ReviewSubmission } from "@/services/adminApi";
+import type { ReviewComment, ReviewCommentPayload, ReviewOperations, ReviewSubmission } from "@/services/adminApi";
 import { notifySuccess, reportError } from "@/lib/error-reporting";
 import {
+  filterReviewQueue,
+  reviewQueueBucket,
+  reviewQueueBucketPresentation,
   reviewProgressPresentation,
   reviewSubmissionStatusLabel,
-  reviewSubmissionWaitLabel
+  reviewSubmissionWaitLabel,
+  type ReviewQueueFilter,
 } from "@/admin/reviewWorkspacePresentation";
+import { reviewInfrastructureAlert } from "@/admin/reviewOperationsPresentation";
+import { reviewPaginationPresentation } from "@/admin/reviewPaginationPresentation";
 import {
   activeReviewSubmissionId,
   linkedReviewSubmissionId,
@@ -89,6 +94,42 @@ function progressToneClass(tone: ReturnType<typeof reviewProgressPresentation>["
   return "border-border bg-muted/30";
 }
 
+function queueBadgeClass(tone: ReturnType<typeof reviewQueueBucketPresentation>["tone"]) {
+  if (tone === "warning") return "border-orange-500/30 bg-orange-500/10 text-orange-300";
+  if (tone === "info") return "border-blue-500/30 bg-blue-500/10 text-blue-300";
+  return "border-slate-500/30 bg-slate-500/10 text-slate-300";
+}
+
+function ReviewInfrastructureNotice({
+  operations,
+  isError,
+}: {
+  operations?: ReviewOperations;
+  isError: boolean;
+}) {
+  const alert = operations ? reviewInfrastructureAlert(operations) : null;
+  if (!alert && !(isError && !operations)) return null;
+  const tone = alert?.tone ?? "danger";
+  return (
+    <div className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm ${
+      tone === "danger"
+        ? "border-red-500/30 bg-red-500/10 text-red-200"
+        : "border-orange-500/30 bg-orange-500/10 text-orange-200"
+    }`}>
+      <TriangleAlert className="h-4 w-4 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <span className="font-medium">{alert?.title ?? "无法读取审核运维状态"}</span>
+        <span className="ml-2 text-muted-foreground">
+          {alert?.description ?? "自动验证状态可能不完整，请到审核总览检查基础设施。"}
+        </span>
+      </div>
+      <Button asChild variant="outline" size="sm">
+        <Link to="/admin/review/overview">查看审核总览</Link>
+      </Button>
+    </div>
+  );
+}
+
 function ReviewQueueItem({
   submission,
   active,
@@ -102,6 +143,8 @@ function ReviewQueueItem({
 }) {
   const snapshot = submission.current_snapshot;
   const progress = reviewProgressPresentation({ progress: submission.review_progress });
+  const queueBucket = reviewQueueBucket(submission.review_progress);
+  const queuePresentation = reviewQueueBucketPresentation(queueBucket);
   return (
     <button
       type="button"
@@ -118,8 +161,12 @@ function ReviewQueueItem({
           <div className="truncate font-medium">{snapshot?.plugin_name ?? `提交 #${submission.id}`}</div>
           <div className="mt-1 truncate text-xs text-muted-foreground">{snapshot?.repo_name ?? snapshot?.repo_url}</div>
         </div>
-        <Badge variant="outline" className="shrink-0">
-          {reviewSubmissionStatusLabel(submission.status)}
+        <Badge
+          variant="outline"
+          className={`shrink-0 ${queueBadgeClass(queuePresentation.tone)}`}
+          title={queuePresentation.description}
+        >
+          {queuePresentation.label}
         </Badge>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -137,6 +184,7 @@ function ReviewQueueItem({
         <div className="mt-1 text-xs text-muted-foreground">{progress.nextActorLabel}</div>
       </div>
       <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+        <span>{reviewSubmissionStatusLabel(submission.status)}</span>
         <span>人工未解决 {submission.review_counts.unresolved}</span>
         {submission.review_counts.critical > 0 && <span className="text-red-300">Critical {submission.review_counts.critical}</span>}
         {submission.review_counts.major > 0 && <span className="text-orange-300">Major {submission.review_counts.major}</span>}
@@ -146,10 +194,14 @@ function ReviewQueueItem({
 }
 
 export default function ReviewWorkspace() {
-  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const linkedSubmissionId = linkedReviewSubmissionId(searchParams.get("submission"));
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState<"all" | ReviewSubmission["status"]>("all");
+  const [page, setPage] = useState(1);
+  const [queueFilter, setQueueFilter] = useState<ReviewQueueFilter>(
+    linkedSubmissionId === null ? "reviewer" : "all",
+  );
   const [selectedId, setSelectedId] = useState<number | null>(() => {
     if (linkedSubmissionId !== null) {
       return linkedSubmissionId;
@@ -168,29 +220,49 @@ export default function ReviewWorkspace() {
 
   const listParams = useMemo(() => {
     const trimmedQuery = q.trim();
-    if (!trimmedQuery && status === "all") {
+    if (!trimmedQuery && page === 1 && queueFilter === "reviewer") {
       return REVIEW_WORKSPACE_LIST_PARAMS;
     }
 
     return {
+      ...REVIEW_WORKSPACE_LIST_PARAMS,
       q: trimmedQuery || undefined,
-      status: status === "all" ? undefined : status,
-      page_size: 50
+      responsibility: queueFilter === "all" ? undefined : queueFilter,
+      page,
     };
-  }, [q, status]);
+  }, [page, q, queueFilter]);
 
   const submissionsQuery = useReviewSubmissions(listParams);
   const operationsQuery = useReviewOperations();
   const submissions = useMemo(() => submissionsQuery.data?.items ?? [], [submissionsQuery.data?.items]);
+  const queueCounts = {
+    reviewer: submissionsQuery.data?.facets.reviewer ?? 0,
+    author: submissionsQuery.data?.facets.author ?? 0,
+    system: submissionsQuery.data?.facets.system ?? 0,
+  };
+  const allOpenCount = queueCounts.reviewer + queueCounts.author + queueCounts.system;
+  const visibleSubmissions = useMemo(
+    () => filterReviewQueue(submissions, queueFilter),
+    [queueFilter, submissions],
+  );
+  const pagination = reviewPaginationPresentation(submissionsQuery.data, {
+    fallbackPage: page,
+    fallbackTotal: visibleSubmissions.length,
+    itemLabel: queueFilter === "all" ? "个开放申请" : "个当前队列申请",
+    facetLabel: "队列数量为全部开放申请统计",
+  });
   const prefetchSubmission = usePrefetchReviewSubmission();
-  const activeSelectedId = activeReviewSubmissionId(
-    linkedSubmissionId ?? selectedId,
-    submissions.map((submission) => submission.id),
+  const activeSelectedId = linkedSubmissionId ?? activeReviewSubmissionId(
+    selectedId,
+    visibleSubmissions.map((submission) => submission.id),
   );
   const detailQuery = useReviewSubmission(activeSelectedId);
   const timelineQuery = useReviewTimeline(activeSelectedId);
   const { refetch: refetchTimeline } = timelineQuery;
-  const detail = detailQuery.data ?? null;
+  const loadedDetail = detailQuery.data ?? null;
+  const detail = loadedDetail?.status === "submitted" || loadedDetail?.status === "in_review"
+    ? loadedDetail
+    : null;
   const mutations = useReviewMutations(activeSelectedId);
   const approvalGateQuery = useReviewApprovalGate(activeSelectedId);
   const { refetch: refetchApprovalGate } = approvalGateQuery;
@@ -248,6 +320,22 @@ export default function ReviewWorkspace() {
     refetchTimeline
   ]);
 
+  useEffect(() => {
+    if (linkedSubmissionId === null || loadedDetail?.id !== linkedSubmissionId) return;
+    if (loadedDetail.status === "closed") {
+      navigate("/admin/review/archive", { replace: true });
+    } else if (loadedDetail.status === "draft") {
+      navigate("/admin/review/overview", { replace: true });
+    }
+  }, [linkedSubmissionId, loadedDetail, navigate]);
+
+  const clearLinkedSubmission = () => {
+    if (!searchParams.has("submission")) return;
+    const nextSearchParams = new URLSearchParams(searchParams);
+    nextSearchParams.delete("submission");
+    setSearchParams(nextSearchParams, { replace: true });
+  };
+
   const synchronize = async () => {
     await Promise.all([
       submissionsQuery.refetch(),
@@ -277,6 +365,7 @@ export default function ReviewWorkspace() {
   };
 
   const selectSubmission = (submissionId: number) => {
+    clearLinkedSubmission();
     setSelectedId(submissionId);
     if (typeof window !== "undefined") {
       window.localStorage.setItem(SELECTED_SUBMISSION_STORAGE_KEY, String(submissionId));
@@ -314,9 +403,8 @@ export default function ReviewWorkspace() {
         </div>
       </div>
 
-      <ReviewWorkerOperationsPanel
+      <ReviewInfrastructureNotice
         operations={operationsQuery.data}
-        isLoading={operationsQuery.isLoading}
         isError={operationsQuery.isError}
       />
 
@@ -325,30 +413,56 @@ export default function ReviewWorkspace() {
           <div className="space-y-3 border-b p-3">
             <div className="relative">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input value={q} onChange={(event) => setQ(event.target.value)} placeholder="搜索插件、仓库..." className="pl-9" />
+              <Input
+                value={q}
+                onChange={(event) => {
+                  clearLinkedSubmission();
+                  setQ(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="搜索插件、仓库..."
+                className="pl-9"
+              />
             </div>
-            <Select value={status} onValueChange={(value) => setStatus(value as typeof status)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部开放申请</SelectItem>
-                <SelectItem value="submitted">未进入人工审核</SelectItem>
-                <SelectItem value="in_review">人工审核中</SelectItem>
-                <SelectItem value="closed">已关闭</SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="grid grid-cols-2 gap-2" aria-label="按下一责任方筛选">
+              {([
+                ["reviewer", "待审核", queueCounts.reviewer],
+                ["author", "等待作者", queueCounts.author],
+                ["system", "系统处理中", queueCounts.system],
+                ["all", "全部进行中", allOpenCount],
+              ] as const).map(([value, label, count]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  variant={queueFilter === value ? "secondary" : "outline"}
+                  size="sm"
+                  className="justify-between"
+                  aria-pressed={queueFilter === value}
+                  onClick={() => {
+                    clearLinkedSubmission();
+                    setQueueFilter(value);
+                    setPage(1);
+                  }}
+                >
+                  <span>{label}</span>
+                  <span className="text-xs text-muted-foreground">{count}</span>
+                </Button>
+              ))}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {pagination.summary}
+            </div>
           </div>
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
             {submissionsQuery.isLoading && Array.from({ length: 6 }).map((_, index) => (
               <Skeleton key={index} className="h-24 rounded-lg" />
             ))}
-            {!submissionsQuery.isLoading && submissions.length === 0 && (
+            {!submissionsQuery.isLoading && visibleSubmissions.length === 0 && (
               <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                没有匹配的审核申请
+                {allOpenCount === 0 ? "当前没有开放的审核申请" : "这个队列目前为空"}
               </div>
             )}
-            {submissions.map((submission) => (
+            {visibleSubmissions.map((submission) => (
               <ReviewQueueItem
                 key={submission.id}
                 submission={submission}
@@ -358,6 +472,34 @@ export default function ReviewWorkspace() {
               />
             ))}
           </div>
+          {pagination.hasMultiplePages && (
+            <div className="flex items-center justify-between gap-2 border-t p-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!submissionsQuery.data?.has_prev || submissionsQuery.isFetching}
+                onClick={() => {
+                  clearLinkedSubmission();
+                  setPage((current) => Math.max(1, current - 1));
+                }}
+              >
+                上一页
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!submissionsQuery.data?.has_next || submissionsQuery.isFetching}
+                onClick={() => {
+                  clearLinkedSubmission();
+                  setPage((current) => current + 1);
+                }}
+              >
+                下一页
+              </Button>
+            </div>
+          )}
         </aside>
 
         <section className="min-h-0 overflow-y-auto rounded-lg border bg-card">

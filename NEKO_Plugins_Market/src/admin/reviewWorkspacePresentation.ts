@@ -6,6 +6,51 @@ import {
 
 type MatrixCheckSummary = VerificationCheckPresentationInput;
 
+export type ReviewQueueBucket = "reviewer" | "author" | "system";
+export type ReviewQueueFilter = ReviewQueueBucket | "all";
+
+type QueueProgress = Pick<SubmissionReviewProgress, "next_actor">;
+type QueueSubmission = {
+  review_progress?: QueueProgress | null;
+};
+
+export function reviewQueueBucket(progress?: QueueProgress | null): ReviewQueueBucket {
+  if (progress?.next_actor === "author") return "author";
+  if (progress?.next_actor === "system") return "system";
+  return "reviewer";
+}
+
+export function reviewQueueBucketPresentation(bucket: ReviewQueueBucket) {
+  if (bucket === "author") {
+    return {
+      label: "等待作者",
+      description: "等待作者修复或补充信息",
+      tone: "neutral" as const,
+    };
+  }
+  if (bucket === "system") {
+    return {
+      label: "系统处理中",
+      description: "自动验证正在读取或执行",
+      tone: "info" as const,
+    };
+  }
+  return {
+    label: "需要审核",
+    description: "需要审核员判断或操作",
+    tone: "warning" as const,
+  };
+}
+
+export function filterReviewQueue<T extends QueueSubmission>(
+  items: readonly T[],
+  filter: ReviewQueueFilter,
+) {
+  return items.filter(
+    (item) => filter === "all" || reviewQueueBucket(item.review_progress) === filter,
+  );
+}
+
 export type ReviewProgressPresentation = {
   title: string;
   description: string;

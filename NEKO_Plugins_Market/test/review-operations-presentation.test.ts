@@ -4,10 +4,67 @@ import {
   effectiveReviewWorkerHealth,
   reviewFailureRateLabel,
   reviewInfrastructureFailureSummary,
+  reviewInfrastructureAlert,
   reviewOperationsDataIsStale,
   reviewQueueActivityLabel,
   reviewWorkerHealthLabel
 } from "../src/admin/reviewOperationsPresentation.js";
+
+const healthyOperations = {
+  generated_at: "2026-07-19T12:00:00Z",
+  queue: {
+    queued: 0,
+    running: 0,
+    completed_last_24h: 10,
+    failed_last_24h: 0,
+    terminal_last_24h: 10,
+    failure_rate_last_24h: 0,
+  },
+  active_jobs: [],
+  workers: [{
+    worker_id: "review-worker-1",
+    health: "healthy" as const,
+    activity: "idle" as const,
+    started_at: "2026-07-19T11:00:00Z",
+    last_seen_at: "2026-07-19T12:00:00Z",
+  }],
+  maintenance: {
+    job_count: 0,
+    evidence_run_count: 0,
+    finding_count: 0,
+    waiver_count: 0,
+    cleanup_eligible_job_count: 0,
+    cleanup_eligible_evidence_run_count: 0,
+    keep_runs_per_snapshot: 5,
+    job_retention_days: 30,
+    evidence_retention_days: 30,
+  },
+};
+
+test("workspace stays quiet while review infrastructure is healthy", () => {
+  assert.equal(
+    reviewInfrastructureAlert(healthyOperations, Date.parse("2026-07-19T12:00:20Z")),
+    null,
+  );
+});
+
+test("workspace only surfaces an actionable infrastructure anomaly", () => {
+  assert.deepEqual(
+    reviewInfrastructureAlert(
+      { ...healthyOperations, workers: [] },
+      Date.parse("2026-07-19T12:00:20Z"),
+    ),
+    {
+      tone: "danger",
+      title: "审核 Worker 不可用",
+      description: "当前没有健康的审核 Worker，自动验证可能无法继续。",
+    },
+  );
+  assert.equal(
+    reviewInfrastructureAlert(healthyOperations, Date.parse("2026-07-19T12:01:00Z"))?.tone,
+    "warning",
+  );
+});
 
 test("worker operations uses explicit health language", () => {
   assert.equal(reviewWorkerHealthLabel("healthy"), "健康");

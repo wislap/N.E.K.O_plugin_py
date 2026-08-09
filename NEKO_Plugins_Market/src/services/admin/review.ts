@@ -1,5 +1,4 @@
 import { del, post, request } from "@/services/http/client";
-import type { PaginatedResponse } from "@/services/types";
 import type { ReviewFindingDiff } from "@/services/reviewFindingDiff";
 import type { ReviewTimelineItem } from "@/services/reviewTimeline";
 import type {
@@ -14,6 +13,7 @@ import type {
   ReviewOperations,
   ReviewOverview,
   ReviewSubmission,
+  ReviewSubmissionPage,
   ReviewSubmissionDetail
 } from "@/services/admin/types";
 
@@ -31,6 +31,9 @@ export function getReviewOverview() {
 
 export function getReviewSubmissions(params: {
   q?: string;
+  scope?: "open" | "archive";
+  responsibility?: "reviewer" | "author" | "system";
+  terminal_kind?: NonNullable<ReviewSubmission["terminal_kind"]>;
   status?: ReviewSubmission["status"];
   decision?: NonNullable<ReviewSubmission["decision"]>;
   severity?: ReviewComment["severity"];
@@ -45,7 +48,7 @@ export function getReviewSubmissions(params: {
     }
   });
   const query = search.toString();
-  return request<PaginatedResponse<ReviewSubmission>>(`/admin/review/submissions${query ? `?${query}` : ""}`);
+  return request<ReviewSubmissionPage>(`/admin/review/submissions${query ? `?${query}` : ""}`);
 }
 
 export function getReviewSubmission(submissionId: number) {

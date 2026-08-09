@@ -5,7 +5,6 @@ from app.core.database import get_db
 from app.core.security import PermissionChecker
 from app.models.plugin_submission import ReviewCommentSeverity, ReviewDecision, SubmissionStatus
 from app.models.user import User
-from app.schemas.common import PaginatedResponse
 from app.schemas.plugin_submission import (
     PluginSubmission,
     PluginSubmissionDetail,
@@ -14,7 +13,10 @@ from app.schemas.plugin_submission import (
     ReviewCommentUpdate,
     ReviewDecisionRequest,
     ReviewOverview,
+    ReviewResponsibility,
     ReviewStartRequest,
+    ReviewSubmissionPage,
+    ReviewTerminalKind,
 )
 from app.schemas.review_evidence import (
     ReviewEvidenceCollection,
@@ -39,6 +41,7 @@ from app.services.review_check_matrix import review_check_matrix_service
 from app.services.review_timeline_service import review_timeline_service
 from app.services.submission_review_service import (
     ConcurrentSubmissionTransitionError,
+    ReviewSubmissionScope,
     SubmissionFilters,
     SubmissionReviewService,
 )
@@ -104,18 +107,31 @@ async def get_review_overview(
     return await service.overview(db)
 
 
-@router.get("/submissions", response_model=PaginatedResponse[PluginSubmission])
+@router.get("/submissions", response_model=ReviewSubmissionPage)
 async def list_review_submissions(
     q: str | None = Query(None),
     submission_status: SubmissionStatus | None = Query(None, alias="status"),
     decision: ReviewDecision | None = Query(None),
     severity: ReviewCommentSeverity | None = Query(None),
     unresolved_only: bool = Query(False),
+    scope: ReviewSubmissionScope | None = Query(None),
+    responsibility: ReviewResponsibility | None = Query(None),
+    terminal_kind: ReviewTerminalKind | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(require_plugin_review),
     db: AsyncSession = Depends(get_db),
 ):
+    if responsibility is not None and scope != ReviewSubmissionScope.OPEN:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="responsibility 仅适用于开放审核队列",
+        )
+    if terminal_kind is not None and scope != ReviewSubmissionScope.ARCHIVE:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="terminal_kind 仅适用于审核归档",
+        )
     result = await service.list_submissions(
         db,
         filters=SubmissionFilters(
@@ -124,11 +140,15 @@ async def list_review_submissions(
             decision=decision,
             severity=severity,
             unresolved_only=unresolved_only,
+            scope=scope,
+            responsibility=responsibility,
+            terminal_kind=terminal_kind,
         ),
         page=page,
         page_size=page_size,
     )
-    result.items = await service.enrich_submissions_with_progress(db, result.items)
+    if scope != ReviewSubmissionScope.OPEN:
+        result.items = await service.enrich_submissions_with_progress(db, result.items)
     return result
 
 

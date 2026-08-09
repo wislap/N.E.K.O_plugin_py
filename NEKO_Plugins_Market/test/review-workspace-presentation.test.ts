@@ -2,10 +2,58 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  filterReviewQueue,
+  reviewQueueBucket,
+  reviewQueueBucketPresentation,
   reviewProgressPresentation,
   reviewSubmissionStatusLabel,
   reviewSubmissionWaitLabel,
 } from "../src/admin/reviewWorkspacePresentation.js";
+
+test("workspace queues describe responsibility instead of internal lifecycle", () => {
+  assert.equal(reviewQueueBucket({ next_actor: "reviewer" }), "reviewer");
+  assert.equal(reviewQueueBucket({ next_actor: "author" }), "author");
+  assert.equal(reviewQueueBucket({ next_actor: "system" }), "system");
+  assert.deepEqual(reviewQueueBucketPresentation("reviewer"), {
+    label: "需要审核",
+    description: "需要审核员判断或操作",
+    tone: "warning",
+  });
+});
+
+test("workspace preserves server order while filtering stale placeholder data", () => {
+  const items = [
+    {
+      id: 1,
+      submitted_at: "2026-07-28T03:00:00Z",
+      review_progress: { next_actor: "system" as const },
+    },
+    {
+      id: 2,
+      submitted_at: "2026-07-28T02:00:00Z",
+      review_progress: { next_actor: "reviewer" as const },
+    },
+    {
+      id: 3,
+      submitted_at: "2026-07-27T02:00:00Z",
+      review_progress: { next_actor: "reviewer" as const },
+    },
+    {
+      id: 4,
+      submitted_at: "2026-07-26T02:00:00Z",
+      review_progress: { next_actor: "author" as const },
+    },
+  ];
+
+  assert.deepEqual(
+    filterReviewQueue(items, "all").map((item) => item.id),
+    [1, 2, 3, 4],
+  );
+  assert.deepEqual(
+    filterReviewQueue(items, "author").map((item) => item.id),
+    [4],
+  );
+});
 
 test("submitted status stays neutral while review progress explains the next owner", () => {
   assert.equal(reviewSubmissionStatusLabel("submitted"), "已提交");

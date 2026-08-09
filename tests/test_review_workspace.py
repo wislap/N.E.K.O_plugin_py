@@ -940,3 +940,225 @@ async def test_review_workspace_permissions(
         headers=auth(plain_token),
     )
     assert other_detail_response.status_code == 403
+
+
+async def test_admin_review_scopes_keep_closed_submissions_out_of_the_work_queue(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "review_scope_owner",
+        "review-scope-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "review_scope_reviewer",
+        "review-scope-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, owner.username)
+    reviewer_token = await login(client, reviewer.username)
+    open_submission = await create_submitted_review(
+        client,
+        owner_token,
+        slug="scope-open",
+    )
+    closed_submission = await create_submitted_review(
+        client,
+        owner_token,
+        slug="scope-closed",
+    )
+    withdrawn = await client.post(
+        f"/api/v1/review/submissions/{closed_submission['id']}/withdraw",
+        headers=auth(owner_token),
+        json={"note": "Author withdrew the test submission."},
+    )
+    assert withdrawn.status_code == 200
+    reviewer_closed_submission = await create_submitted_review(
+        client,
+        owner_token,
+        slug="scope-reviewer-closed",
+    )
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{reviewer_closed_submission['id']}/start",
+        headers=auth(reviewer_token),
+        json={},
+    )
+    assert started.status_code == 200
+    reviewer_closed = await client.post(
+        f"/api/v1/admin/review/cases/{started.json()['current_review_case_id']}/close",
+        headers=auth(reviewer_token),
+        json={"summary": "Reviewer closed without a decision."},
+    )
+    assert reviewer_closed.status_code == 200
+
+    workspace = await client.get(
+        "/api/v1/admin/review/submissions",
+        headers=auth(reviewer_token),
+        params={"scope": "open", "page_size": 100},
+    )
+    archive = await client.get(
+        "/api/v1/admin/review/submissions",
+        headers=auth(reviewer_token),
+        params={"scope": "archive", "page_size": 100},
+    )
+
+    assert workspace.status_code == 200
+    assert [item["id"] for item in workspace.json()["items"]] == [
+        open_submission["id"]
+    ]
+    assert archive.status_code == 200
+    archived_by_id = {
+        item["id"]: item for item in archive.json()["items"]
+    }
+    assert set(archived_by_id) == {
+        closed_submission["id"],
+        reviewer_closed_submission["id"],
+    }
+    assert archived_by_id[closed_submission["id"]]["terminal_kind"] == (
+        "author_withdrawn"
+    )
+    assert archived_by_id[reviewer_closed_submission["id"]]["terminal_kind"] == (
+        "reviewer_closed"
+    )
+
+    author_archive = await client.get(
+        "/api/v1/admin/review/submissions",
+        headers=auth(reviewer_token),
+        params={
+            "scope": "archive",
+            "terminal_kind": "author_withdrawn",
+            "page_size": 1,
+        },
+    )
+    reviewer_archive = await client.get(
+        "/api/v1/admin/review/submissions",
+        headers=auth(reviewer_token),
+        params={
+            "scope": "archive",
+            "terminal_kind": "reviewer_closed",
+            "page_size": 1,
+        },
+    )
+    assert author_archive.status_code == 200
+    assert reviewer_archive.status_code == 200
+    assert author_archive.json()["total"] == 1
+    assert [item["id"] for item in author_archive.json()["items"]] == [
+        closed_submission["id"]
+    ]
+    assert reviewer_archive.json()["total"] == 1
+    assert [item["id"] for item in reviewer_archive.json()["items"]] == [
+        reviewer_closed_submission["id"]
+    ]
+    assert author_archive.json()["facets"] == {
+        "reviewer": 0,
+        "author": 0,
+        "system": 0,
+        "approved": 0,
+        "rejected": 0,
+        "author_withdrawn": 1,
+        "reviewer_closed": 1,
+        "superseded": 0,
+        "unknown": 0,
+    }
+
+
+async def test_workspace_responsibility_filter_runs_before_pagination(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "responsibility_owner",
+        "responsibility-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "responsibility_reviewer",
+        "responsibility-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, owner.username)
+    reviewer_token = await login(client, reviewer.username)
+    reviewer_submission = await create_submitted_review(
+        client,
+        owner_token,
+        slug="responsibility-reviewer",
+    )
+    author_submission = await create_submitted_review(
+        client,
+        owner_token,
+        slug="responsibility-author",
+    )
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{author_submission['id']}/start",
+        headers=auth(reviewer_token),
+        json={},
+    )
+    assert started.status_code == 200
+    comment = await client.post(
+        f"/api/v1/admin/review/cases/{started.json()['current_review_case_id']}/comments",
+        headers=auth(reviewer_token),
+        json={
+            "severity": "major",
+            "target_area": "code",
+            "body": "请作者修复后提交新 revision。",
+        },
+    )
+    assert comment.status_code == 201
+
+    reviewer_queue = await client.get(
+        "/api/v1/admin/review/submissions",
+        headers=auth(reviewer_token),
+        params={
+            "scope": "open",
+            "responsibility": "reviewer",
+            "page_size": 1,
+        },
+    )
+
+    assert reviewer_queue.status_code == 200
+    payload = reviewer_queue.json()
+    assert payload["total"] == 1
+    assert [item["id"] for item in payload["items"]] == [
+        reviewer_submission["id"]
+    ]
+    assert payload["facets"] == {
+        "reviewer": 1,
+        "author": 1,
+        "system": 0,
+        "approved": 0,
+        "rejected": 0,
+        "author_withdrawn": 0,
+        "reviewer_closed": 0,
+        "superseded": 0,
+        "unknown": 0,
+    }
+
+
+async def test_review_scope_rejects_incompatible_filters(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    reviewer = await create_test_user(
+        db_session,
+        "scope_filter_reviewer",
+        "scope-filter-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    reviewer_token = await login(client, reviewer.username)
+
+    archive_with_responsibility = await client.get(
+        "/api/v1/admin/review/submissions",
+        headers=auth(reviewer_token),
+        params={"scope": "archive", "responsibility": "reviewer"},
+    )
+    open_with_terminal_kind = await client.get(
+        "/api/v1/admin/review/submissions",
+        headers=auth(reviewer_token),
+        params={"scope": "open", "terminal_kind": "approved"},
+    )
+
+    assert archive_with_responsibility.status_code == 422
+    assert open_with_terminal_kind.status_code == 422

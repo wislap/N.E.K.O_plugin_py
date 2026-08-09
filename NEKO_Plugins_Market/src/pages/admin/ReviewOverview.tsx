@@ -1,7 +1,8 @@
 import { Archive, CheckCircle2, ClipboardList, MessageSquareWarning, ShieldAlert, Timer } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useReviewOverview } from "@/admin/reviewQueries";
+import { ReviewWorkerOperationsPanel } from "@/components/admin/ReviewWorkerOperationsPanel";
+import { useReviewOperations, useReviewOverview } from "@/admin/reviewQueries";
 
 const overviewCards = [
   { key: "submitted", label: "待进入审核", icon: ClipboardList },
@@ -14,6 +15,7 @@ const overviewCards = [
 
 export default function ReviewOverview() {
   const { data: overview, isLoading, isFetching } = useReviewOverview();
+  const operationsQuery = useReviewOperations();
 
   return (
     <div className="space-y-6">
@@ -45,6 +47,20 @@ export default function ReviewOverview() {
           );
         })}
       </div>
+
+      <section className="space-y-3">
+        <div>
+          <h3 className="text-lg font-semibold">审核基础设施</h3>
+          <p className="text-sm text-muted-foreground">
+            查看 Worker、任务队列和平台执行异常；日常审核只在这里出现异常时才会提醒。
+          </p>
+        </div>
+        <ReviewWorkerOperationsPanel
+          operations={operationsQuery.data}
+          isLoading={operationsQuery.isLoading}
+          isError={operationsQuery.isError}
+        />
+      </section>
     </div>
   );
 }

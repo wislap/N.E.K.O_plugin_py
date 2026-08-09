@@ -1,5 +1,43 @@
 import type { ReviewWorkerHealth } from "./reviewWorkerState.js";
 
+type ReviewOperationsAlertInput = {
+  generated_at: string;
+  workers: Array<{
+    health: ReviewWorkerHealth;
+    last_seen_at: string;
+  }>;
+};
+
+export type ReviewInfrastructureAlert = {
+  tone: "warning" | "danger";
+  title: string;
+  description: string;
+};
+
+export function reviewInfrastructureAlert(
+  operations: ReviewOperationsAlertInput,
+  now = Date.now(),
+): ReviewInfrastructureAlert | null {
+  if (reviewOperationsDataIsStale(operations.generated_at, now)) {
+    return {
+      tone: "warning",
+      title: "审核运维状态已过期",
+      description: "无法确认 Worker 的当前状态，请到审核总览检查基础设施。",
+    };
+  }
+  const healthyWorkers = operations.workers.filter((worker) => (
+    effectiveReviewWorkerHealth(worker.health, worker.last_seen_at, now) === "healthy"
+  ));
+  if (healthyWorkers.length === 0) {
+    return {
+      tone: "danger",
+      title: "审核 Worker 不可用",
+      description: "当前没有健康的审核 Worker，自动验证可能无法继续。",
+    };
+  }
+  return null;
+}
+
 export function reviewWorkerHealthLabel(health: ReviewWorkerHealth) {
   if (health === "healthy") return "健康";
   if (health === "stale") return "心跳超时";

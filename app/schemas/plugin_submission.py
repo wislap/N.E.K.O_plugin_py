@@ -23,6 +23,7 @@ from app.models.plugin_submission import (
     ReviewTargetArea,
     SubmissionStatus,
 )
+from app.schemas.common import PaginatedResponse
 from app.schemas.review_check import ReviewCheckConclusion, ReviewCheckExecutionState
 
 
@@ -396,12 +397,27 @@ class ReviewProgressActor(str, enum.Enum):
     NONE = "none"
 
 
+class ReviewResponsibility(str, enum.Enum):
+    REVIEWER = "reviewer"
+    AUTHOR = "author"
+    SYSTEM = "system"
+
+
 class ReviewProgress(BaseModel):
     phase: ReviewProgressPhase
     next_actor: ReviewProgressActor
     title: str
     description: str
     automated_check: ReviewProgressAutomatedCheck | None = None
+
+
+class ReviewTerminalKind(str, enum.Enum):
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    AUTHOR_WITHDRAWN = "author_withdrawn"
+    REVIEWER_CLOSED = "reviewer_closed"
+    SUPERSEDED = "superseded"
+    UNKNOWN = "unknown"
 
 
 class PluginSubmission(UtcSubmissionResponse):
@@ -422,6 +438,24 @@ class PluginSubmission(UtcSubmissionResponse):
     review_counts: ReviewCounts = Field(default_factory=ReviewCounts)
     author_name: str | None = None
     review_progress: ReviewProgress | None = None
+    terminal_kind: ReviewTerminalKind | None = None
+
+
+class ReviewSubmissionFacets(BaseModel):
+    reviewer: int = 0
+    author: int = 0
+    system: int = 0
+    approved: int = 0
+    rejected: int = 0
+    author_withdrawn: int = 0
+    reviewer_closed: int = 0
+    superseded: int = 0
+    unknown: int = 0
+
+
+class ReviewSubmissionPage(PaginatedResponse[PluginSubmission]):
+    facets: ReviewSubmissionFacets = Field(default_factory=ReviewSubmissionFacets)
+
 
 class PluginSubmissionDetail(PluginSubmission):
     snapshots: list[SubmissionSnapshot] = Field(default_factory=list)

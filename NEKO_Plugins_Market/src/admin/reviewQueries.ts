@@ -30,8 +30,12 @@ export const reviewKeys = {
   ] as const
 };
 
-export const REVIEW_WORKSPACE_LIST_PARAMS = { page_size: 50 } as const;
-export const REVIEW_ARCHIVE_LIST_PARAMS = { status: "closed", page_size: 50 } as const;
+export const REVIEW_WORKSPACE_LIST_PARAMS = {
+  scope: "open",
+  responsibility: "reviewer",
+  page_size: 100,
+} as const;
+export const REVIEW_ARCHIVE_LIST_PARAMS = { scope: "archive", page_size: 100 } as const;
 
 export function useReviewOverview() {
   return useQuery({

@@ -7,5 +7,7 @@ export function activeReviewSubmissionId(
   selectedId: number | null,
   listedIds: readonly number[],
 ) {
-  return selectedId ?? listedIds[0] ?? null;
+  return selectedId !== null && listedIds.includes(selectedId)
+    ? selectedId
+    : listedIds[0] ?? null;
 }
