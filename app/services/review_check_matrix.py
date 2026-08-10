@@ -33,6 +33,10 @@ DIAGNOSTIC_MESSAGES = {
     "workflow_not_run": "标准验证 workflow 尚未为当前 commit 运行",
     "workflow_running": "GitHub Actions 正在运行",
     "workflow_failed": "GitHub Actions 验证未通过，请打开运行详情查看日志",
+    "workflow_not_standard": "Workflow 已运行，但没有调用 N.E.K.O 标准验证器",
+    "workflow_evidence_missing": "标准 Workflow 没有生成 Market 验证证据",
+    "workflow_evidence_invalid": "Market 验证证据格式无效或已损坏",
+    "workflow_evidence_mismatch": "Market 验证证据与当前 commit 不匹配",
     "github_rate_limited": "GitHub API 请求额度已用尽，系统会在额度恢复后重试",
     "github_request_rejected": "GitHub 拒绝了验证请求，请检查仓库访问权限",
     "github_unavailable": "GitHub API 暂时不可用，系统正在重试",
@@ -42,6 +46,13 @@ DIAGNOSTIC_MESSAGES = {
     "review_persistence_failed": "Market 保存验证结果失败，请稍后重新读取",
     "verification_error": "自动检查执行异常，请稍后重试",
 }
+
+EVIDENCE_CONTRACT_DIAGNOSTICS = frozenset({
+    "workflow_not_standard",
+    "workflow_evidence_missing",
+    "workflow_evidence_invalid",
+    "workflow_evidence_mismatch",
+})
 
 
 @dataclass(frozen=True)
@@ -336,6 +347,8 @@ class ReviewCheckMatrixService:
         diagnostic_code = (
             candidate.job.diagnostic_code if candidate.job is not None else None
         )
+        if diagnostic_code is None and evidence is not None:
+            diagnostic_code = evidence.diagnostic_code
         if diagnostic_code is None and conclusion == ReviewCheckConclusion.FAILED:
             diagnostic_code = "workflow_failed"
         if diagnostic_code is None and conclusion == ReviewCheckConclusion.ERROR:

@@ -417,6 +417,59 @@ async def test_publish_from_release_version_already_exists(
     assert second.json()["code"] == "version_already_exists"
 
 
+async def test_yanked_release_cannot_be_republished_and_skips_github(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mock_github_release,
+    make_plugin,
+):
+    """撤回保留不可变版本事实；同一 Release 必须改用新版本号。"""
+    author = await create_test_user(
+        db_session,
+        "yanked_republish_author",
+        "yanked-republish@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/yanked-republish/release-plugin",
+    )
+    token = await login(client, author.username)
+    headers = {"Authorization": f"Bearer {token}"}
+    release_url, _ = mock_github_release(
+        asset_bytes=build_zip_with_metadata(b"v0.2.0"),
+        tag="v0.2.0",
+        owner="yanked-republish",
+        repo="release-plugin",
+    )
+
+    published = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+        headers=headers,
+        json={"release_url": release_url, "channel": "stable"},
+    )
+    assert published.status_code == 201, published.text
+
+    yanked = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/{published.json()['id']}/yank",
+        headers=headers,
+        json={"reason": "包文件打包不正确"},
+    )
+    assert yanked.status_code == 200, yanked.text
+    respx.calls.reset()
+
+    republish = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+        headers=headers,
+        json={"release_url": release_url, "channel": "stable"},
+    )
+
+    assert republish.status_code == 409
+    assert republish.json()["code"] == "version_yanked_cannot_republish"
+    assert "v0.2.0" in republish.json()["detail"]
+    assert "新版本号" in republish.json()["detail"]
+    assert len(respx.calls) == 0
+
+
 async def test_committed_publish_retry_does_not_contact_github(
     client: AsyncClient,
     db_session: AsyncSession,

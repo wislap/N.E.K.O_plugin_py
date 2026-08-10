@@ -61,6 +61,7 @@ from app.services.review_approval_policy import (
     review_approval_policy,
 )
 from app.services.review_check_matrix import (
+    EVIDENCE_CONTRACT_DIAGNOSTICS,
     ReviewCheckMatrixService,
     review_check_matrix_service,
 )
@@ -1463,10 +1464,27 @@ class SubmissionReviewService:
                 description="这是平台检查异常，需要审核员重新运行检查。",
                 automated_check=summary,
             )
-        if any(
-            row.required and row.conclusion == ReviewCheckConclusion.FAILED
-            for row in checks
-        ):
+        failed_check = next(
+            (
+                row
+                for row in checks
+                if row.required and row.conclusion == ReviewCheckConclusion.FAILED
+            ),
+            None,
+        )
+        if failed_check is not None:
+            if failed_check.diagnostic_code in EVIDENCE_CONTRACT_DIAGNOSTICS:
+                return ReviewProgress(
+                    phase="author_action",
+                    next_actor="author",
+                    title="标准验证接入不完整",
+                    description=(
+                        failed_check.diagnostic_message
+                        or "当前 Actions 没有提供 Market 可校验的标准验证证据。"
+                    ),
+                    diagnostic_code=failed_check.diagnostic_code,
+                    automated_check=summary,
+                )
             return ReviewProgress(
                 phase="author_action",
                 next_actor="author",

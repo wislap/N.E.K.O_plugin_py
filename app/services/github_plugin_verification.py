@@ -27,7 +27,9 @@ class PluginVerificationState(str, enum.Enum):
 
 
 class PluginVerificationContractError(ValueError):
-    pass
+    def __init__(self, message: str, *, diagnostic_code: str) -> None:
+        super().__init__(message)
+        self.diagnostic_code = diagnostic_code
 
 
 @dataclass(frozen=True)
@@ -207,19 +209,6 @@ class GitHubPluginVerificationProvider:
                 diagnostic_code="workflow_running",
                 retryable=True,
             )
-        if run.get("conclusion") != "success":
-            conclusion = str(run.get("conclusion"))
-            return PluginVerificationResult(
-                state=PluginVerificationState.FAILED,
-                commit_sha=commit_sha,
-                run_id=run_id,
-                run_attempt=run_attempt,
-                details_url=details_url,
-                failure_reason=(
-                    f"GitHub Actions verification concluded: {conclusion}"
-                ),
-                completed_at=self._completed_at(run),
-            )
         run_response = client.get(
             f"/repos/{owner}/{repository}/actions/runs/{run_id}"
         )
@@ -243,6 +232,23 @@ class GitHubPluginVerificationProvider:
                 run_attempt=run_attempt,
                 details_url=str(run.get("html_url") or "") or None,
                 failure_reason="workflow did not call the standard N.E.K.O verifier",
+                diagnostic_code="workflow_not_standard",
+                completed_at=self._completed_at(run),
+            )
+        verifier_revision = str(verifier["sha"]).lower()
+        if run.get("conclusion") != "success":
+            conclusion = str(run.get("conclusion"))
+            return PluginVerificationResult(
+                state=PluginVerificationState.FAILED,
+                commit_sha=commit_sha,
+                run_id=run_id,
+                run_attempt=run_attempt,
+                details_url=details_url,
+                verifier_revision=verifier_revision,
+                failure_reason=(
+                    f"GitHub Actions verification concluded: {conclusion}"
+                ),
+                diagnostic_code="workflow_failed",
                 completed_at=self._completed_at(run),
             )
         try:
@@ -262,8 +268,8 @@ class GitHubPluginVerificationProvider:
                 details_url=str(run.get("html_url") or "") or None,
                 completed_at=self._completed_at(run),
                 failure_reason=str(error),
+                diagnostic_code=error.diagnostic_code,
             )
-        verifier_revision = str(verifier["sha"]).lower()
         if not self._matches_evidence(
             evidence,
             plugin_id=plugin_id,
@@ -280,6 +286,7 @@ class GitHubPluginVerificationProvider:
                 details_url=str(run.get("html_url") or "") or None,
                 completed_at=self._completed_at(run),
                 failure_reason="GitHub Actions verification evidence is invalid",
+                diagnostic_code="workflow_evidence_mismatch",
             )
         return PluginVerificationResult(
             state=PluginVerificationState.PASSED,
@@ -316,7 +323,8 @@ class GitHubPluginVerificationProvider:
         )
         if artifact is None:
             raise PluginVerificationContractError(
-                "standard verification evidence artifact is missing"
+                "standard verification evidence artifact is missing",
+                diagnostic_code="workflow_evidence_missing",
             )
         archive = bytearray()
         with client.stream("GET", str(artifact["archive_download_url"])) as download:
@@ -324,23 +332,27 @@ class GitHubPluginVerificationProvider:
             for chunk in download.iter_bytes():
                 if len(archive) + len(chunk) > self.max_evidence_archive_bytes:
                     raise PluginVerificationContractError(
-                        "verification evidence artifact is too large"
+                        "verification evidence artifact is too large",
+                        diagnostic_code="workflow_evidence_invalid",
                     )
                 archive.extend(chunk)
         try:
             with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
                 if bundle.getinfo("market-evidence.json").file_size > 64 * 1024:
                     raise PluginVerificationContractError(
-                        "verification evidence payload is too large"
+                        "verification evidence payload is too large",
+                        diagnostic_code="workflow_evidence_invalid",
                     )
                 payload = json.loads(bundle.read("market-evidence.json"))
         except (KeyError, OSError, ValueError, zipfile.BadZipFile) as error:
             raise PluginVerificationContractError(
-                "verification evidence artifact is invalid"
+                "verification evidence artifact is invalid",
+                diagnostic_code="workflow_evidence_invalid",
             ) from error
         if not isinstance(payload, dict):
             raise PluginVerificationContractError(
-                "verification evidence artifact is invalid"
+                "verification evidence artifact is invalid",
+                diagnostic_code="workflow_evidence_invalid",
             )
         return payload
 
@@ -494,4 +506,5 @@ class GitHubActionReviewRunner:
             completed_at=result.completed_at,
             details_url=result.details_url,
             check_id=PLUGIN_VERIFY_CHECK_ID,
+            diagnostic_code=getattr(result, "diagnostic_code", None),
         )

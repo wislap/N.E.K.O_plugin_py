@@ -427,6 +427,7 @@ class ReviewJobService:
                 evidence_run_id=evidence.id,
                 check_id=job.check_id,
                 status=report.status,
+                diagnostic_code=report.diagnostic_code,
             )
             await db.commit()
         except Exception:

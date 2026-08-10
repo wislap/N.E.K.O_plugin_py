@@ -408,6 +408,7 @@ class ReviewProgress(BaseModel):
     next_actor: ReviewProgressActor
     title: str
     description: str
+    diagnostic_code: str | None = None
     automated_check: ReviewProgressAutomatedCheck | None = None
 
 

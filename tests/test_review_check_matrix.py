@@ -137,6 +137,65 @@ async def test_check_matrix_exposes_required_github_verification_before_and_afte
     assert queued.json()["checks"][0]["next_retry_at"] == retry_at.isoformat() + "Z"
 
 
+async def test_check_matrix_uses_completed_evidence_diagnostic_instead_of_guessing(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session, "diagnostic_matrix_owner", "diagnostic-matrix@example.com"
+    )
+    reviewer = await create_test_user(
+        db_session, "diagnostic_matrix_reviewer", "diagnostic-reviewer@example.com"
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client, owner="diagnostic_matrix_owner", slug="diagnostic_matrix"
+    )
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None
+    await ReviewEvidenceService().record_completed_report(
+        db_session,
+        snapshot=snapshot,
+        report=ReviewEvidenceReport(
+            source=ReviewEvidenceSource.DETERMINISTIC,
+            provider="github-actions",
+            external_run_id="322:1",
+            commit_sha="a" * 40,
+            status=ReviewEvidenceStatus.FAILED,
+            config_version="neko-verifier:github-actions",
+            completed_at=datetime(2026, 8, 9, 14, 8, tzinfo=UTC),
+            details_url="https://github.com/alice/demo/actions/runs/322",
+            diagnostic_code="workflow_not_standard",
+        ),
+    )
+
+    response = await client.get(
+        f"/api/v1/admin/review/submissions/{submission_id}"
+        f"/snapshots/{snapshot_id}/check-matrix",
+        headers=auth("diagnostic_matrix_reviewer"),
+    )
+
+    assert response.status_code == 200
+    check = response.json()["checks"][0]
+    assert check["conclusion"] == "failed"
+    assert check["diagnostic_code"] == "workflow_not_standard"
+    assert check["diagnostic_message"] == (
+        "Workflow 已运行，但没有调用 N.E.K.O 标准验证器"
+    )
+    gate = await client.get(
+        f"/api/v1/admin/review/submissions/{submission_id}/approval-gate",
+        headers=auth("diagnostic_matrix_reviewer"),
+    )
+    assert gate.status_code == 200
+    blocker = gate.json()["blockers"][0]
+    assert blocker == {
+        "code": "required_check_failed:plugin.verify",
+        "message": "Workflow 已运行，但没有调用 N.E.K.O 标准验证器",
+        "count": None,
+        "overrideable": False,
+    }
+
+
 async def test_unknown_check_cannot_be_enqueued(
     client: AsyncClient,
     db_session: AsyncSession,

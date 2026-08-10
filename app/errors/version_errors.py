@@ -23,6 +23,7 @@ ERROR_CODE_TO_HTTP: dict[str, int] = {
     "release_publish_failed": 502,
     "version_already_exists": 409,
     "version_already_yanked": 409,
+    "version_yanked_cannot_republish": 409,
     "latest_version_not_found": 404,
     "invalid_channel": 400,
 }

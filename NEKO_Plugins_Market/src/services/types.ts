@@ -308,6 +308,9 @@ export interface VersionReleaseCandidate {
   prerelease: boolean;
   asset_names: string[];
   has_package_asset: boolean;
+  publication_state: "available" | "published" | "yanked";
+  existing_version_id: number | null;
+  yanked_reason: string | null;
 }
 
 export interface VersionYankRequest {

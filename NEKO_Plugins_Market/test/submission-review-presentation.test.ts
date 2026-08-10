@@ -209,6 +209,53 @@ test("author check cards assign GitHub verification states to the real owner", (
   assert.match(failed.guidance, /提交新的 commit/);
 });
 
+test("a green custom workflow is presented as a trust-contract problem", () => {
+  const presentation = presentVerificationCheck({
+    check_id: "plugin.verify",
+    plugin_id: "store_search",
+    execution_state: "idle",
+    conclusion: "failed",
+    finding_count: 0,
+    diagnostic_code: "workflow_not_standard",
+    diagnostic_message: "Workflow 已运行，但没有调用 N.E.K.O 标准验证器",
+  });
+
+  assert.equal(presentation.reviewTitle, "Actions 已运行，但不是 Market 标准验证");
+  assert.equal(presentation.nextActorLabel, "下一步：作者接入标准验证 job");
+  assert.equal(presentation.findingSummary, "验证契约异常（不是代码扫描失败）");
+  assert.equal(presentation.refreshRequiresRevision, true);
+  assert.deepEqual(presentation.actionSteps, [
+    "在现有 verify.yml 中新增或替换 market_verify job；保留已有自定义 jobs",
+    "push 新 commit，并等待 Verify N.E.K.O Plugin 运行完成",
+    "回到原申请提交绑定新 commit 的 Revision，再重新读取验证状态",
+  ]);
+  assert.match(
+    presentation.workflowTemplate ?? "",
+    /uses: Project-N-E-K-O\/N\.E\.K\.O\/.github\/workflows\/plugin-market-verify\.yml@main/,
+  );
+  assert.match(presentation.workflowTemplate ?? "", /plugin-id: store_search/);
+  assert.doesNotMatch(
+    `${presentation.reviewTitle} ${presentation.guidance} ${presentation.summary}`,
+    /Actions 验证未通过|查看日志并修复|0 项问题/,
+  );
+
+  const listProgress = presentSubmissionReviewProgress({
+    phase: "author_action",
+    next_actor: "author",
+    title: "标准验证接入不完整",
+    description: "Workflow 已运行，但没有调用 N.E.K.O 标准验证器",
+    diagnostic_code: "workflow_not_standard",
+    automated_check: {
+      execution_state: "idle",
+      conclusion: "failed",
+      finding_count: 0,
+    },
+  });
+  assert.equal(listProgress.title, presentation.reviewTitle);
+  assert.match(listProgress.guidance, /标准验证器/);
+  assert.doesNotMatch(listProgress.guidance, /修复代码/);
+});
+
 test("author check cards distinguish repository setup from Market API failures", () => {
   const cases = [
     ["workflow_disabled", "下一步：审核员人工审核"],

@@ -157,6 +157,7 @@ def test_review_evidence_migration_upgrades_and_downgrades(tmp_path: Path):
     assert "diagnostic_code" in job_columns
     assert "details_url" in job_columns
     assert "check_id" in evidence_columns
+    assert "diagnostic_code" in evidence_columns
     assert job_indexes["ix_plugin_review_jobs_evidence_run_id"] == 0
     assert migrated_job_check == ("python.ruff",)
     assert migrated_evidence_check == ("python.ruff",)

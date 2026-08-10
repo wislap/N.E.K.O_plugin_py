@@ -16,6 +16,7 @@
     "src/lib/notification-dismissal.ts",
     "src/lib/plugin-list-state.ts",
     "src/lib/repository-preview-presentation.ts",
+    "src/lib/release-candidate-presentation.ts",
     "src/lib/version-verification-presentation.ts",
     "src/admin/reviewWorkspaceSelection.ts",
     "src/lib/review-progress.ts",

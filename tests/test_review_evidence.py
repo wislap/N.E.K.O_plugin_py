@@ -1,12 +1,17 @@
+import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.plugin_submission import PluginSubmissionSnapshot, ReviewCommentSeverity
-from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
+from app.models.review_evidence import (
+    ReviewEvidenceRun,
+    ReviewEvidenceSource,
+    ReviewEvidenceStatus,
+)
 from app.services.review_evidence_service import (
     ReviewEvidenceConflictError,
     ReviewEvidenceFindingInput,
@@ -179,6 +184,137 @@ async def test_migrated_legacy_digest_remains_idempotent(
     )
 
     assert replayed.id == created.id
+
+
+async def test_pre_diagnostic_evidence_is_enriched_without_creating_a_new_run(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session, "legacy_diagnostic_owner", "legacy-diagnostic@example.com"
+    )
+    commit_sha = "e" * 40
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="legacy_diagnostic_owner",
+        slug="legacy_diagnostic_plugin",
+        commit_sha=commit_sha,
+    )
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None
+    service = ReviewEvidenceService()
+    original = deterministic_report(commit_sha)
+    created = await service.record_completed_report(
+        db_session, snapshot=snapshot, report=original
+    )
+
+    replayed = await service.record_completed_report(
+        db_session,
+        snapshot=snapshot,
+        report=replace(original, diagnostic_code="workflow_not_standard"),
+    )
+
+    assert replayed.id == created.id
+    assert replayed.diagnostic_code == "workflow_not_standard"
+
+
+async def test_existing_evidence_rejects_a_different_non_null_diagnostic(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session, "diagnostic_conflict_owner", "diag-conflict@example.com"
+    )
+    commit_sha = "8" * 40
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="diagnostic_conflict_owner",
+        slug="diagnostic_conflict_plugin",
+        commit_sha=commit_sha,
+    )
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None
+    service = ReviewEvidenceService()
+    report = replace(
+        deterministic_report(commit_sha),
+        diagnostic_code="workflow_not_standard",
+    )
+    await service.record_completed_report(db_session, snapshot=snapshot, report=report)
+
+    with pytest.raises(ReviewEvidenceConflictError):
+        await service.record_completed_report(
+            db_session,
+            snapshot=snapshot,
+            report=replace(report, diagnostic_code="workflow_failed"),
+        )
+
+
+async def test_two_sessions_cannot_backfill_different_evidence_diagnostics(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session, "diagnostic_race_owner", "diag-race@example.com"
+    )
+    commit_sha = "7" * 40
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="diagnostic_race_owner",
+        slug="diagnostic_race_plugin",
+        commit_sha=commit_sha,
+    )
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None
+    service = ReviewEvidenceService()
+    original = deterministic_report(commit_sha)
+    created = await service.record_completed_report(
+        db_session, snapshot=snapshot, report=original
+    )
+
+    sessions = async_sessionmaker(
+        db_session.bind,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+    both_loaded = asyncio.Event()
+    loaded_count = 0
+    loaded_lock = asyncio.Lock()
+
+    async def replay(diagnostic_code: str) -> str:
+        nonlocal loaded_count
+        async with sessions() as session:
+            stale_snapshot = await session.get(PluginSubmissionSnapshot, snapshot_id)
+            stale_evidence = await session.get(ReviewEvidenceRun, created.id)
+            assert stale_snapshot is not None
+            assert stale_evidence is not None
+            assert stale_evidence.diagnostic_code is None
+            async with loaded_lock:
+                loaded_count += 1
+                if loaded_count == 2:
+                    both_loaded.set()
+            await both_loaded.wait()
+            try:
+                await service.record_completed_report(
+                    session,
+                    snapshot=stale_snapshot,
+                    report=replace(original, diagnostic_code=diagnostic_code),
+                )
+            except ReviewEvidenceConflictError:
+                return "conflict"
+            return diagnostic_code
+
+    outcomes = await asyncio.gather(
+        replay("workflow_not_standard"),
+        replay("workflow_failed"),
+    )
+
+    assert outcomes.count("conflict") == 1
+    await db_session.refresh(created)
+    assert created.diagnostic_code in {
+        "workflow_not_standard",
+        "workflow_failed",
+    }
 
 
 async def test_evidence_rejects_a_report_for_a_different_commit(

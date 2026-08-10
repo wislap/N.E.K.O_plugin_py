@@ -535,6 +535,7 @@ async def test_unavailable_standard_workflow_degrades_to_manual_review(
         "next_actor": "reviewer",
         "title": "已降级为人工审核",
         "description": "插件仓库未提供当前 commit 的标准 Verify CI 结果；当前申请可以继续人工审核，但没有 GitHub Actions 验证背书。",
+        "diagnostic_code": None,
         "automated_check": {
             "execution_state": "idle",
             "conclusion": "error",

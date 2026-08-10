@@ -7,6 +7,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { VerificationDiagnosticGuide } from "@/components/review/VerificationDiagnosticGuide";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ReviewCheckMatrix } from "@/services/adminApi";
 
@@ -15,12 +16,14 @@ export function ReviewCheckMatrixPanel({
   isLoading,
   isError,
   pendingCheckId,
+  pluginId,
   onRun
 }: {
   matrix?: ReviewCheckMatrix;
   isLoading: boolean;
   isError: boolean;
   pendingCheckId: string | null;
+  pluginId?: string | null;
   onRun: (checkId: string) => void;
 }) {
   return (
@@ -42,14 +45,21 @@ export function ReviewCheckMatrixPanel({
           </div>
         )}
         {matrix?.checks.map((check) => {
-          const action = reviewCheckAction(check.execution_state, check.conclusion);
           const retry = reviewCheckRetryPresentation(check);
           const {
             diagnostic,
             verificationDegraded,
             execution,
             conclusion,
-          } = reviewCheckBadgePresentation(check);
+          } = reviewCheckBadgePresentation({
+            ...check,
+            plugin_id: pluginId ?? undefined,
+          });
+          const action = reviewCheckAction(
+            check.execution_state,
+            check.conclusion,
+            diagnostic.refreshRequiresRevision,
+          );
           const optionalVerification = check.check_id === "plugin.verify";
           const pending = pendingCheckId === check.check_id;
           return (
@@ -71,7 +81,7 @@ export function ReviewCheckMatrixPanel({
                   {check.waivable && <Badge variant="outline">可豁免</Badge>}
                 </div>
                 <div className="mt-2 text-xs text-muted-foreground">
-                  {check.finding_count} 项发现
+                  {diagnostic.findingSummary}
                   {check.config_version ? ` · ${check.config_version}` : ""}
                   {check.last_checked_at
                     ? ` · 上次读取 ${new Date(check.last_checked_at).toLocaleString()}`
@@ -82,7 +92,10 @@ export function ReviewCheckMatrixPanel({
                 <div className="mt-2 rounded-md border border-slate-500/20 bg-slate-500/5 p-2 text-sm">
                   <div>{diagnostic.summary}</div>
                   <div className="mt-1 text-xs font-medium">{diagnostic.nextActorLabel}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">{diagnostic.guidance}</div>
+                  <VerificationDiagnosticGuide
+                    presentation={diagnostic}
+                    className="mt-2"
+                  />
                   {check.details_url && (
                     <a
                       href={check.details_url}

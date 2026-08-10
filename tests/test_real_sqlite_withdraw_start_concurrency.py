@@ -37,6 +37,7 @@ CLOSED_PROGRESS = {
     "next_actor": "none",
     "title": "审核已结束",
     "description": "该申请已形成审核结论。",
+    "diagnostic_code": None,
     "automated_check": {
         "execution_state": "idle",
         "conclusion": None,
@@ -48,6 +49,7 @@ HUMAN_REVIEW_PROGRESS = {
     "next_actor": "reviewer",
     "title": "人工审核中",
     "description": "审核员正在检查当前快照和处理审核意见。",
+    "diagnostic_code": None,
     "automated_check": {
         "execution_state": "idle",
         "conclusion": None,

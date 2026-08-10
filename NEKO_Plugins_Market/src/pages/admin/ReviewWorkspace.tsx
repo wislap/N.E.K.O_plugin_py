@@ -615,6 +615,7 @@ export default function ReviewWorkspace() {
                 matrix={checkMatrixQuery.data}
                 isLoading={checkMatrixQuery.isLoading}
                 isError={checkMatrixQuery.isError}
+                pluginId={snapshot?.plugin_slug}
                 pendingCheckId={
                   mutations.enqueueReviewCheckJob.isPending
                     ? mutations.enqueueReviewCheckJob.variables?.checkId ?? null

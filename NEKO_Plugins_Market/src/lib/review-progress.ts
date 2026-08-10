@@ -3,6 +3,7 @@ export interface SubmissionReviewProgress {
   next_actor: "system" | "author" | "reviewer" | "none";
   title: string;
   description: string;
+  diagnostic_code?: string | null;
   automated_check?: {
     execution_state: "idle" | "queued" | "running";
     conclusion: "passed" | "failed" | "error" | "waived" | "stale" | null;

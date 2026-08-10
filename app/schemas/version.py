@@ -37,6 +37,9 @@ class VersionReleaseCandidate(BaseModel):
     prerelease: bool = False
     asset_names: List[str] = []
     has_package_asset: bool = False
+    publication_state: Literal["available", "published", "yanked"] = "available"
+    existing_version_id: Optional[int] = None
+    yanked_reason: Optional[str] = None
 
 
 class VersionYankRequest(BaseModel):

@@ -135,24 +135,40 @@ def test_provider_binds_standard_workflow_evidence_to_the_exact_run_attempt(
         assert result.failure_reason == (
             "GitHub Actions verification evidence is invalid"
         )
+        assert result.diagnostic_code == "workflow_evidence_mismatch"
 
 
 def test_provider_reports_a_completed_standard_workflow_failure():
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path.endswith("/actions/runs")
+        if request.url.path.endswith("/actions/runs"):
+            return httpx.Response(
+                200,
+                json={
+                    "workflow_runs": [
+                        {
+                            "id": 654,
+                            "path": ".github/workflows/verify.yml",
+                            "event": "push",
+                            "status": "completed",
+                            "conclusion": "failure",
+                            "head_sha": COMMIT,
+                            "html_url": "https://github.com/alice/n.e.k.o_plugin_demo/actions/runs/654",
+                            "updated_at": "2026-08-02T12:31:00Z",
+                        }
+                    ]
+                },
+            )
+        assert request.url.path.endswith("/actions/runs/654")
         return httpx.Response(
             200,
             json={
-                "workflow_runs": [
+                "referenced_workflows": [
                     {
-                        "id": 654,
-                        "path": ".github/workflows/verify.yml",
-                        "event": "push",
-                        "status": "completed",
-                        "conclusion": "failure",
-                        "head_sha": COMMIT,
-                        "html_url": "https://github.com/alice/n.e.k.o_plugin_demo/actions/runs/654",
-                        "updated_at": "2026-08-02T12:31:00Z",
+                        "path": (
+                            "Project-N-E-K-O/N.E.K.O/.github/workflows/"
+                            "plugin-market-verify.yml@refs/heads/main"
+                        ),
+                        "sha": VERIFIER_COMMIT,
                     }
                 ]
             },
@@ -172,8 +188,112 @@ def test_provider_reports_a_completed_standard_workflow_failure():
     assert result.state is PluginVerificationState.FAILED
     assert result.run_id == 654
     assert result.failure_reason == "GitHub Actions verification concluded: failure"
+    assert result.diagnostic_code == "workflow_failed"
     assert result.details_url.endswith("/actions/runs/654")
     assert result.completed_at == datetime(2026, 8, 2, 12, 31, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("conclusion", ["success", "failure"])
+def test_provider_identifies_a_custom_verify_workflow_as_nonstandard(
+    conclusion: str,
+):
+    """A green custom workflow is not trusted standard verification evidence."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/actions/runs"):
+            return httpx.Response(
+                200,
+                json={
+                    "workflow_runs": [
+                        {
+                            "id": 322,
+                            "run_attempt": 1,
+                            "path": ".github/workflows/verify.yml@main",
+                            "event": "push",
+                            "status": "completed",
+                            "conclusion": conclusion,
+                            "head_sha": COMMIT,
+                            "html_url": "https://github.com/alice/demo/actions/runs/322",
+                            "updated_at": "2026-08-09T14:08:17Z",
+                        }
+                    ]
+                },
+            )
+        assert request.url.path.endswith("/actions/runs/322")
+        return httpx.Response(200, json={"id": 322, "referenced_workflows": []})
+
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(handler),
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.FAILED
+    assert result.diagnostic_code == "workflow_not_standard"
+    assert result.failure_reason == (
+        "workflow did not call the standard N.E.K.O verifier"
+    )
+    assert result.details_url.endswith("/actions/runs/322")
+
+
+def test_provider_identifies_a_missing_standard_evidence_artifact():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/actions/runs"):
+            return httpx.Response(
+                200,
+                json={
+                    "workflow_runs": [
+                        {
+                            "id": 323,
+                            "run_attempt": 1,
+                            "path": ".github/workflows/verify.yml@main",
+                            "event": "push",
+                            "status": "completed",
+                            "conclusion": "success",
+                            "head_sha": COMMIT,
+                            "html_url": "https://github.com/alice/demo/actions/runs/323",
+                            "updated_at": "2026-08-09T14:09:17Z",
+                        }
+                    ]
+                },
+            )
+        if request.url.path.endswith("/actions/runs/323"):
+            return httpx.Response(
+                200,
+                json={
+                    "referenced_workflows": [
+                        {
+                            "path": (
+                                "Project-N-E-K-O/N.E.K.O/.github/workflows/"
+                                "plugin-market-verify.yml@refs/heads/main"
+                            ),
+                            "sha": VERIFIER_COMMIT,
+                        }
+                    ]
+                },
+            )
+        assert request.url.path.endswith("/actions/runs/323/artifacts")
+        return httpx.Response(200, json={"artifacts": []})
+
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(handler),
+    ).verify(
+        PluginVerificationTarget(
+            repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
+            commit_sha=COMMIT,
+            plugin_id="demo",
+        )
+    )
+
+    assert result.state is PluginVerificationState.FAILED
+    assert result.diagnostic_code == "workflow_evidence_missing"
+    assert result.failure_reason == (
+        "standard verification evidence artifact is missing"
+    )
 
 
 def test_provider_marks_github_server_errors_as_retryable():
@@ -299,36 +419,52 @@ def test_provider_does_not_let_an_older_success_hide_a_newer_active_run():
 
 
 def test_provider_does_not_let_an_older_success_hide_a_newer_failure():
-    result = GitHubPluginVerificationProvider(
-        transport=httpx.MockTransport(
-            lambda request: httpx.Response(
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/actions/runs/779"):
+            return httpx.Response(
                 200,
                 json={
-                    "workflow_runs": [
+                    "referenced_workflows": [
                         {
-                            "id": 779,
-                            "path": ".github/workflows/verify.yml@main",
-                            "event": "workflow_dispatch",
-                            "status": "completed",
-                            "conclusion": "failure",
-                            "head_sha": COMMIT,
-                            "html_url": "https://github.com/alice/demo/actions/runs/779",
-                            "updated_at": "2026-08-02T12:34:00Z",
-                        },
-                        {
-                            "id": 777,
-                            "path": ".github/workflows/verify.yml@main",
-                            "event": "push",
-                            "status": "completed",
-                            "conclusion": "success",
-                            "head_sha": COMMIT,
-                            "html_url": "https://github.com/alice/demo/actions/runs/777",
-                            "updated_at": "2026-08-02T12:32:00Z",
-                        },
+                            "path": (
+                                "Project-N-E-K-O/N.E.K.O/.github/workflows/"
+                                "plugin-market-verify.yml@refs/heads/main"
+                            ),
+                            "sha": VERIFIER_COMMIT,
+                        }
                     ]
                 },
             )
+        return httpx.Response(
+            200,
+            json={
+                "workflow_runs": [
+                    {
+                        "id": 779,
+                        "path": ".github/workflows/verify.yml@main",
+                        "event": "workflow_dispatch",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "head_sha": COMMIT,
+                        "html_url": "https://github.com/alice/demo/actions/runs/779",
+                        "updated_at": "2026-08-02T12:34:00Z",
+                    },
+                    {
+                        "id": 777,
+                        "path": ".github/workflows/verify.yml@main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "head_sha": COMMIT,
+                        "html_url": "https://github.com/alice/demo/actions/runs/777",
+                        "updated_at": "2026-08-02T12:32:00Z",
+                    },
+                ]
+            },
         )
+
+    result = GitHubPluginVerificationProvider(
+        transport=httpx.MockTransport(handler)
     ).verify(
         PluginVerificationTarget(
             repository_url="https://github.com/alice/n.e.k.o_plugin_demo",
@@ -340,6 +476,7 @@ def test_provider_does_not_let_an_older_success_hide_a_newer_failure():
     assert result.state is PluginVerificationState.FAILED
     assert result.run_id == 779
     assert result.failure_reason == "GitHub Actions verification concluded: failure"
+    assert result.diagnostic_code == "workflow_failed"
 
 
 def test_provider_waits_when_standard_workflow_has_not_run_for_commit():
@@ -556,6 +693,32 @@ def test_review_runner_turns_a_successful_run_into_plugin_verification_evidence(
     assert report.external_run_id == "321:2"
     assert report.status is ReviewEvidenceStatus.PASSED
     assert report.config_version == f"neko-verifier:{VERIFIER_COMMIT}"
+
+
+def test_review_runner_preserves_completed_failure_diagnostic_in_evidence():
+    class NonStandardProvider:
+        def verify(self, target):
+            return type("Result", (), {
+                "state": PluginVerificationState.FAILED,
+                "commit_sha": target.commit_sha,
+                "run_id": 322,
+                "run_attempt": 1,
+                "details_url": "https://github.com/alice/demo/actions/runs/322",
+                "verifier_revision": None,
+                "completed_at": datetime(2026, 8, 9, 14, 8, tzinfo=UTC),
+                "failure_reason": "workflow did not call the standard verifier",
+                "diagnostic_code": "workflow_not_standard",
+                "retryable": False,
+            })()
+
+    report = GitHubActionReviewRunner(provider=NonStandardProvider()).run(
+        ReviewTarget(1, 2, "https://github.com/alice/demo", COMMIT),
+        external_run_id="ignored-worker-attempt",
+    )
+
+    assert report.status is ReviewEvidenceStatus.FAILED
+    assert report.external_run_id == "322:1"
+    assert report.diagnostic_code == "workflow_not_standard"
 
 
 def test_review_runner_retries_while_the_workflow_is_not_complete():

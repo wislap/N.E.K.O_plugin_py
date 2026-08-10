@@ -22,6 +22,8 @@ export const VERSION_ERROR_MESSAGES: Record<string, string> = {
   release_publish_failed: "拉取或处理 release 失败，请稍后重试",
   version_already_exists: "该版本号已存在",
   version_already_yanked: "该版本已被撤回",
+  version_yanked_cannot_republish:
+    "该版本已撤回且不可重新发布，请修复后在 GitHub 创建新版本号",
   latest_version_not_found: "该插件在此 channel 暂无可用版本",
   invalid_channel: "不支持的 channel"
 };

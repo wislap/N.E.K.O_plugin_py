@@ -21,6 +21,11 @@ import {
 } from "@/components/ui/select";
 import { getVersionErrorMessage, versionsApi } from "@/services/versions";
 import { reportError } from "@/lib/error-reporting";
+import {
+  availablePackageReleases,
+  presentReleaseCandidate,
+  selectDefaultReleaseCandidate,
+} from "@/lib/release-candidate-presentation";
 import type { VersionReleaseCandidate } from "@/services/types";
 
 const RELEASE_URL_PATTERN =
@@ -49,6 +54,10 @@ export function PublishFromReleaseDialog({
   const [validationError, setValidationError] = useState("");
 
   const packageCandidates = candidates.filter((item) => item.has_package_asset);
+  const availableCandidates = availablePackageReleases(candidates);
+  const unavailableCandidates = packageCandidates.filter(
+    (item) => item.publication_state !== "available",
+  );
 
   function reset() {
     setReleaseUrl("");
@@ -67,12 +76,17 @@ export function PublishFromReleaseDialog({
     try {
       const items = await versionsApi.releaseCandidates(pluginId);
       setCandidates(items);
-      const firstPackageRelease = items.find((item) => item.has_package_asset);
+      const firstPackageRelease = selectDefaultReleaseCandidate(items);
       if (firstPackageRelease) {
         setReleaseUrl(firstPackageRelease.release_url);
         if (firstPackageRelease.prerelease) {
           setChannel("beta");
         }
+      } else if (items.some((item) => item.has_package_asset)) {
+        setReleaseUrl("");
+        setCandidateError(
+          "包含插件包资产的 Release 均已发布或撤回，请在 GitHub 创建新版本号。",
+        );
       } else if (items.length > 0) {
         setCandidateError("找到了 GitHub Release，但没有包含 .neko-plugin / .neko-bundle 的资产。");
       } else {
@@ -165,7 +179,7 @@ export function PublishFromReleaseDialog({
             <Label htmlFor="release_url">GitHub Release URL</Label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Select
-                value={packageCandidates.find((item) => item.release_url === releaseUrl)?.release_url ?? ""}
+                value={availableCandidates.find((item) => item.release_url === releaseUrl)?.release_url ?? ""}
                 onValueChange={(value) => {
                   const selected = candidates.find((item) => item.release_url === value);
                   setReleaseUrl(value);
@@ -181,11 +195,18 @@ export function PublishFromReleaseDialog({
                   />
                 </SelectTrigger>
                 <SelectContent>
-                  {packageCandidates.map((item) => (
-                    <SelectItem key={item.release_url} value={item.release_url}>
-                      {item.tag_name}{item.prerelease ? "（beta）" : ""}
-                    </SelectItem>
-                  ))}
+                  {packageCandidates.map((item) => {
+                    const presentation = presentReleaseCandidate(item);
+                    return (
+                      <SelectItem
+                        key={item.release_url}
+                        value={item.release_url}
+                        disabled={presentation.disabled}
+                      >
+                        {presentation.label}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
               <Button
@@ -210,11 +231,19 @@ export function PublishFromReleaseDialog({
             {candidateError && (
               <p className="text-xs text-amber-300">{candidateError}</p>
             )}
-            {packageCandidates.length > 0 && !candidateError && (
+            {availableCandidates.length > 0 && !candidateError && (
               <p className="text-xs text-slate-500">
-                已自动读取 {packageCandidates.length} 个包含插件包资产的 GitHub Release，可直接选择或手动修改 URL。
+                已自动读取 {availableCandidates.length} 个尚可发布的 GitHub Release，可直接选择或手动修改 URL。
               </p>
             )}
+            {unavailableCandidates.map((item) => {
+              const presentation = presentReleaseCandidate(item);
+              return (
+                <p key={item.release_url} className="text-xs text-slate-500">
+                  {presentation.label}：{presentation.guidance}
+                </p>
+              );
+            })}
             {validationError && (
               <p className="text-xs text-red-400">{validationError}</p>
             )}

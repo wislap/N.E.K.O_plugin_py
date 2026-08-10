@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
 import logging
 from typing import List, Literal, Optional
 
@@ -35,7 +37,15 @@ logger = logging.getLogger(__name__)
 
 ALLOWED_CHANNELS = ("stable", "beta")
 ChannelLiteral = Literal["stable", "beta"]
+PublicationStateLiteral = Literal["available", "published", "yanked"]
 _HEX_CHARS = frozenset("0123456789abcdef")
+
+
+@dataclass(frozen=True)
+class ReleasePublicationState:
+    publication_state: PublicationStateLiteral
+    existing_version_id: int | None = None
+    yanked_reason: str | None = None
 
 
 def _is_valid_package_sha256(value: str | None) -> bool:
@@ -66,6 +76,36 @@ def _ensure_channel_valid(channel: str) -> None:
         )
 
 
+def _existing_version_conflict(
+    *,
+    version_name: str,
+    yanked_at: datetime | None,
+    active_message: str,
+) -> VersionDomainError:
+    if yanked_at is not None:
+        return VersionDomainError(
+            "version_yanked_cannot_republish",
+            f"v{version_name} 已撤回且不可重新发布；请修复后创建新版本号",
+        )
+    return VersionDomainError("version_already_exists", active_message)
+
+
+def _normalized_tag_release_url(
+    *,
+    release_url: str | None,
+    plugin_repo_url: str,
+) -> str | None:
+    if not release_url:
+        return None
+    try:
+        return parse_release_reference(
+            release_url=release_url,
+            plugin_repo_url=plugin_repo_url,
+        ).normalized_tag_url
+    except ReleaseFetchError:
+        return None
+
+
 async def _serialize_plugin_write(db: AsyncSession, plugin_id: int) -> None:
     """Serialize one plugin's version transition at the write boundary."""
     bind = db.get_bind()
@@ -89,6 +129,52 @@ class VersionService:
     @staticmethod
     async def get_version_by_id(db: AsyncSession, version_id: int) -> Optional[Version]:
         return await db.get(Version, version_id)
+
+    @staticmethod
+    async def get_release_publication_states(
+        db: AsyncSession,
+        plugin: Plugin,
+        release_urls: list[str],
+    ) -> dict[str, ReleasePublicationState]:
+        """Classify tag releases without changing immutable version facts."""
+        existing_rows = (
+            await db.execute(
+                select(
+                    Version.id,
+                    Version.release_url,
+                    Version.yanked_at,
+                    Version.yanked_reason,
+                ).where(
+                    Version.plugin_id == plugin.id,
+                    Version.release_url.is_not(None),
+                )
+            )
+        ).all()
+        existing_by_release: dict[str, ReleasePublicationState] = {}
+        for version_id, release_url, yanked_at, yanked_reason in existing_rows:
+            normalized_url = _normalized_tag_release_url(
+                release_url=release_url,
+                plugin_repo_url=plugin.repo_url,
+            )
+            if normalized_url is None:
+                continue
+            existing_by_release[normalized_url] = ReleasePublicationState(
+                publication_state="yanked" if yanked_at is not None else "published",
+                existing_version_id=version_id,
+                yanked_reason=yanked_reason if yanked_at is not None else None,
+            )
+
+        states: dict[str, ReleasePublicationState] = {}
+        for release_url in release_urls:
+            normalized_url = _normalized_tag_release_url(
+                release_url=release_url,
+                plugin_repo_url=plugin.repo_url,
+            )
+            states[release_url] = existing_by_release.get(
+                normalized_url or "",
+                ReleasePublicationState(publication_state="available"),
+            )
+        return states
 
 
     @staticmethod
@@ -189,23 +275,29 @@ class VersionService:
         )
         requested_release_url = requested_reference.normalized_tag_url
         if requested_release_url is not None:
-            existing_query = select(Version.release_url).where(
+            existing_query = select(
+                Version.version,
+                Version.release_url,
+                Version.yanked_at,
+            ).where(
                 Version.plugin_id == plugin_id,
                 Version.release_url.is_not(None),
             )
-            existing_release_urls = (await db.execute(existing_query)).scalars()
-            for existing_release_url in existing_release_urls:
-                try:
-                    existing_reference = parse_release_reference(
-                        release_url=existing_release_url,
-                        plugin_repo_url=plugin_repo_url,
-                    )
-                except ReleaseFetchError:
-                    continue
-                if existing_reference.normalized_tag_url == requested_release_url:
-                    raise VersionDomainError(
-                        "version_already_exists",
-                        "该 GitHub Release 已发布",
+            existing_versions = (await db.execute(existing_query)).all()
+            for (
+                existing_version_name,
+                existing_release_url,
+                existing_yanked_at,
+            ) in existing_versions:
+                existing_normalized_url = _normalized_tag_release_url(
+                    release_url=existing_release_url,
+                    plugin_repo_url=plugin_repo_url,
+                )
+                if existing_normalized_url == requested_release_url:
+                    raise _existing_version_conflict(
+                        version_name=existing_version_name,
+                        yanked_at=existing_yanked_at,
+                        active_message="该 GitHub Release 已发布",
                     )
 
         fetcher = fetcher or ReleaseFetcher()
@@ -220,16 +312,17 @@ class VersionService:
         try:
             async with commit_or_rollback(db):
                 await _serialize_plugin_write(db, plugin_id)
-                existing_version_id = await db.scalar(
-                    select(Version.id).where(
+                existing_version = await db.scalar(
+                    select(Version).where(
                         Version.plugin_id == plugin_id,
                         Version.version == resolved.release_tag,
                     )
                 )
-                if existing_version_id is not None:
-                    raise VersionDomainError(
-                        "version_already_exists",
-                        f"该版本号 {resolved.release_tag} 已存在",
+                if existing_version is not None:
+                    raise _existing_version_conflict(
+                        version_name=existing_version.version,
+                        yanked_at=existing_version.yanked_at,
+                        active_message=f"该版本号 {resolved.release_tag} 已存在",
                     )
 
                 # 1) 把同 plugin + 同 channel 的旧 latest 置 false
@@ -268,22 +361,23 @@ class VersionService:
         except IntegrityError as exc:
             # commit_or_rollback has already rolled back, so verify the domain
             # fact before translating a database error into a public conflict.
-            duplicate_version_id = await db.scalar(
-                select(Version.id).where(
+            duplicate_version = await db.scalar(
+                select(Version).where(
                     Version.plugin_id == plugin_id,
                     Version.version == resolved.release_tag,
                 )
             )
-            if duplicate_version_id is not None:
+            if duplicate_version is not None:
                 logger.info(
                     "version.publish_from_release outcome=failed plugin_id=%s "
                     "actor_id=%s release_url=%s channel=%s "
                     "error_kind=duplicate_version",
                     plugin_id, actor_id, release_url, channel,
                 )
-                raise VersionDomainError(
-                    "version_already_exists",
-                    f"该版本号 {resolved.release_tag} 已存在",
+                raise _existing_version_conflict(
+                    version_name=duplicate_version.version,
+                    yanked_at=duplicate_version.yanked_at,
+                    active_message=f"该版本号 {resolved.release_tag} 已存在",
                 ) from exc
 
             logger.exception(

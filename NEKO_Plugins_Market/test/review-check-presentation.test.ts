@@ -43,6 +43,13 @@ test("only active checks disable their per-row run action", () => {
     label: "重新读取验证状态",
     disabled: false
   });
+  assert.deepEqual(
+    reviewCheckAction("idle", "failed", true),
+    {
+      label: "等待作者提交新 Revision",
+      disabled: true
+    }
+  );
 });
 
 test("scheduled and running retries show finite attempt progress", () => {

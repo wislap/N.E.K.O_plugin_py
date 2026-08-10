@@ -47,6 +47,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ReviewFindingDiffPanel } from "@/components/review/ReviewFindingDiffPanel";
+import { VerificationDiagnosticGuide } from "@/components/review/VerificationDiagnosticGuide";
 import {
   getErrorMessage,
   notifySuccess,
@@ -208,6 +209,10 @@ function codingAgentContext(
   workspace: SubmissionWorkspace,
   check: SubmissionReviewCheck,
 ) {
+  const presentation = presentVerificationCheck({
+    ...check,
+    plugin_id: workspace.submission.current_snapshot?.plugin_slug,
+  });
   const run = workspace.automated_review.evidence?.runs
     .filter((item) => item.check_id === check.check_id)
     .sort(
@@ -221,6 +226,12 @@ function codingAgentContext(
     `Commit：${workspace.submission.current_snapshot?.resolved_commit ?? "-"}`,
     `检查：${check.label}`,
     `诊断：${check.diagnostic_message ?? "请查看结构化问题"}`,
+    ...presentation.actionSteps.map(
+      (step, index) => `处理步骤 ${index + 1}：${step}`,
+    ),
+    ...(presentation.workflowTemplate
+      ? ["标准 Verify Workflow 模板：", presentation.workflowTemplate]
+      : []),
     ...(run?.findings ?? []).map(
       (finding) =>
         `${finding.target_path ?? "-"}${finding.start_line ? `:${finding.start_line}` : ""} ` +
@@ -1130,7 +1141,12 @@ function WorkspaceChecks({
     .sort(
       (a, b) => b.completed_at.localeCompare(a.completed_at) || b.id - a.id,
     )[0];
-  const presentation = selected ? presentVerificationCheck(selected) : null;
+  const presentation = selected
+    ? presentVerificationCheck({
+        ...selected,
+        plugin_id: workspace.submission.current_snapshot?.plugin_slug,
+      })
+    : null;
   const evidence = workspace.automated_review.evidence;
   const evidenceSourceRevision = workspace.revisions.find(
     (revision) => revision.snapshot.id === evidence?.source_snapshot_id,
@@ -1144,6 +1160,7 @@ function WorkspaceChecks({
   const canRetry =
     selected &&
     selected.execution_state === "idle" &&
+    !presentation?.refreshRequiresRevision &&
     ["submitted", "in_review"].includes(workspace.submission.status);
   return (
     <div className="min-w-0 space-y-5">
@@ -1232,30 +1249,36 @@ function WorkspaceChecks({
       ) : (
         <div className="grid min-h-[420px] min-w-0 gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
           <div className="space-y-2">
-            {visible.map((check) => (
-              <button
-                key={check.check_id}
-                type="button"
-                onClick={() => setSelectedId(check.check_id)}
-                className={`w-full rounded-xl border p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60 ${selected?.check_id === check.check_id ? "border-blue-400/40 bg-blue-400/[0.06]" : "border-slate-800 bg-[#151524] hover:border-slate-700"}`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-slate-100">
-                    {check.label}
-                  </span>
-                  <span className={`text-xs ${checkTone(check)}`}>
-                    {presentVerificationCheck(check).conclusionLabel}
-                  </span>
-                </div>
-                <p className="mt-2 text-xs leading-5 text-slate-400">
-                  {presentVerificationCheck(check).summary}
-                </p>
-                <p className="mt-2 text-[11px] text-slate-600">
-                  {check.finding_count} 个代码问题 ·{" "}
-                  {check.required ? "审核必要项" : "可选增强"}
-                </p>
-              </button>
-            ))}
+            {visible.map((check) => {
+              const checkPresentation = presentVerificationCheck({
+                ...check,
+                plugin_id: workspace.submission.current_snapshot?.plugin_slug,
+              });
+              return (
+                <button
+                  key={check.check_id}
+                  type="button"
+                  onClick={() => setSelectedId(check.check_id)}
+                  className={`w-full rounded-xl border p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60 ${selected?.check_id === check.check_id ? "border-blue-400/40 bg-blue-400/[0.06]" : "border-slate-800 bg-[#151524] hover:border-slate-700"}`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-medium text-slate-100">
+                      {check.label}
+                    </span>
+                    <span className={`text-xs ${checkTone(check)}`}>
+                      {checkPresentation.conclusionLabel}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-slate-400">
+                    {checkPresentation.summary}
+                  </p>
+                  <p className="mt-2 text-[11px] text-slate-600">
+                    {checkPresentation.findingSummary} ·{" "}
+                    {check.required ? "审核必要项" : "可选增强"}
+                  </p>
+                </button>
+              );
+            })}
             {visible.length === 0 && (
               <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">
                 没有符合条件的检查
@@ -1312,12 +1335,15 @@ function WorkspaceChecks({
                 </div>
               ) : (
                 <div className="mt-5 rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-sm text-slate-500">
-                  当前结果没有结构化问题明细。
+                  {presentation.refreshRequiresRevision
+                    ? "这是验证契约问题，不是代码扫描失败，因此没有结构化代码问题明细。"
+                    : "当前结果没有结构化问题明细。"}
                 </div>
               )}
-              <p className="mt-5 text-sm leading-6 text-slate-500">
-                {presentation.guidance}
-              </p>
+              <VerificationDiagnosticGuide
+                presentation={presentation}
+                className="mt-5"
+              />
               <div className="mt-5 flex flex-wrap gap-2">
                 <Button
                   onClick={() =>

@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -52,6 +52,7 @@ class ReviewEvidenceReport:
     findings: tuple[ReviewEvidenceFindingInput, ...] = ()
     details_url: str | None = None
     check_id: str = PLUGIN_VERIFY_CHECK_ID
+    diagnostic_code: str | None = None
     # Ephemeral worker orchestration hint. It is intentionally excluded from
     # canonicalization, report digests, and persisted evidence.
     retryable: bool = False
@@ -105,6 +106,12 @@ class ReviewEvidenceService:
                     report_digest=self._report_digest(replay_report),
                 )
             ):
+                await self._enrich_diagnostic(
+                    db,
+                    existing=replayed,
+                    report=replay_report,
+                    commit=True,
+                )
                 return replayed
             raise ReviewEvidenceConflictError(
                 "external run id was already used for different evidence"
@@ -136,6 +143,12 @@ class ReviewEvidenceService:
                 raise ReviewEvidenceConflictError(
                     "external run id was already used for different evidence"
                 )
+            await self._enrich_diagnostic(
+                db,
+                existing=existing,
+                report=replay_report,
+                commit=False,
+            )
             return existing
 
         run = ReviewEvidenceRun(
@@ -147,6 +160,7 @@ class ReviewEvidenceService:
             commit_sha=canonical.commit_sha,
             status=canonical.status,
             config_version=canonical.config_version,
+            diagnostic_code=canonical.diagnostic_code,
             report_digest=report_digest,
             details_url=canonical.details_url,
             completed_at=canonical.completed_at.replace(tzinfo=None),
@@ -340,6 +354,55 @@ class ReviewEvidenceService:
             and source_target == current_target
         )
 
+    async def _enrich_diagnostic(
+        self,
+        db: AsyncSession,
+        *,
+        existing: ReviewEvidenceRun,
+        report: ReviewEvidenceReport,
+        commit: bool,
+    ) -> None:
+        """Backfill diagnostics on evidence written before diagnostics existed."""
+        if report.diagnostic_code is None:
+            return
+        desired_digest = self._report_digest(report)
+        if existing.diagnostic_code is not None:
+            if (
+                existing.diagnostic_code != report.diagnostic_code
+                or existing.report_digest != desired_digest
+            ):
+                raise ReviewEvidenceConflictError(
+                    "external run id was already used for different evidence"
+                )
+            return
+        previous_digest = existing.report_digest
+        result = await db.execute(
+            update(ReviewEvidenceRun)
+            .where(
+                ReviewEvidenceRun.id == existing.id,
+                ReviewEvidenceRun.diagnostic_code.is_(None),
+                ReviewEvidenceRun.report_digest == previous_digest,
+            )
+            .values(
+                diagnostic_code=report.diagnostic_code,
+                report_digest=desired_digest,
+            )
+            .execution_options(synchronize_session="fetch")
+        )
+        if result.rowcount != 1:
+            await db.refresh(existing)
+            if (
+                existing.diagnostic_code != report.diagnostic_code
+                or existing.report_digest != desired_digest
+            ):
+                raise ReviewEvidenceConflictError(
+                    "external run id was already used for different evidence"
+                )
+        if commit:
+            await db.commit()
+        else:
+            await db.flush()
+
     @staticmethod
     def _validate_report(
         snapshot: PluginSubmissionSnapshot,
@@ -400,10 +463,27 @@ class ReviewEvidenceService:
         )
 
     @staticmethod
+    def _pre_diagnostic_report_digests(
+        report: ReviewEvidenceReport,
+    ) -> set[str]:
+        """Digest shapes written before diagnostic codes became persistent."""
+        return {
+            ReviewEvidenceService._digest_payload(
+                ReviewEvidenceService._report_payload(
+                    report,
+                    include_check_id=include_check_id,
+                    include_diagnostic_code=False,
+                )
+            )
+            for include_check_id in (True, False)
+        }
+
+    @staticmethod
     def _report_payload(
         report: ReviewEvidenceReport,
         *,
         include_check_id: bool,
+        include_diagnostic_code: bool = True,
     ) -> dict[str, object]:
         payload = {
             "source": report.source.value,
@@ -428,6 +508,8 @@ class ReviewEvidenceService:
                 for finding in report.findings
             ],
         }
+        if include_diagnostic_code and report.diagnostic_code is not None:
+            payload["diagnostic_code"] = report.diagnostic_code
         if include_check_id:
             payload["check_id"] = report.check_id
         return payload
@@ -447,10 +529,33 @@ class ReviewEvidenceService:
     ) -> bool:
         if existing.check_id != report.check_id:
             return False
-        return existing.report_digest in {
-            report_digest,
-            ReviewEvidenceService._legacy_report_digest(report),
-        }
+        if (
+            existing.diagnostic_code is not None
+            and report.diagnostic_code is not None
+            and existing.diagnostic_code != report.diagnostic_code
+        ):
+            return False
+        compatible_reports = [report]
+        if report.diagnostic_code is None and existing.diagnostic_code is not None:
+            compatible_reports.append(
+                replace(report, diagnostic_code=existing.diagnostic_code)
+            )
+        compatible_digests = {report_digest}
+        for compatible_report in compatible_reports:
+            compatible_digests.add(
+                ReviewEvidenceService._legacy_report_digest(compatible_report)
+            )
+            if existing.diagnostic_code is None:
+                compatible_digests.update(
+                    ReviewEvidenceService._pre_diagnostic_report_digests(
+                        compatible_report
+                    )
+                )
+            else:
+                compatible_digests.add(
+                    ReviewEvidenceService._report_digest(compatible_report)
+                )
+        return existing.report_digest in compatible_digests
 
     def _canonicalize_report(self, report: ReviewEvidenceReport) -> ReviewEvidenceReport:
         if not isinstance(report.source, ReviewEvidenceSource):
@@ -468,6 +573,10 @@ class ReviewEvidenceService:
                 return None
             stripped = value.strip()
             return stripped or None
+
+        diagnostic_code = optional_text(report.diagnostic_code)
+        if diagnostic_code is not None and len(diagnostic_code) > 80:
+            raise ValueError("evidence diagnostic_code is too long")
 
         findings: list[ReviewEvidenceFindingInput] = []
         for finding in report.findings:
@@ -497,6 +606,7 @@ class ReviewEvidenceService:
             completed_at=report.completed_at.astimezone(UTC),
             findings=tuple(findings),
             details_url=optional_text(report.details_url),
+            diagnostic_code=diagnostic_code,
         )
 
 

@@ -18,6 +18,7 @@ async def record_deterministic_review_evidence(
     status: ReviewEvidenceStatus = ReviewEvidenceStatus.PASSED,
     external_run_id: str | None = None,
     findings: tuple[ReviewEvidenceFindingInput, ...] = (),
+    diagnostic_code: str | None = None,
 ) -> None:
     snapshot = await db.get(PluginSubmissionSnapshot, snapshot_id)
     assert snapshot is not None
@@ -33,5 +34,6 @@ async def record_deterministic_review_evidence(
             config_version="ruff-v1",
             completed_at=datetime(2026, 7, 19, 12, 0, tzinfo=UTC),
             findings=findings,
+            diagnostic_code=diagnostic_code,
         ),
     )

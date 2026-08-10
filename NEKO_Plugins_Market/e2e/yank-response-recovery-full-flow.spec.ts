@@ -56,6 +56,15 @@ type PluginVersion = {
   verification_status: string;
 };
 
+type ReleaseCandidate = {
+  tag_name: string;
+  release_url: string;
+  has_package_asset: boolean;
+  publication_state: "available" | "published" | "yanked";
+  existing_version_id: number | null;
+  yanked_reason: string | null;
+};
+
 type YankResponse = {
   yanked: PluginVersion;
   promoted: PluginVersion | null;
@@ -705,6 +714,59 @@ test("lost yank response converges to one yanked version and no latest after exp
       "committed yank transition",
     );
 
+    await test.step("publish dialog keeps the yanked release visible but unavailable", async () => {
+      const releaseCandidates = await apiJson<ReleaseCandidate[]>(
+        page,
+        "GET",
+        `/plugins/${pluginId}/versions/release-candidates`,
+      );
+      expect(
+        releaseCandidates.find((candidate) => candidate.release_url === releaseUrl),
+      ).toMatchObject({
+        tag_name: "v0.1.0",
+        has_package_asset: true,
+        publication_state: "yanked",
+        existing_version_id: versionId,
+        yanked_reason: yankReason,
+      });
+
+      const publishDialog = page.getByRole("dialog", { name: "发布新版本" });
+      try {
+        await page.getByRole("button", { name: "发布新版本" }).click();
+        await expect(publishDialog).toBeVisible();
+        await expect(
+          publishDialog.getByLabel("GitHub Release URL"),
+        ).toHaveValue("");
+        await expect(
+          publishDialog.getByText(
+            "包含插件包资产的 Release 均已发布或撤回，请在 GitHub 创建新版本号。",
+            { exact: true },
+          ),
+        ).toBeVisible();
+        await expect(
+          publishDialog.getByText(
+            `v0.1.0（已撤回，不可重发）：撤回原因：${yankReason}。请修复后在 GitHub 创建新版本号。`,
+            { exact: true },
+          ),
+        ).toBeVisible();
+
+        await publishDialog.getByRole("combobox").first().click();
+        const yankedOption = page.getByRole("option", {
+          name: "v0.1.0（已撤回，不可重发）",
+          exact: true,
+        });
+        await expect(yankedOption).toHaveAttribute("data-disabled", "");
+        await page.keyboard.press("Escape");
+        await publishDialog.getByRole("button", { name: "取消" }).click();
+        await expect(publishDialog).toBeHidden();
+      } finally {
+        if (await publishDialog.isVisible().catch(() => false)) {
+          await page.keyboard.press("Escape").catch(() => undefined);
+          await page.keyboard.press("Escape").catch(() => undefined);
+        }
+      }
+    });
+
     await test.step("management UI, public APIs, and SQLite expose one yanked version and no latest", async () => {
       const managementVersions = await apiJson<PluginVersion[]>(
         page,
@@ -1068,9 +1130,11 @@ test("lost yank response converges to one yanked version and no latest after exp
             );
             const body = await response.text();
             const alreadyClosed =
-              response.status() === 400 &&
-              (JSON.parse(body) as { detail?: string }).detail ===
-                "已关闭的申请不能撤回";
+              [400, 409].includes(response.status()) &&
+              [
+                "已关闭的申请不能撤回",
+                "申请状态已变化，已关闭的申请不能撤回",
+              ].includes((JSON.parse(body) as { detail?: string }).detail ?? "");
             if (response.status() !== 200 && !alreadyClosed) {
               throw new Error(
                 `expected 200 or already-closed 400, got ${response.status()}: ${body}`,

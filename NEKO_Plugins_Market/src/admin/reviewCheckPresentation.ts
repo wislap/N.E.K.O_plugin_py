@@ -60,10 +60,14 @@ export function reviewCheckBadgePresentation(
 
 export function reviewCheckAction(
   executionState: ReviewCheckExecutionState,
-  conclusion: ReviewCheckConclusion | null
+  conclusion: ReviewCheckConclusion | null,
+  refreshRequiresRevision = false,
 ) {
   if (executionState === "queued") return { label: "等待读取结果", disabled: true };
   if (executionState === "running") return { label: "正在读取结果", disabled: true };
+  if (refreshRequiresRevision) {
+    return { label: "等待作者提交新 Revision", disabled: true };
+  }
   return conclusion == null
     ? { label: "读取验证状态", disabled: false }
     : { label: "重新读取验证状态", disabled: false };

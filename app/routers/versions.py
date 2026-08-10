@@ -162,15 +162,24 @@ async def list_release_candidates(
             f"GitHub release 列表接口返回 {response.status_code}",
         )
 
+    release_items = response.json()
+    release_urls = [str(item.get("html_url") or "") for item in release_items]
+    publication_states = await VersionService.get_release_publication_states(
+        db,
+        plugin,
+        release_urls,
+    )
     candidates: list[VersionReleaseCandidate] = []
-    for item in response.json():
+    for item in release_items:
         assets = item.get("assets") or []
         asset_names = [str(asset.get("name") or "") for asset in assets]
+        release_url = str(item.get("html_url") or "")
+        publication = publication_states[release_url]
         candidates.append(
             VersionReleaseCandidate(
                 tag_name=str(item.get("tag_name") or ""),
                 name=item.get("name"),
-                release_url=str(item.get("html_url") or ""),
+                release_url=release_url,
                 published_at=item.get("published_at"),
                 draft=bool(item.get("draft")),
                 prerelease=bool(item.get("prerelease")),
@@ -179,6 +188,9 @@ async def list_release_candidates(
                     name.lower().endswith((".neko-plugin", ".neko-bundle"))
                     for name in asset_names
                 ),
+                publication_state=publication.publication_state,
+                existing_version_id=publication.existing_version_id,
+                yanked_reason=publication.yanked_reason,
             )
         )
     return [candidate for candidate in candidates if candidate.release_url and candidate.tag_name]

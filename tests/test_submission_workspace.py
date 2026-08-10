@@ -111,6 +111,37 @@ async def test_author_workspace_consolidates_current_review_state(
     assert revision_event["metadata"]["revision_number"] == 1
 
 
+async def test_author_workspace_exposes_the_evidence_contract_diagnostic(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "workspace_contract_owner",
+        "workspace-contract@example.com",
+    )
+    submitted = await create_submitted_review(client, owner.username)
+    await record_deterministic_review_evidence(
+        db_session,
+        submitted["current_snapshot_id"],
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="31363569747:1",
+        diagnostic_code="workflow_not_standard",
+    )
+
+    response = await client.get(
+        f"/api/v1/review/submissions/{submitted['id']}/workspace",
+        headers=auth(owner.username),
+    )
+
+    assert response.status_code == 200
+    workspace = response.json()
+    check = workspace["automated_review"]["matrix"]["checks"][0]
+    assert check["conclusion"] == "failed"
+    assert check["diagnostic_code"] == "workflow_not_standard"
+    assert check["finding_count"] == 0
+
+
 async def test_workspace_timestamps_include_an_explicit_utc_offset(
     client: AsyncClient,
     db_session: AsyncSession,

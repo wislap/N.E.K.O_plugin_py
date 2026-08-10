@@ -23,6 +23,7 @@ from app.schemas.review_check import (
     ReviewCheckRow,
 )
 from app.services.review_check_matrix import (
+    EVIDENCE_CONTRACT_DIAGNOSTICS,
     ReviewCheckMatrixService,
     review_check_matrix_service,
 )
@@ -234,6 +235,14 @@ class ReviewApprovalPolicy:
                 message=f"当前快照尚未运行 {check.label}",
             )
         if check.conclusion == ReviewCheckConclusion.FAILED:
+            if check.diagnostic_code in EVIDENCE_CONTRACT_DIAGNOSTICS:
+                return ReviewGateIssue(
+                    code=f"required_check_failed:{check.check_id}",
+                    message=(
+                        check.diagnostic_message
+                        or f"{check.label} 缺少可信的标准验证证据"
+                    ),
+                )
             return ReviewGateIssue(
                 code=f"required_check_failed:{check.check_id}",
                 message=f"{check.label} 未通过（{check.finding_count} 项）",

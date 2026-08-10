@@ -32,6 +32,7 @@ class ReviewEvidenceRun(BaseModel):
     commit_sha: str
     status: ReviewEvidenceStatus
     config_version: str
+    diagnostic_code: str | None
     report_digest: str
     details_url: str | None
     completed_at: datetime

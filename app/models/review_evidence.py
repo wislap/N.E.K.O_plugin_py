@@ -62,6 +62,7 @@ class ReviewEvidenceRun(Base):
     commit_sha = Column(String(64), nullable=False, index=True)
     status = Column(Enum(ReviewEvidenceStatus), nullable=False, index=True)
     config_version = Column(String(120), nullable=False)
+    diagnostic_code = Column(String(80), nullable=True)
     report_digest = Column(String(64), nullable=False)
     details_url = Column(String(500), nullable=True)
     completed_at = Column(DateTime, nullable=False)

@@ -21,6 +21,7 @@ interface SubmissionEvidencePresentationRun {
 
 export interface VerificationCheckPresentationInput {
   check_id?: string;
+  plugin_id?: string;
   execution_state: "idle" | "queued" | "running";
   conclusion: "passed" | "failed" | "error" | "waived" | "stale" | null;
   finding_count: number;
@@ -204,8 +205,47 @@ type VerificationGuidance = {
   progressActorLabel: string;
   guidance: string;
   diagnosticTone: "info" | "warning" | "danger";
+  actionSteps?: readonly string[];
+  showWorkflowTemplate?: boolean;
+  refreshRequiresRevision?: boolean;
   appendRetrySummary?: boolean;
 };
+
+const evidenceContractDiagnostics = new Set([
+  "workflow_not_standard",
+  "workflow_evidence_missing",
+  "workflow_evidence_invalid",
+  "workflow_evidence_mismatch",
+]);
+
+export function verificationRequiresRevision(diagnosticCode?: string | null) {
+  return Boolean(
+    diagnosticCode && evidenceContractDiagnostics.has(diagnosticCode),
+  );
+}
+
+function standardVerifyWorkflow(pluginId?: string) {
+  const normalizedPluginId = pluginId?.trim();
+  const safePluginId = normalizedPluginId && /^[a-z][a-z0-9_]*$/.test(normalizedPluginId)
+    ? normalizedPluginId
+    : "<plugin_id>";
+  return `name: Verify N.E.K.O Plugin
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  market_verify:
+    uses: Project-N-E-K-O/N.E.K.O/.github/workflows/plugin-market-verify.yml@main
+    with:
+      plugin-id: ${safePluginId}
+      neko-ref: main`;
+}
 
 const diagnosticGuidance: Record<string, VerificationGuidance> = {
   workflow_missing: {
@@ -242,6 +282,67 @@ const diagnosticGuidance: Record<string, VerificationGuidance> = {
       progressActorLabel: "需要你处理",
       guidance: "请打开 GitHub Actions 运行日志定位问题，修复后提交新的 commit 并更新本申请。",
       diagnosticTone: "warning",
+      actionSteps: [
+        "打开本次 Actions 运行，找到第一个失败步骤",
+        "修复 Ruff、依赖同步或 Release check 报告的问题",
+        "push 新 commit，并在本申请提交绑定新 commit 的 Revision",
+      ],
+  },
+  workflow_not_standard: {
+      reviewTitle: "Actions 已运行，但不是 Market 标准验证",
+      nextActorLabel: "下一步：作者接入标准验证 job",
+      progressActorLabel: "需要你处理",
+      guidance: "当前 Actions 已运行，但它没有调用 N.E.K.O 标准验证器，因此没有可供 Market 校验的可信证据。请保留项目已有的自定义 jobs，并新增下方标准调用；如果某个 job 只是复制了标准验证器内部步骤，只替换那个 job。",
+      diagnosticTone: "warning",
+      actionSteps: [
+        "在现有 verify.yml 中新增或替换 market_verify job；保留已有自定义 jobs",
+        "push 新 commit，并等待 Verify N.E.K.O Plugin 运行完成",
+        "回到原申请提交绑定新 commit 的 Revision，再重新读取验证状态",
+      ],
+      showWorkflowTemplate: true,
+      refreshRequiresRevision: true,
+  },
+  workflow_evidence_missing: {
+      reviewTitle: "标准验证没有生成 Market 证据",
+      nextActorLabel: "下一步：作者重新接入并运行标准 Workflow",
+      progressActorLabel: "需要你处理",
+      guidance: "Actions 已结束，但运行产物中缺少 Market 所需的 evidence。请核对标准 market_verify job，同时保留项目已有的自定义 jobs，并为新 commit 重新运行。",
+      diagnosticTone: "warning",
+      actionSteps: [
+        "在现有 verify.yml 中新增或核对 market_verify job；保留已有自定义 jobs",
+        "push 新 commit，确认 Actions 中出现 Upload Market evidence 步骤",
+        "回到原申请提交绑定新 commit 的 Revision，再重新读取验证状态",
+      ],
+      showWorkflowTemplate: true,
+      refreshRequiresRevision: true,
+  },
+  workflow_evidence_invalid: {
+      reviewTitle: "Market 验证证据无效",
+      nextActorLabel: "下一步：作者用标准 Workflow 重新生成证据",
+      progressActorLabel: "需要你处理",
+      guidance: "Market 已找到 evidence，但文件格式或大小不符合可信证据契约。不要手工生成或修改 evidence，请让标准验证器重新生成。",
+      diagnosticTone: "warning",
+      actionSteps: [
+        "用下方模板核对 market_verify job；不要删除其他自定义 jobs",
+        "push 新 commit，让标准 Workflow 重新生成 evidence",
+        "在原申请提交绑定新 commit 的 Revision，再重新读取验证状态",
+      ],
+      showWorkflowTemplate: true,
+      refreshRequiresRevision: true,
+  },
+  workflow_evidence_mismatch: {
+      reviewTitle: "验证证据不属于当前 commit",
+      nextActorLabel: "下一步：作者为当前 commit 重新运行标准 Workflow",
+      progressActorLabel: "需要你处理",
+      guidance: "Actions evidence 与本申请锁定的 commit、运行编号或标准验证器版本不一致。请不要复用旧产物，提交新 commit 后重新验证。",
+      diagnosticTone: "danger",
+      actionSteps: [
+        "确认本申请显示的 commit 是你准备审核的版本",
+        "用标准 Workflow 为新 commit 生成新的 evidence",
+        "回到本申请重新读取仓库并提交 Revision",
+      ],
+      showWorkflowTemplate: true,
+      refreshRequiresRevision: true,
   },
   github_rate_limited: {
       reviewTitle: "Market 正在处理 GitHub 验证状态",
@@ -417,6 +518,14 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
     nextActorLabel: guidance.nextActorLabel,
     progressActorLabel: guidance.progressActorLabel,
     guidance: guidance.guidance,
+    actionSteps: guidance.actionSteps ?? [],
+    workflowTemplate: guidance.showWorkflowTemplate
+      ? standardVerifyWorkflow(check.plugin_id)
+      : null,
+    refreshRequiresRevision: guidance.refreshRequiresRevision ?? false,
+    findingSummary: verificationRequiresRevision(check.diagnostic_code)
+      ? "验证契约异常（不是代码扫描失败）"
+      : `${check.finding_count} 项发现`,
     diagnosticTone: guidance.diagnosticTone,
     refreshLabel: check.conclusion == null ? "读取验证状态" : "重新读取验证状态",
     summary: diagnosticSummary ?? (isActive

@@ -655,6 +655,41 @@ async def test_final_check_failure_notifies_author_and_infrastructure_failure_no
     assert "插件自动检查已通过" not in owner_titles
 
 
+async def test_verification_contract_failure_notification_does_not_claim_code_failed(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "contract_notice_owner",
+        "contract-notice@example.com",
+    )
+    submission_id, _ = await create_submitted_snapshot(
+        client,
+        owner=owner.username,
+        slug="contract_notice",
+        commit_sha="6" * 40,
+    )
+
+    await ReviewNotificationService().automated_check_finished(
+        db_session,
+        submission_id=submission_id,
+        evidence_run_id=99,
+        check_id=PLUGIN_VERIFY_CHECK_ID,
+        status=ReviewEvidenceStatus.FAILED,
+        diagnostic_code="workflow_not_standard",
+    )
+    await db_session.commit()
+
+    notification = await db_session.scalar(
+        select(Notification).where(Notification.user_id == owner.id)
+    )
+    assert notification is not None
+    assert notification.title == "插件标准验证接入不完整"
+    assert "接入标准 Workflow" in notification.content
+    assert "代码未通过" not in notification.content
+
+
 async def test_expired_job_lease_can_be_reclaimed_without_accepting_stale_results(
     client: AsyncClient,
     db_session: AsyncSession,

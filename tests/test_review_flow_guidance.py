@@ -495,6 +495,7 @@ async def test_submission_progress_identifies_author_system_and_reviewer_actions
         "next_actor": "author",
         "title": "自动检查未通过",
         "description": "当前快照发现需要修复的代码问题，请修复后提交新 commit。",
+        "diagnostic_code": None,
         "automated_check": {
             "execution_state": "idle",
             "conclusion": "failed",
@@ -504,6 +505,48 @@ async def test_submission_progress_identifies_author_system_and_reviewer_actions
     assert mine.json()["items"][0]["review_progress"] == expected_progress
     assert admin.json()["items"][0]["review_progress"] == expected_progress
     assert admin.json()["items"][0]["author_name"] == owner.username
+
+
+async def test_submission_progress_describes_a_verification_contract_failure(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "contract_progress_owner",
+        "contract-progress@example.com",
+    )
+    draft = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_contract_progress",
+        slug="contract_progress",
+    )
+    submitted = await submit_draft(
+        client,
+        owner=owner.username,
+        submission_id=draft["id"],
+    )
+    await record_deterministic_review_evidence(
+        db_session,
+        submitted["current_snapshot_id"],
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id="31363569747:1",
+        diagnostic_code="workflow_not_standard",
+    )
+
+    mine = await client.get(
+        "/api/v1/review/submissions/mine",
+        headers=auth(owner.username),
+    )
+
+    progress = mine.json()["items"][0]["review_progress"]
+    assert progress["phase"] == "author_action"
+    assert progress["next_actor"] == "author"
+    assert progress["title"] == "标准验证接入不完整"
+    assert progress["diagnostic_code"] == "workflow_not_standard"
+    assert "没有调用 N.E.K.O 标准验证器" in progress["description"]
+    assert "修复代码" not in progress["description"]
 
 
 async def test_submission_progress_separates_platform_failure_and_human_review(

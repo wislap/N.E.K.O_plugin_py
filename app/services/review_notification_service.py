@@ -9,6 +9,7 @@ from app.models.plugin_submission import (
 )
 from app.models.review_evidence import ReviewEvidenceStatus
 from app.services.notification_service import NotificationService
+from app.services.review_check_matrix import EVIDENCE_CONTRACT_DIAGNOSTICS
 
 
 class ReviewNotificationService:
@@ -91,14 +92,22 @@ class ReviewNotificationService:
         evidence_run_id: int,
         check_id: str,
         status: ReviewEvidenceStatus,
+        diagnostic_code: str | None = None,
     ) -> None:
         submission = await db.get(PluginSubmission, submission_id)
         if submission is None:
             return
         if status == ReviewEvidenceStatus.FAILED:
             recipient_id = submission.author_id
-            title = "插件自动检查未通过"
-            content = "当前版本存在需要处理的检查项，请查看详情并提交修订。"
+            if diagnostic_code in EVIDENCE_CONTRACT_DIAGNOSTICS:
+                title = "插件标准验证接入不完整"
+                content = (
+                    "当前版本的 Actions 未提供 Market 可校验的标准证据。"
+                    "请按详情接入标准 Workflow，并提交绑定新 commit 的 Revision。"
+                )
+            else:
+                title = "插件自动检查未通过"
+                content = "当前版本存在需要处理的检查项，请查看详情并提交修订。"
             target_url = f"/my/plugins?submission={submission.id}"
         elif status in {
             ReviewEvidenceStatus.ERROR,
