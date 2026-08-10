@@ -68,6 +68,20 @@ class FakeRunner:
         )
 
 
+class FixedReportRunner:
+    def __init__(self, report: ReviewEvidenceReport):
+        self.report = report
+
+    def run(
+        self,
+        target: ReviewTarget,
+        *,
+        external_run_id: str,
+    ) -> ReviewEvidenceReport:
+        del target, external_run_id
+        return self.report
+
+
 class CompletionFailingNotificationService(ReviewNotificationService):
     async def automated_check_finished(self, *_args, **_kwargs) -> None:
         raise RuntimeError("notification storage unavailable")
@@ -281,6 +295,117 @@ async def test_repeated_verification_jobs_reuse_the_same_immutable_evidence(
     assert [run.id for run in evidence] == [first_completed.evidence_run_id]
 
 
+async def test_metadata_revision_job_reuses_evidence_for_the_same_repository_target(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "metadata_evidence_owner",
+        "metadata-evidence-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "metadata_evidence_reviewer",
+        "metadata-evidence-reviewer@example.com",
+    )
+    submission_id, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="metadata_evidence_owner",
+        slug="metadata_evidence",
+        commit_sha="8" * 40,
+    )
+    original = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert original is not None and original.submission_id == submission_id
+    metadata_revision = PluginSubmissionSnapshot(
+        submission_id=submission_id,
+        revision_number=original.revision_number + 1,
+        repo_url=original.repo_url,
+        repo_owner=original.repo_owner,
+        repo_name=original.repo_name,
+        submitted_ref=original.submitted_ref,
+        resolved_commit=original.resolved_commit,
+        commit_url=original.commit_url,
+        license_name="Apache-2.0 license",
+        plugin_name=original.plugin_name,
+        plugin_slug=original.plugin_slug,
+        description="Metadata-only description update.",
+        tags=original.tags,
+        snapshot_metadata=original.snapshot_metadata,
+    )
+    db_session.add(metadata_revision)
+    await db_session.commit()
+    await db_session.refresh(metadata_revision)
+
+    legacy_report = ReviewEvidenceReport(
+        source=ReviewEvidenceSource.DETERMINISTIC,
+        provider="github-actions",
+        external_run_id="31317947042",
+        commit_sha="8" * 40,
+        status=ReviewEvidenceStatus.PASSED,
+        config_version="neko-verifier:a8b7752c",
+        completed_at=datetime(2026, 8, 9, 12, 30, tzinfo=UTC),
+        details_url="https://github.com/example/plugin/actions/runs/31317947042",
+    )
+    attempt_report = ReviewEvidenceReport(
+        source=legacy_report.source,
+        provider=legacy_report.provider,
+        external_run_id="31317947042:1",
+        commit_sha=legacy_report.commit_sha,
+        status=legacy_report.status,
+        config_version=legacy_report.config_version,
+        completed_at=legacy_report.completed_at,
+        details_url=legacy_report.details_url,
+    )
+    service = ReviewJobService()
+
+    first = await service.enqueue(
+        db_session,
+        snapshot=original,
+        requested_by=reviewer.id,
+    )
+    first_claim = await service.claim_next(
+        db_session,
+        worker_id="metadata-evidence-worker",
+        now=datetime(2026, 8, 9, 12, 31, tzinfo=UTC),
+        lease_duration=timedelta(minutes=15),
+    )
+    assert first_claim is not None and first_claim.id == first.id
+    assert first_claim.lease_token is not None
+    first_completed = await service.complete_with_report(
+        db_session,
+        job_id=first_claim.id,
+        lease_token=first_claim.lease_token,
+        report=legacy_report,
+        now=datetime(2026, 8, 9, 12, 32, tzinfo=UTC),
+    )
+
+    second = await service.enqueue(
+        db_session,
+        snapshot=metadata_revision,
+        requested_by=reviewer.id,
+    )
+    second_claim = await service.claim_next(
+        db_session,
+        worker_id="metadata-evidence-worker",
+        now=datetime(2026, 8, 9, 12, 33, tzinfo=UTC),
+        lease_duration=timedelta(minutes=15),
+    )
+    assert second_claim is not None and second_claim.id == second.id
+    assert second_claim.lease_token is not None
+    second_completed = await service.complete_with_report(
+        db_session,
+        job_id=second_claim.id,
+        lease_token=second_claim.lease_token,
+        report=attempt_report,
+        now=datetime(2026, 8, 9, 12, 34, tzinfo=UTC),
+    )
+
+    assert first_completed.status is ReviewJobStatus.COMPLETED
+    assert second_completed.status is ReviewJobStatus.COMPLETED
+    assert second_completed.evidence_run_id == first_completed.evidence_run_id
+
+
 async def test_worker_marks_a_job_failed_when_result_persistence_fails(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -328,6 +453,74 @@ async def test_worker_marks_a_job_failed_when_result_persistence_fails(
     )
     assert matrix.checks[0].diagnostic_message == (
         "Market 保存验证结果失败，请稍后重新读取"
+    )
+
+
+async def test_worker_reports_external_evidence_identity_conflicts_separately(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "evidence_conflict_owner",
+        "evidence-conflict-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "evidence_conflict_reviewer",
+        "evidence-conflict-reviewer@example.com",
+    )
+    commit_sha = "2" * 40
+    _, first_snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="evidence_conflict_owner",
+        slug="evidence_conflict_first",
+        commit_sha=commit_sha,
+    )
+    _, second_snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="evidence_conflict_owner",
+        slug="evidence_conflict_second",
+        commit_sha=commit_sha,
+    )
+    first = await db_session.get(PluginSubmissionSnapshot, first_snapshot_id)
+    second = await db_session.get(PluginSubmissionSnapshot, second_snapshot_id)
+    assert first is not None and second is not None
+    report = ReviewEvidenceReport(
+        source=ReviewEvidenceSource.DETERMINISTIC,
+        provider="github-actions",
+        external_run_id="shared-run:1",
+        commit_sha=commit_sha,
+        status=ReviewEvidenceStatus.PASSED,
+        config_version="neko-verifier:a8b7752c",
+        completed_at=datetime(2026, 8, 9, 13, 0, tzinfo=UTC),
+        details_url="https://github.com/example/plugin/actions/runs/shared-run",
+    )
+    await ReviewEvidenceService().record_completed_report(
+        db_session,
+        snapshot=first,
+        report=report,
+    )
+    queued = await ReviewJobService().enqueue(
+        db_session,
+        snapshot=second,
+        requested_by=reviewer.id,
+    )
+
+    resolved = await ReviewJobWorker(
+        runner=FixedReportRunner(report),
+        clock=lambda: datetime(2026, 8, 9, 13, 1, tzinfo=UTC),
+    ).run_once(db_session, worker_id="evidence-conflict-worker")
+
+    assert resolved is not None and resolved.id == queued.id
+    assert resolved.status is ReviewJobStatus.FAILED
+    assert resolved.diagnostic_code == "review_evidence_conflict"
+    matrix = await ReviewCheckMatrixService().evaluate(
+        db_session,
+        snapshot=second,
+    )
+    assert matrix.checks[0].diagnostic_message == (
+        "审核证据身份冲突，Market 已拒绝保存，请联系维护者"
     )
 
 

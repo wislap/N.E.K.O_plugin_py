@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
@@ -22,6 +22,10 @@ from app.models.review_evidence import (
 from app.services.review_check_catalog import ReviewCheckCatalog, review_check_catalog
 
 MAX_FINDINGS_PER_REPORT = 500
+
+
+class ReviewEvidenceConflictError(ValueError):
+    diagnostic_code = "review_evidence_conflict"
 
 
 @dataclass(frozen=True)
@@ -72,6 +76,7 @@ class ReviewEvidenceService:
         snapshot: PluginSubmissionSnapshot,
         report: ReviewEvidenceReport,
     ) -> ReviewEvidenceRun:
+        snapshot_id = snapshot.id
         try:
             run = await self.stage_completed_report(
                 db,
@@ -82,16 +87,26 @@ class ReviewEvidenceService:
             return run
         except IntegrityError:
             await db.rollback()
+            snapshot = await db.get(PluginSubmissionSnapshot, snapshot_id)
+            if snapshot is None:
+                raise ValueError("submission snapshot no longer exists") from None
             canonical = self._canonicalize_report(report)
-            report_digest = self._report_digest(canonical)
-            replayed = await self._find_external_run(db, canonical)
+            replayed, replay_report = await self._find_external_run_candidate(
+                db,
+                canonical,
+            )
             if (
                 replayed is not None
-                and replayed.snapshot_id == snapshot.id
-                and self._matches_report(replayed, canonical, report_digest)
+                and await self._can_reuse_external_run(
+                    db,
+                    existing=replayed,
+                    snapshot=snapshot,
+                    report=replay_report,
+                    report_digest=self._report_digest(replay_report),
+                )
             ):
                 return replayed
-            raise ValueError(
+            raise ReviewEvidenceConflictError(
                 "external run id was already used for different evidence"
             ) from None
 
@@ -106,14 +121,19 @@ class ReviewEvidenceService:
         canonical = self._canonicalize_report(report)
         self._validate_report(snapshot, canonical)
         report_digest = self._report_digest(canonical)
-        existing = await self._find_external_run(db, canonical)
+        existing, replay_report = await self._find_external_run_candidate(
+            db,
+            canonical,
+        )
         if existing is not None:
-            if existing.snapshot_id != snapshot.id or not self._matches_report(
-                existing,
-                canonical,
-                report_digest,
+            if not await self._can_reuse_external_run(
+                db,
+                existing=existing,
+                snapshot=snapshot,
+                report=replay_report,
+                report_digest=self._report_digest(replay_report),
             ):
-                raise ValueError(
+                raise ReviewEvidenceConflictError(
                     "external run id was already used for different evidence"
                 )
             return existing
@@ -267,6 +287,58 @@ class ReviewEvidenceService:
             .options(*self.load_options)
         )
         return result.scalar_one_or_none()
+
+    async def _find_external_run_candidate(
+        self,
+        db: AsyncSession,
+        report: ReviewEvidenceReport,
+    ) -> tuple[ReviewEvidenceRun | None, ReviewEvidenceReport]:
+        existing = await self._find_external_run(db, report)
+        if existing is not None:
+            return existing, report
+        legacy_report = self._attempt_one_legacy_report(report)
+        if legacy_report is None:
+            return None, report
+        return await self._find_external_run(db, legacy_report), legacy_report
+
+    @staticmethod
+    def _attempt_one_legacy_report(
+        report: ReviewEvidenceReport,
+    ) -> ReviewEvidenceReport | None:
+        if (
+            report.source is not ReviewEvidenceSource.DETERMINISTIC
+            or report.provider != "github-actions"
+        ):
+            return None
+        run_id, separator, attempt = report.external_run_id.rpartition(":")
+        if separator != ":" or attempt != "1" or not run_id.isdecimal():
+            return None
+        return replace(report, external_run_id=run_id)
+
+    async def _can_reuse_external_run(
+        self,
+        db: AsyncSession,
+        *,
+        existing: ReviewEvidenceRun,
+        snapshot: PluginSubmissionSnapshot,
+        report: ReviewEvidenceReport,
+        report_digest: str,
+    ) -> bool:
+        if not self._matches_report(existing, report, report_digest):
+            return False
+        source_snapshot = await db.get(
+            PluginSubmissionSnapshot,
+            existing.snapshot_id,
+        )
+        source_target = self._target_key(source_snapshot) if source_snapshot else None
+        current_target = self._target_key(snapshot)
+        return (
+            source_snapshot is not None
+            and source_snapshot.submission_id == snapshot.submission_id
+            and source_target is not None
+            and all(source_target)
+            and source_target == current_target
+        )
 
     @staticmethod
     def _validate_report(

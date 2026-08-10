@@ -42,6 +42,7 @@ class PluginVerificationResult:
     state: PluginVerificationState
     commit_sha: str
     run_id: int | None = None
+    run_attempt: int | None = None
     details_url: str | None = None
     verifier_revision: str | None = None
     completed_at: datetime | None = None
@@ -191,12 +192,16 @@ class GitHubPluginVerificationProvider:
             )
 
         run_id = int(run["id"])
+        run_attempt = int(run.get("run_attempt") or 1)
+        if run_attempt < 1:
+            raise ValueError("GitHub returned an invalid workflow run attempt")
         details_url = str(run.get("html_url") or "") or None
         if run.get("status") != "completed":
             return PluginVerificationResult(
                 state=PluginVerificationState.PENDING,
                 commit_sha=commit_sha,
                 run_id=run_id,
+                run_attempt=run_attempt,
                 details_url=details_url,
                 failure_reason="GitHub Actions 正在运行",
                 diagnostic_code="workflow_running",
@@ -208,6 +213,7 @@ class GitHubPluginVerificationProvider:
                 state=PluginVerificationState.FAILED,
                 commit_sha=commit_sha,
                 run_id=run_id,
+                run_attempt=run_attempt,
                 details_url=details_url,
                 failure_reason=(
                     f"GitHub Actions verification concluded: {conclusion}"
@@ -234,6 +240,7 @@ class GitHubPluginVerificationProvider:
                 state=PluginVerificationState.FAILED,
                 commit_sha=commit_sha,
                 run_id=run_id,
+                run_attempt=run_attempt,
                 details_url=str(run.get("html_url") or "") or None,
                 failure_reason="workflow did not call the standard N.E.K.O verifier",
                 completed_at=self._completed_at(run),
@@ -251,6 +258,7 @@ class GitHubPluginVerificationProvider:
                 state=PluginVerificationState.FAILED,
                 commit_sha=commit_sha,
                 run_id=run_id,
+                run_attempt=run_attempt,
                 details_url=str(run.get("html_url") or "") or None,
                 completed_at=self._completed_at(run),
                 failure_reason=str(error),
@@ -261,12 +269,14 @@ class GitHubPluginVerificationProvider:
             plugin_id=plugin_id,
             commit_sha=commit_sha,
             run_id=run_id,
+            run_attempt=run_attempt,
             verifier_revision=verifier_revision,
         ):
             return PluginVerificationResult(
                 state=PluginVerificationState.FAILED,
                 commit_sha=commit_sha,
                 run_id=run_id,
+                run_attempt=run_attempt,
                 details_url=str(run.get("html_url") or "") or None,
                 completed_at=self._completed_at(run),
                 failure_reason="GitHub Actions verification evidence is invalid",
@@ -275,6 +285,7 @@ class GitHubPluginVerificationProvider:
             state=PluginVerificationState.PASSED,
             commit_sha=commit_sha,
             run_id=run_id,
+            run_attempt=run_attempt,
             details_url=str(run.get("html_url") or "") or None,
             verifier_revision=verifier_revision,
             completed_at=self._completed_at(run),
@@ -340,14 +351,24 @@ class GitHubPluginVerificationProvider:
         plugin_id: str,
         commit_sha: str,
         run_id: int,
+        run_attempt: int,
         verifier_revision: str,
     ) -> bool:
+        evidence_attempt = evidence.get("workflow_run_attempt")
+        attempt_matches = (
+            run_attempt == 1 and evidence_attempt is None
+        ) or (
+            isinstance(evidence_attempt, int)
+            and not isinstance(evidence_attempt, bool)
+            and evidence_attempt == run_attempt
+        )
         return (
             evidence.get("schema_version") == 1
             and evidence.get("mode") == "verify"
             and evidence.get("plugin_id") == plugin_id
             and str(evidence.get("source_commit") or "").lower() == commit_sha
             and evidence.get("workflow_run_id") == run_id
+            and attempt_matches
             and evidence.get("neko_repository") == "Project-N-E-K-O/N.E.K.O"
             and str(evidence.get("neko_commit") or "").lower()
             == verifier_revision
@@ -464,7 +485,9 @@ class GitHubActionReviewRunner:
         return ReviewEvidenceReport(
             source=ReviewEvidenceSource.DETERMINISTIC,
             provider="github-actions",
-            external_run_id=str(result.run_id),
+            external_run_id=(
+                f"{result.run_id}:{getattr(result, 'run_attempt', None) or 1}"
+            ),
             commit_sha=result.commit_sha,
             status=status,
             config_version=config_version,

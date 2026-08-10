@@ -20,7 +20,7 @@ COMMIT = "a" * 40
 VERIFIER_COMMIT = "b" * 40
 
 
-def verification_evidence_archive() -> bytes:
+def verification_evidence_archive(*, run_attempt: int) -> bytes:
     payload = io.BytesIO()
     with zipfile.ZipFile(payload, "w") as archive:
         archive.writestr(
@@ -32,6 +32,7 @@ def verification_evidence_archive() -> bytes:
                     "plugin_id": "demo",
                     "source_commit": COMMIT,
                     "workflow_run_id": 321,
+                    "workflow_run_attempt": run_attempt,
                     "neko_repository": "Project-N-E-K-O/N.E.K.O",
                     "neko_commit": VERIFIER_COMMIT,
                 }
@@ -40,7 +41,17 @@ def verification_evidence_archive() -> bytes:
     return payload.getvalue()
 
 
-def test_provider_accepts_a_successful_standard_workflow_for_the_exact_commit():
+@pytest.mark.parametrize(
+    ("evidence_attempt", "expected_state"),
+    [
+        (2, PluginVerificationState.PASSED),
+        (1, PluginVerificationState.FAILED),
+    ],
+)
+def test_provider_binds_standard_workflow_evidence_to_the_exact_run_attempt(
+    evidence_attempt: int,
+    expected_state: PluginVerificationState,
+):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/actions/runs"):
             assert request.url.params["head_sha"] == COMMIT
@@ -50,6 +61,7 @@ def test_provider_accepts_a_successful_standard_workflow_for_the_exact_commit():
                     "workflow_runs": [
                         {
                             "id": 321,
+                            "run_attempt": 2,
                             "path": ".github/workflows/verify.yml@main",
                             "event": "push",
                             "status": "completed",
@@ -92,7 +104,10 @@ def test_provider_accepts_a_successful_standard_workflow_for_the_exact_commit():
                 },
             )
         if request.url.path == "/artifacts/88/zip":
-            return httpx.Response(200, content=verification_evidence_archive())
+            return httpx.Response(
+                200,
+                content=verification_evidence_archive(run_attempt=evidence_attempt),
+            )
         return httpx.Response(404)
 
     provider = GitHubPluginVerificationProvider(
@@ -108,12 +123,18 @@ def test_provider_accepts_a_successful_standard_workflow_for_the_exact_commit():
         )
     )
 
-    assert result.state is PluginVerificationState.PASSED
+    assert result.state is expected_state
     assert result.run_id == 321
+    assert result.run_attempt == 2
     assert result.commit_sha == COMMIT
-    assert result.verifier_revision == VERIFIER_COMMIT
     assert result.completed_at == datetime(2026, 8, 2, 12, 30, tzinfo=UTC)
     assert result.details_url.endswith("/actions/runs/321")
+    if expected_state is PluginVerificationState.PASSED:
+        assert result.verifier_revision == VERIFIER_COMMIT
+    else:
+        assert result.failure_reason == (
+            "GitHub Actions verification evidence is invalid"
+        )
 
 
 def test_provider_reports_a_completed_standard_workflow_failure():
@@ -512,6 +533,7 @@ def test_review_runner_turns_a_successful_run_into_plugin_verification_evidence(
                 "state": PluginVerificationState.PASSED,
                 "commit_sha": COMMIT,
                 "run_id": 321,
+                "run_attempt": 2,
                 "details_url": "https://github.com/alice/demo/actions/runs/321",
                 "verifier_revision": VERIFIER_COMMIT,
                 "completed_at": datetime(2026, 8, 2, 12, 30, tzinfo=UTC),
@@ -531,7 +553,7 @@ def test_review_runner_turns_a_successful_run_into_plugin_verification_evidence(
 
     assert report.check_id == PLUGIN_VERIFY_CHECK_ID
     assert report.provider == "github-actions"
-    assert report.external_run_id == "321"
+    assert report.external_run_id == "321:2"
     assert report.status is ReviewEvidenceStatus.PASSED
     assert report.config_version == f"neko-verifier:{VERIFIER_COMMIT}"
 

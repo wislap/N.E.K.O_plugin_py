@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.plugin_submission import PluginSubmissionSnapshot, ReviewCommentSeverity
 from app.models.review_evidence import ReviewEvidenceSource, ReviewEvidenceStatus
 from app.services.review_evidence_service import (
+    ReviewEvidenceConflictError,
     ReviewEvidenceFindingInput,
     ReviewEvidenceReport,
     ReviewEvidenceService,
@@ -200,6 +201,96 @@ async def test_evidence_rejects_a_report_for_a_different_commit(
             snapshot=snapshot,
             report=deterministic_report("c" * 40),
         )
+
+
+async def test_external_evidence_identity_cannot_cross_submission_targets(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "identity_owner",
+        "identity-owner@example.com",
+    )
+    commit_sha = "1" * 40
+    _, first_snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="identity_owner",
+        slug="identity_first",
+        commit_sha=commit_sha,
+    )
+    _, second_snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="identity_owner",
+        slug="identity_second",
+        commit_sha=commit_sha,
+    )
+    first = await db_session.get(PluginSubmissionSnapshot, first_snapshot_id)
+    second = await db_session.get(PluginSubmissionSnapshot, second_snapshot_id)
+    assert first is not None and second is not None
+    service = ReviewEvidenceService()
+    report = deterministic_report(commit_sha)
+    await service.record_completed_report(
+        db_session,
+        snapshot=first,
+        report=report,
+    )
+
+    with pytest.raises(ReviewEvidenceConflictError) as caught:
+        await service.record_completed_report(
+            db_session,
+            snapshot=second,
+            report=report,
+        )
+
+    assert caught.value.diagnostic_code == "review_evidence_conflict"
+
+
+async def test_github_rerun_attempt_is_distinct_from_legacy_attempt_one_evidence(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session,
+        "rerun_identity_owner",
+        "rerun-identity-owner@example.com",
+    )
+    commit_sha = "3" * 40
+    _, snapshot_id = await create_submitted_snapshot(
+        client,
+        owner="rerun_identity_owner",
+        slug="rerun_identity",
+        commit_sha=commit_sha,
+    )
+    snapshot = await db_session.get(PluginSubmissionSnapshot, snapshot_id)
+    assert snapshot is not None
+    service = ReviewEvidenceService()
+    legacy_attempt = replace(
+        deterministic_report(commit_sha),
+        external_run_id="31317600000",
+    )
+    rerun_attempt = replace(
+        legacy_attempt,
+        external_run_id="31317600000:2",
+        status=ReviewEvidenceStatus.PASSED,
+        findings=(),
+        completed_at=legacy_attempt.completed_at + timedelta(minutes=5),
+    )
+
+    first = await service.record_completed_report(
+        db_session,
+        snapshot=snapshot,
+        report=legacy_attempt,
+    )
+    second = await service.record_completed_report(
+        db_session,
+        snapshot=snapshot,
+        report=rerun_attempt,
+    )
+
+    assert second.id != first.id
+    assert second.external_run_id == "31317600000:2"
+    assert second.status is ReviewEvidenceStatus.PASSED
 
 
 async def test_reviewer_can_read_evidence_without_exposing_a_write_api(

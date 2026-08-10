@@ -36,6 +36,9 @@ DIAGNOSTIC_MESSAGES = {
     "github_rate_limited": "GitHub API 请求额度已用尽，系统会在额度恢复后重试",
     "github_request_rejected": "GitHub 拒绝了验证请求，请检查仓库访问权限",
     "github_unavailable": "GitHub API 暂时不可用，系统正在重试",
+    "review_evidence_conflict": (
+        "审核证据身份冲突，Market 已拒绝保存，请联系维护者"
+    ),
     "review_persistence_failed": "Market 保存验证结果失败，请稍后重新读取",
     "verification_error": "自动检查执行异常，请稍后重试",
 }

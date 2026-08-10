@@ -256,7 +256,10 @@ class ReviewJobWorker:
                 message=(
                     f"{type(error).__name__}: failed to persist review result"
                 ),
-                diagnostic_code="review_persistence_failed",
+                diagnostic_code=(
+                    getattr(error, "diagnostic_code", None)
+                    or "review_persistence_failed"
+                ),
                 details_url=report.details_url,
             )
 
