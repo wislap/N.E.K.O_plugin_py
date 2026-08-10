@@ -3,10 +3,10 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.database_dialects import conflict_insert
 from app.core.config import settings
 from app.core.security import get_current_desktop_user, get_current_user
 from app.core.time import utc_now
@@ -71,7 +71,7 @@ async def record_my_install(
         )
 
     now = utc_now()
-    insert_install = sqlite_insert(UserPluginInstall).values(
+    insert_install = conflict_insert(db, UserPluginInstall).values(
         user_id=current_user.id,
         plugin_id=payload.plugin_id,
         version=payload.version,

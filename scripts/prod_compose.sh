@@ -5,6 +5,9 @@ ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 ENV_FILE="$ROOT_DIR/.env.production"
 EXAMPLE_FILE="$ROOT_DIR/.env.production.example"
 COMPOSE_FILE="$ROOT_DIR/docker-compose.prod.yml"
+POSTGRES_COMPOSE_FILE="$ROOT_DIR/docker-compose.postgres.yml"
+POSTGRES_REHEARSAL_COMPOSE_FILE="$ROOT_DIR/docker-compose.postgres-rehearsal.yml"
+SECRETS_DIR="$ROOT_DIR/secrets"
 
 usage() {
   cat <<'EOF'
@@ -18,6 +21,14 @@ Commands:
   down      Stop the production stack
   logs      Follow production stack logs
   backup    Run the SQLite online backup job
+  postgres-config   Render the PostgreSQL 18 production config
+  postgres-build    Build images for the PostgreSQL stack
+  postgres-init     Initialize reference data in an empty migrated PostgreSQL database
+  postgres-up       Start the stack with the PostgreSQL 18 override
+  postgres-down     Stop the PostgreSQL 18 stack
+  postgres-backup   Run a verified PostgreSQL pg_dump backup
+  postgres-rehearse-copy   Copy a verified SQLite backup into isolated rehearsal PG
+  postgres-rehearsal-down  Stop the isolated rehearsal project (keeps its volume)
 EOF
 }
 
@@ -48,6 +59,126 @@ EOF
 
 compose() {
   docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+}
+
+compose_postgres() {
+  docker compose --env-file "$ENV_FILE" \
+    -f "$COMPOSE_FILE" -f "$POSTGRES_COMPOSE_FILE" "$@"
+}
+
+compose_postgres_rehearsal() {
+  docker compose --project-name neko-market-pg-rehearsal \
+    --env-file "$ENV_FILE" \
+    -f "$COMPOSE_FILE" \
+    -f "$POSTGRES_COMPOSE_FILE" \
+    -f "$POSTGRES_REHEARSAL_COMPOSE_FILE" "$@"
+}
+
+ensure_postgres_secrets() {
+  validate_secret_file "${MARKET_PG_ADMIN_PASSWORD_FILE:-}" \
+    MARKET_PG_ADMIN_PASSWORD_FILE "$SECRETS_DIR/market_pg_admin_password"
+  validate_secret_file "${MARKET_PG_APP_PASSWORD_FILE:-}" \
+    MARKET_PG_APP_PASSWORD_FILE "$SECRETS_DIR/market_pg_app_password"
+  validate_secret_file "${MARKET_PG_MIGRATOR_PASSWORD_FILE:-}" \
+    MARKET_PG_MIGRATOR_PASSWORD_FILE "$SECRETS_DIR/market_pg_migrator_password"
+  validate_secret_file "${MARKET_PG_APP_DATABASE_URL_FILE:-}" \
+    MARKET_PG_APP_DATABASE_URL_FILE "$SECRETS_DIR/market_pg_app_database_url"
+  validate_secret_file "${MARKET_PG_MIGRATION_DATABASE_URL_FILE:-}" \
+    MARKET_PG_MIGRATION_DATABASE_URL_FILE "$SECRETS_DIR/market_pg_migration_database_url"
+  validate_secret_file "${MARKET_PG_BACKUP_PGPASS_FILE:-}" \
+    MARKET_PG_BACKUP_PGPASS_FILE "$SECRETS_DIR/market_pg_backup_pgpass"
+}
+
+dotenv_value() {
+  key="$1"
+  value=$(sed -n "s/^${key}=//p" "$ENV_FILE" | tail -n 1)
+  case "$value" in
+    \"*\") value=${value#\"}; value=${value%\"} ;;
+    \'*\') value=${value#\'}; value=${value%\'} ;;
+  esac
+  printf '%s' "$value"
+}
+
+validate_secret_file() {
+  secret_path="$1"
+  env_key="$2"
+  default_path="$3"
+  if [ -z "$secret_path" ]; then
+    secret_path=$(dotenv_value "$env_key")
+  fi
+  if [ -z "$secret_path" ]; then
+    secret_path="$default_path"
+  fi
+  case "$secret_path" in
+    /*) ;;
+    *) secret_path="$ROOT_DIR/$secret_path" ;;
+  esac
+  if [ ! -s "$secret_path" ]; then
+    echo "Missing PostgreSQL secret: $secret_path" >&2
+    exit 1
+  fi
+}
+
+ensure_postgres_rehearsal_inputs() {
+  rehearsal_url_file="${MARKET_PG_REHEARSAL_MIGRATION_DATABASE_URL_FILE:-}"
+  if [ -z "$rehearsal_url_file" ]; then
+    rehearsal_url_file=$(dotenv_value MARKET_PG_REHEARSAL_MIGRATION_DATABASE_URL_FILE)
+  fi
+  if [ -z "$rehearsal_url_file" ]; then
+    rehearsal_url_file="$SECRETS_DIR/market_pg_rehearsal_migration_database_url"
+  fi
+  case "$rehearsal_url_file" in
+    /*) ;;
+    *) rehearsal_url_file="$ROOT_DIR/$rehearsal_url_file" ;;
+  esac
+  validate_secret_file "$rehearsal_url_file" \
+    MARKET_PG_REHEARSAL_MIGRATION_DATABASE_URL_FILE \
+    "$SECRETS_DIR/market_pg_rehearsal_migration_database_url"
+  python3 "$ROOT_DIR/scripts/validate_postgresql_target.py" \
+    --url-file "$rehearsal_url_file" \
+    --expected-host market-db \
+    --expected-database neko_market_rehearsal
+
+  source_backup="${MARKET_PG_REHEARSAL_SOURCE_BACKUP:-}"
+  if [ -z "$source_backup" ]; then
+    source_backup=$(dotenv_value MARKET_PG_REHEARSAL_SOURCE_BACKUP)
+  fi
+  if [ -z "$source_backup" ]; then
+    echo "MARKET_PG_REHEARSAL_SOURCE_BACKUP is required" >&2
+    exit 1
+  fi
+  case "$source_backup" in
+    /*) ;;
+    *) source_backup="$ROOT_DIR/$source_backup" ;;
+  esac
+  if [ ! -s "$source_backup" ] || [ ! -s "${source_backup}.sha256" ]; then
+    echo "SQLite backup or checksum is missing: $source_backup" >&2
+    exit 1
+  fi
+
+  report_dir="${MARKET_PG_REHEARSAL_REPORT_DIR:-}"
+  if [ -z "$report_dir" ]; then
+    report_dir=$(dotenv_value MARKET_PG_REHEARSAL_REPORT_DIR)
+  fi
+  if [ -z "$report_dir" ]; then
+    report_dir="$ROOT_DIR/migration-reports"
+  fi
+  case "$report_dir" in
+    /*) ;;
+    *) report_dir="$ROOT_DIR/$report_dir" ;;
+  esac
+  mkdir -p "$report_dir"
+  work_dir="$report_dir/.work"
+  mkdir -p "$work_dir"
+  chmod 700 "$work_dir"
+  export MARKET_PG_REHEARSAL_SOURCE_BACKUP="$source_backup"
+  export MARKET_PG_REHEARSAL_SOURCE_DIR="$(dirname "$source_backup")"
+  export MARKET_PG_REHEARSAL_SOURCE_NAME="$(basename "$source_backup")"
+  export MARKET_PG_REHEARSAL_REPORT_DIR="$report_dir"
+  export MARKET_PG_REHEARSAL_WORK_DIR="$work_dir"
+  export MARKET_PG_REHEARSAL_MIGRATION_DATABASE_URL_FILE="$rehearsal_url_file"
+  export MARKET_PG_REHEARSAL_RUN_UID="$(id -u)"
+  export MARKET_PG_REHEARSAL_RUN_GID="$(id -g)"
 }
 
 command="${1:-}"
@@ -85,6 +216,49 @@ case "$command" in
   backup)
     ensure_env
     compose run --rm backup
+    ;;
+  postgres-config)
+    ensure_env
+    ensure_postgres_secrets
+    compose_postgres config
+    ;;
+  postgres-build)
+    ensure_env
+    guard_placeholders
+    ensure_postgres_secrets
+    compose_postgres build
+    ;;
+  postgres-init)
+    ensure_env
+    guard_placeholders
+    ensure_postgres_secrets
+    compose_postgres --profile postgres-init run --rm postgres-bootstrap
+    ;;
+  postgres-up)
+    ensure_env
+    guard_placeholders
+    ensure_postgres_secrets
+    compose_postgres up -d --build
+    ;;
+  postgres-down)
+    ensure_env
+    compose_postgres down
+    ;;
+  postgres-backup)
+    ensure_env
+    ensure_postgres_secrets
+    compose_postgres --profile postgres-backup run --rm postgres-backup
+    ;;
+  postgres-rehearse-copy)
+    ensure_env
+    guard_placeholders
+    ensure_postgres_secrets
+    ensure_postgres_rehearsal_inputs
+    compose_postgres_rehearsal --profile postgres-rehearsal run --rm --build postgres-copy
+    ;;
+  postgres-rehearsal-down)
+    ensure_env
+    compose_postgres_rehearsal down
     ;;
   *)
     usage

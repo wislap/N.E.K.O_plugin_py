@@ -32,6 +32,10 @@ depends_on = None
 
 
 def upgrade() -> None:
+    dialect_name = op.get_bind().dialect.name
+    boolean_false = "FALSE" if dialect_name == "postgresql" else "0"
+    boolean_true = "TRUE" if dialect_name == "postgresql" else "1"
+
     # 1) versions 表新增 6 列（先 nullable=True，便于 backfill）
     with op.batch_alter_table("versions") as batch:
         batch.add_column(sa.Column("channel", sa.String(length=16), nullable=True))
@@ -43,12 +47,15 @@ def upgrade() -> None:
 
     # 2) backfill 现存 versions 行 channel='stable', is_latest=0
     op.execute("UPDATE versions SET channel = 'stable' WHERE channel IS NULL")
-    op.execute("UPDATE versions SET is_latest = 0 WHERE is_latest IS NULL")
+    op.execute(
+        f"UPDATE versions SET is_latest = {boolean_false} "
+        "WHERE is_latest IS NULL"
+    )
 
     # 3) 每个 plugin_id 的 created_at desc 第一条置 is_latest=1
     op.execute(
         """
-        UPDATE versions SET is_latest = 1
+        UPDATE versions SET is_latest = {boolean_true}
         WHERE id IN (
             SELECT id FROM (
                 SELECT v.id,
@@ -60,7 +67,7 @@ def upgrade() -> None:
             ) ranked
             WHERE rn = 1
         )
-        """
+        """.format(boolean_true=boolean_true)
     )
 
     # 4) plugins.download_url 非空但 versions 表无对应行的 plugin 补 legacy 行
@@ -74,7 +81,7 @@ def upgrade() -> None:
         SELECT p.id,
                COALESCE(NULLIF(p.version, ''), '0.0.0'),
                'stable',
-               1,
+               {boolean_true},
                NULL,
                p.download_url,
                p.download_url,
@@ -85,7 +92,7 @@ def upgrade() -> None:
         FROM plugins p
         WHERE (p.download_url IS NOT NULL AND p.download_url <> '')
           AND NOT EXISTS (SELECT 1 FROM versions v WHERE v.plugin_id = p.id)
-        """
+        """.format(boolean_true=boolean_true)
     )
 
 
@@ -101,7 +108,7 @@ def upgrade() -> None:
             "is_latest",
             existing_type=sa.Boolean(),
             nullable=False,
-            server_default=sa.text("0"),
+            server_default=sa.false(),
         )
         batch.create_check_constraint(
             "ck_versions_channel",
@@ -135,6 +142,7 @@ def upgrade() -> None:
         ["plugin_id", "channel"],
         unique=True,
         sqlite_where=sa.text("is_latest = 1"),
+        postgresql_where=sa.text("is_latest IS TRUE"),
     )
 
     # 7) plugins 表删除 version / download_url

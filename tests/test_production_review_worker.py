@@ -122,6 +122,55 @@ def test_production_readiness_bypasses_spa_and_drives_backend_healthcheck():
     assert "urlopen('http://127.0.0.1:8000/ready'" in compose
 
 
+def test_postgresql_override_pins_pg18_and_keeps_database_internal():
+    compose = (REPOSITORY / "docker-compose.postgres.yml").read_text()
+
+    assert "postgres:18.4-trixie" in compose
+    assert "market_pg_data:/var/lib/postgresql" in compose
+    assert "PGDATA: /var/lib/postgresql/18/docker" in compose
+    assert "internal: true" in compose
+    assert "DATABASE_URL_FILE: /run/secrets/market_pg_app_database_url" in compose
+    assert "ports:" not in compose
+
+
+def test_postgresql_backup_is_locked_and_writes_portable_checksum():
+    script = (REPOSITORY / "scripts" / "backup_postgresql.sh").read_text()
+
+    assert "flock -n 9" in script
+    assert "mktemp \"$backup_dir/" in script
+    assert "checksum_output=$(sha256sum \"$partial\")" in script
+    assert 'if [ "$publication_complete" -ne 1 ]' in script
+    assert script.index('mv "$checksum_partial" "${final}.sha256"') < script.index(
+        'mv "$partial" "$final"'
+    )
+
+
+def test_postgresql_reference_bootstrap_is_an_explicit_one_shot_service():
+    compose = (REPOSITORY / "docker-compose.postgres.yml").read_text()
+    wrapper = (REPOSITORY / "scripts" / "prod_compose.sh").read_text()
+
+    assert "postgres-bootstrap:" in compose
+    assert "bootstrap_postgresql_reference_data.py" in compose
+    assert "migrate:\n        condition: service_completed_successfully" in compose
+    assert "postgres-init)" in wrapper
+
+
+def test_postgresql_data_copy_rehearsal_isolated_from_production_project():
+    compose = (REPOSITORY / "docker-compose.postgres-rehearsal.yml").read_text()
+    wrapper = (REPOSITORY / "scripts" / "prod_compose.sh").read_text()
+
+    assert "POSTGRES_DB: neko_market_rehearsal" in compose
+    assert "--expected-target-database" in compose
+    assert "- neko_market_rehearsal" in compose
+    assert ":/migration:ro" in compose
+    assert "--project-name neko-market-pg-rehearsal" in wrapper
+    assert "postgres-rehearse-copy)" in wrapper
+    preflight = 'python3 "$ROOT_DIR/scripts/validate_postgresql_target.py"'
+    compose_run = "compose_postgres_rehearsal --profile postgres-rehearsal"
+    assert preflight in wrapper
+    assert wrapper.index(preflight) < wrapper.index(compose_run)
+
+
 def test_production_setup_does_not_request_retired_local_admin_credentials():
     deployment_surfaces = (
         REPOSITORY / ".env.production.example",

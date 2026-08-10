@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials
 from httpx import AsyncClient
 from sqlalchemy import select, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -60,11 +61,24 @@ MARKET_TEST_PERMISSIONS = {
 }
 @pytest_asyncio.fixture()
 async def db_session() -> AsyncIterator[AsyncSession]:
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+    configured_database_url = os.environ.get("MARKET_TEST_DATABASE_URL")
+    if configured_database_url:
+        parsed_url = make_url(configured_database_url)
+        if parsed_url.get_backend_name() != "postgresql":
+            raise RuntimeError(
+                "MARKET_TEST_DATABASE_URL only supports isolated PostgreSQL test databases"
+            )
+        if not (parsed_url.database or "").endswith("_test"):
+            raise RuntimeError(
+                "refusing to reset PostgreSQL database without a _test suffix"
+            )
+        engine = create_async_engine(configured_database_url)
+    else:
+        engine = create_async_engine(
+            "sqlite+aiosqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
     SessionLocal = async_sessionmaker(
         engine,
         class_=AsyncSession,
@@ -74,6 +88,9 @@ async def db_session() -> AsyncIterator[AsyncSession]:
     )
 
     async with engine.begin() as conn:
+        if configured_database_url:
+            await conn.execute(text("DROP SCHEMA public CASCADE"))
+            await conn.execute(text("CREATE SCHEMA public"))
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(
             text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
@@ -90,7 +107,11 @@ async def db_session() -> AsyncIterator[AsyncSession]:
         yield session
 
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        if configured_database_url:
+            await conn.execute(text("DROP SCHEMA public CASCADE"))
+            await conn.execute(text("CREATE SCHEMA public"))
+        else:
+            await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

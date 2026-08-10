@@ -109,6 +109,91 @@ worker start. The worker shares `market_data`, has no published port, and does
 not run inside the Web process. It does not mount a checkout directory or the
 Docker socket and never executes plugin code.
 
+## PostgreSQL 18 deployment mode
+
+PostgreSQL deployment is an explicit Compose override so preparing it cannot
+silently change the existing SQLite stack. It uses the pinned
+`postgres:18.4-trixie` image, an internal-only network, a versioned PG18 data
+directory under `/var/lib/postgresql`, data page checksums, and separate
+administrator, migrator, and application roles.
+
+Create the six files documented in `secrets/README.md`, keep the directory at
+mode `0700` and each file at mode `0600`, then validate the rendered config:
+
+```bash
+chmod 700 secrets
+chmod 600 secrets/market_pg_*
+scripts/prod_compose.sh postgres-config
+```
+
+The application and migration connection URLs are mounted as files rather than
+stored in the Compose environment. `market-db` has no published host port.
+Alembic uses `market_migrator`; backend and review-worker use the non-DDL
+`market_app` role.
+
+Starting the PostgreSQL stack is deliberately separate from migrating SQLite
+business data:
+
+```bash
+scripts/prod_compose.sh postgres-build
+scripts/prod_compose.sh postgres-init
+scripts/prod_compose.sh postgres-up
+scripts/prod_compose.sh postgres-backup
+```
+
+`postgres-init` is an idempotent first-deployment command for an empty business
+database. It runs after Alembic, verifies the configured database name and
+migration head, refuses a database containing business rows, and creates only
+the five protocol-defined zones. Do not run it as a routine deploy step.
+
+Do not run `postgres-up` as a production cutover until the SQLite-to-PostgreSQL
+copy tool has completed a rehearsal and final validation. The PostgreSQL backup
+job writes a custom-format dump plus SHA-256 file to `market_backups`; copy both
+off-host and regularly verify a real `pg_restore` into a disposable PG18
+database. From the directory containing a copied pair, first run
+`sha256sum -c neko-market-*.dump.sha256`. A Docker volume alone is not a backup.
+
+### SQLite-to-PostgreSQL rehearsal
+
+Rehearse from a verified SQLite backup, never from the live database file. The
+wrapper uses the fixed Compose project `neko-market-pg-rehearsal`, its own PG18
+volume, the fixed database `neko_market_rehearsal`, and a separate migration URL
+secret. Before Compose starts anything, the wrapper rejects a URL whose host is
+not the internal service `market-db` or whose database is not exactly
+`neko_market_rehearsal`. It does not start backend, worker, frontend or Caddy.
+
+1. Create `secrets/market_pg_rehearsal_migration_database_url` as documented in
+   `secrets/README.md`.
+2. Point `MARKET_PG_REHEARSAL_SOURCE_BACKUP` at an existing `.db.gz` created by
+   `backup_sqlite.py`; its adjacent `.sha256` is mandatory.
+3. Run the copy and inspect the machine-readable report:
+
+```bash
+scripts/prod_compose.sh postgres-rehearse-copy
+jq . migration-reports/sqlite-to-postgresql-rehearsal.json
+scripts/prod_compose.sh postgres-rehearsal-down
+```
+
+The copy refuses schema drift, an outdated migration head, a checksum mismatch,
+or a non-empty target that differs from the source. It takes a stable SQLite
+snapshot, copies all currently modeled tables (34 at this revision) in one
+PostgreSQL transaction, restores
+circular foreign keys, compares
+ordered full-row SHA-256 digests, and advances PostgreSQL sequences. A failed
+copy leaves no business rows in PostgreSQL. If database commit succeeds but
+report publication is interrupted, rerunning the same source performs a full
+comparison and safely republishes the report with `claim: reused`; a non-empty
+target that differs in any table is rejected. A different rehearsal source
+requires explicitly removing only the isolated `neko-market-pg-rehearsal`
+project volume; never point that cleanup at the production Compose project.
+The uncompressed working copy lives only under the mode-`0700`
+`migration-reports/.work` directory and is removed after a normal run; inspect
+and clear that isolated directory after a host or container crash.
+
+This is not authorization to cut over. Final cutover still requires a stopped-
+writer backup, a second successful report, application smoke tests, and an
+explicit rollback decision window.
+
 ## Upgrade that removes retired schema
 
 Revision `20260805_0001` removes two objects that have no remaining runtime

@@ -1,0 +1,65 @@
+services:
+  market-db:
+    environment:
+      POSTGRES_DB: neko_market_rehearsal
+
+  migrate:
+    environment:
+      DATABASE_URL_FILE: /run/secrets/market_pg_rehearsal_migration_database_url
+    secrets:
+      - market_pg_rehearsal_migration_database_url
+
+  postgres-copy:
+    image: neko-plugin-market-backend:prod
+    user: ${MARKET_PG_REHEARSAL_RUN_UID:-1000}:${MARKET_PG_REHEARSAL_RUN_GID:-1000}
+    build:
+      context: .
+      dockerfile: Dockerfile.backend.prod
+      args:
+        PYPI_INDEX_URL: ${PYPI_INDEX_URL:-}
+    profiles:
+      - postgres-rehearsal
+    env_file:
+      - .env.production
+    environment:
+      DATABASE_URL_FILE: /run/secrets/market_pg_rehearsal_migration_database_url
+      TMPDIR: /migration-work
+    command:
+      - python
+      - scripts/migrate_sqlite_to_postgresql.py
+      - --source-backup
+      - /migration/${MARKET_PG_REHEARSAL_SOURCE_NAME:-missing.db.gz}
+      - --target-database-url-file
+      - /run/secrets/market_pg_rehearsal_migration_database_url
+      - --expected-target-database
+      - neko_market_rehearsal
+      - --expected-target-host
+      - market-db
+      - --mode
+      - rehearsal
+      - --report
+      - /reports/sqlite-to-postgresql-rehearsal.json
+    secrets:
+      - market_pg_rehearsal_migration_database_url
+    volumes:
+      - ${MARKET_PG_REHEARSAL_SOURCE_DIR:-/dev/null}:/migration:ro
+      - ${MARKET_PG_REHEARSAL_REPORT_DIR:-./migration-reports}:/reports
+      - ${MARKET_PG_REHEARSAL_WORK_DIR:-./migration-reports/.work}:/migration-work
+    networks:
+      - default
+      - market_db_net
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+secrets:
+  market_pg_rehearsal_migration_database_url:
+    file: ${MARKET_PG_REHEARSAL_MIGRATION_DATABASE_URL_FILE:-./secrets/market_pg_rehearsal_migration_database_url}

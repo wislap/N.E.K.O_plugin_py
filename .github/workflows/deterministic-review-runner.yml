@@ -35,6 +35,20 @@ jobs:
   runner-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18.4-trixie
+        env:
+          POSTGRES_USER: market
+          POSTGRES_PASSWORD: market-test-only
+          POSTGRES_DB: market_schema_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U market -d market_schema_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,6 +75,17 @@ jobs:
         run: |
           uv run alembic upgrade head
           uv run alembic check
+
+      - name: Verify PostgreSQL 18 provisioning and runtime contracts
+        env:
+          POSTGRES_TEST_DATABASE_URL: postgresql+asyncpg://market:market-test-only@127.0.0.1:5432/market_schema_test
+          MARKET_TEST_DATABASE_URL: postgresql+asyncpg://market:market-test-only@127.0.0.1:5432/market_schema_test
+        run: |
+          uv run pytest -q tests/test_postgresql_schema.py
+          uv run pytest -q tests/test_postgresql_data_migration.py
+          uv run pytest -q \
+            tests/test_me_installs.py \
+            tests/test_reviews_versions_permissions.py::test_plugin_like_toggle_updates_user_state_and_count
 
       - name: Build the dedicated production review worker
         run: |

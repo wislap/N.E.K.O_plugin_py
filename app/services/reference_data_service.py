@@ -3,8 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TypedDict
 
-from sqlalchemy import select, text
+from sqlalchemy import func, inspect, select, table, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import quoted_name
 
 from app.models.zone import Zone
 from app.services.readiness_service import expected_migration_heads
@@ -106,27 +107,30 @@ async def _assert_safe_bootstrap_state(db: AsyncSession) -> None:
             f"current={sorted(current_heads)}, expected={sorted(expected_heads)}"
         )
 
-    integrity = await db.scalar(text("PRAGMA integrity_check"))
-    if integrity != "ok":
-        raise RuntimeError(f"database integrity check failed: {integrity}")
-    foreign_key_rows = (await db.execute(text("PRAGMA foreign_key_check"))).all()
-    if foreign_key_rows:
-        raise RuntimeError(
-            f"database foreign key check found {len(foreign_key_rows)} violation(s)"
-        )
+    dialect_name = db.get_bind().dialect.name
+    if dialect_name == "sqlite":
+        integrity = await db.scalar(text("PRAGMA integrity_check"))
+        if integrity != "ok":
+            raise RuntimeError(f"database integrity check failed: {integrity}")
+        foreign_key_rows = (await db.execute(text("PRAGMA foreign_key_check"))).all()
+        if foreign_key_rows:
+            raise RuntimeError(
+                f"database foreign key check found {len(foreign_key_rows)} violation(s)"
+            )
+    elif dialect_name != "postgresql":
+        raise RuntimeError(f"unsupported database dialect: {dialect_name}")
 
-    table_result = await db.execute(
-        text(
-            "SELECT name FROM sqlite_master "
-            "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-        )
+    connection = await db.connection()
+    table_names = await connection.run_sync(
+        lambda sync_connection: inspect(sync_connection).get_table_names()
     )
     allowed_nonempty_tables = {"alembic_version", "zones"}
     unexpected_nonempty: dict[str, int] = {}
-    for table_name in table_result.scalars():
+    for table_name in table_names:
         if table_name in allowed_nonempty_tables:
             continue
-        count = await db.scalar(text(f'SELECT count(*) FROM "{table_name}"'))
+        reflected_table = table(quoted_name(table_name, quote=True))
+        count = await db.scalar(select(func.count()).select_from(reflected_table))
         if count:
             unexpected_nonempty[str(table_name)] = int(count)
     if unexpected_nonempty:

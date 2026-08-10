@@ -114,6 +114,7 @@ class Version(Base):
             "channel",
             unique=True,
             sqlite_where=text("is_latest = 1"),
+            postgresql_where=text("is_latest IS TRUE"),
         ),
     )
 

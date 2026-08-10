@@ -28,6 +28,9 @@ network-test-results/
 *.tar.gz
 backups/
 backups.env.*
+/migration-reports/
+/secrets/*
+!/secrets/README.md
 
 NEKO_Plugins_Market/node_modules/
 NEKO_Plugins_Market/dist/

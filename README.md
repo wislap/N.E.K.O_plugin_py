@@ -1,12 +1,13 @@
 # N.E.KO 插件市场后端
 
-基于 FastAPI + SQLAlchemy + SQLite 构建的插件市场后端 API，支持可追踪的人工审核和 EC 代码签名。
+基于 FastAPI + SQLAlchemy 构建的插件市场后端 API，支持 SQLite 与
+PostgreSQL、可追踪的人工审核和 EC 代码签名。
 
 ## 技术栈
 
 - **FastAPI**: 现代、高性能的 Python Web 框架
 - **SQLAlchemy 2.0**: ORM 数据库工具
-- **SQLite**: 轻量级数据库（使用 aiosqlite 支持异步）
+- **SQLite / PostgreSQL**: SQLite 用于轻量开发与既有部署，PostgreSQL 用于生产迁移目标
 - **Pydantic**: 数据验证和序列化
 - **Ory Hydra/Kratos**: OAuth2/OIDC 身份认证（本地 PoC）
 - **GitHub API**: 拉取仓库代码

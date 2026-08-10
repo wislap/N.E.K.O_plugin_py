@@ -1,19 +1,49 @@
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy import event, inspect, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
-# 创建异步引擎
-engine = create_async_engine(
+def create_database_engine(
+    database_url: str,
+    *,
+    pool_size: int = 5,
+    max_overflow: int = 5,
+) -> AsyncEngine:
+    """Create the supported database adapter with bounded pooling semantics."""
+    backend_name = make_url(database_url).get_backend_name()
+    if backend_name == "sqlite":
+        return create_async_engine(
+            database_url,
+            echo=False,
+            poolclass=NullPool,
+        )
+    if backend_name == "postgresql":
+        return create_async_engine(
+            database_url,
+            echo=False,
+            pool_pre_ping=True,
+            pool_size=pool_size,
+            max_overflow=max_overflow,
+        )
+    raise RuntimeError(f"unsupported database backend: {backend_name}")
+
+
+engine = create_database_engine(
     settings.DATABASE_URL,
-    echo=False,
-    poolclass=NullPool,
+    pool_size=settings.DATABASE_POOL_SIZE,
+    max_overflow=settings.DATABASE_MAX_OVERFLOW,
 )
 
 
-if settings.DATABASE_URL.startswith("sqlite"):
+if make_url(settings.DATABASE_URL).get_backend_name() == "sqlite":
     @event.listens_for(engine.sync_engine, "connect")
     def _configure_sqlite(dbapi_connection, _connection_record) -> None:
         cursor = dbapi_connection.cursor()
@@ -43,6 +73,8 @@ Base = declarative_base()
 
 def _ensure_development_columns(sync_connection) -> None:
     """补齐开发库中 create_all 不会自动新增的已知列。"""
+    if sync_connection.dialect.name != "sqlite":
+        return
     inspector = inspect(sync_connection)
     if "users" not in inspector.get_table_names():
         return

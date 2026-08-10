@@ -1,4 +1,5 @@
 import secrets
+from pathlib import Path
 from typing import List, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -17,7 +18,10 @@ class Settings(BaseSettings):
     
     # 数据库配置
     DATABASE_URL: str = "sqlite+aiosqlite:///./plugin_market.db"
+    DATABASE_URL_FILE: str = ""
     DEV_AUTO_CREATE_TABLES: bool = True
+    DATABASE_POOL_SIZE: int = 5
+    DATABASE_MAX_OVERFLOW: int = 5
     
     # CORS 配置
     ALLOWED_HOSTS: List[str] = []
@@ -90,6 +94,18 @@ class Settings(BaseSettings):
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        if self.DATABASE_URL_FILE:
+            try:
+                database_url = Path(self.DATABASE_URL_FILE).read_text(
+                    encoding="utf-8"
+                ).strip()
+            except OSError as exc:
+                raise ValueError(
+                    f"无法读取 DATABASE_URL_FILE: {self.DATABASE_URL_FILE}"
+                ) from exc
+            if not database_url:
+                raise ValueError("DATABASE_URL_FILE 不能为空！")
+            self.DATABASE_URL = database_url
         if any(
             not origin.strip() or origin.strip() == "*"
             for origin in self.ALLOWED_HOSTS
@@ -142,6 +158,10 @@ class Settings(BaseSettings):
             )
         if self.REVIEW_KEEP_RUNS_PER_SNAPSHOT < 1:
             raise ValueError("REVIEW_KEEP_RUNS_PER_SNAPSHOT 必须至少为 1！")
+        if self.DATABASE_POOL_SIZE < 1:
+            raise ValueError("DATABASE_POOL_SIZE 必须至少为 1！")
+        if self.DATABASE_MAX_OVERFLOW < 0:
+            raise ValueError("DATABASE_MAX_OVERFLOW 不能小于 0！")
         if self.MAX_REQUEST_BODY_BYTES < 1:
             raise ValueError("MAX_REQUEST_BODY_BYTES 必须至少为 1！")
         if self.GITHUB_API_TIMEOUT_SECONDS <= 0:

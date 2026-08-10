@@ -1,6 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import case, select, func, and_, or_, desc, asc, delete, update
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 
@@ -9,6 +8,7 @@ from app.models.plugin_like import PluginLike
 from app.models.category import Category
 from app.models.plugin_signature import PluginSignature
 from app.models.plugin_submission import PluginSubmission
+from app.core.database_dialects import conflict_insert
 from app.core.time import utc_now
 from app.schemas.plugin import PluginUpdate, PluginSearchParams
 from app.schemas.common import PaginatedResponse
@@ -255,7 +255,7 @@ class PluginService:
 
         if liked:
             mutation = await db.execute(
-                sqlite_insert(PluginLike)
+                conflict_insert(db, PluginLike)
                 .values(plugin_id=plugin_id, user_id=user_id)
                 .on_conflict_do_nothing(
                     index_elements=[PluginLike.plugin_id, PluginLike.user_id]

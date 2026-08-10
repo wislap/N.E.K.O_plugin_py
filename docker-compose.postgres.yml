@@ -1,0 +1,147 @@
+services:
+  market-db:
+    image: postgres:18.4-trixie
+    restart: unless-stopped
+    shm_size: 256mb
+    environment:
+      POSTGRES_DB: ${MARKET_POSTGRES_DB:-neko_market}
+      POSTGRES_USER: ${MARKET_POSTGRES_ADMIN_USER:-market_admin}
+      POSTGRES_PASSWORD_FILE: /run/secrets/market_pg_admin_password
+      POSTGRES_INITDB_ARGS: --data-checksums --auth-host=scram-sha-256
+      PGDATA: /var/lib/postgresql/18/docker
+      MARKET_DB_APP_USER: ${MARKET_POSTGRES_APP_USER:-market_app}
+      MARKET_DB_MIGRATOR_USER: ${MARKET_POSTGRES_MIGRATOR_USER:-market_migrator}
+      MARKET_DB_APP_PASSWORD_FILE: /run/secrets/market_pg_app_password
+      MARKET_DB_MIGRATOR_PASSWORD_FILE: /run/secrets/market_pg_migrator_password
+    command:
+      - postgres
+      - -c
+      - max_connections=50
+      - -c
+      - idle_in_transaction_session_timeout=60000
+      - -c
+      - log_min_duration_statement=1000
+    secrets:
+      - market_pg_admin_password
+      - market_pg_app_password
+      - market_pg_migrator_password
+    volumes:
+      - market_pg_data:/var/lib/postgresql
+      - ./scripts/init_postgresql_roles.sh:/docker-entrypoint-initdb.d/10-market-roles.sh:ro
+    networks:
+      - market_db_net
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    stop_grace_period: 60s
+
+  migrate:
+    environment:
+      DATABASE_URL_FILE: /run/secrets/market_pg_migration_database_url
+    secrets:
+      - market_pg_migration_database_url
+    networks:
+      - default
+      - market_db_net
+    depends_on:
+      market-db:
+        condition: service_healthy
+
+  backend:
+    environment:
+      DATABASE_URL_FILE: /run/secrets/market_pg_app_database_url
+      DATABASE_POOL_SIZE: ${MARKET_BACKEND_DB_POOL_SIZE:-5}
+      DATABASE_MAX_OVERFLOW: ${MARKET_BACKEND_DB_MAX_OVERFLOW:-5}
+    secrets:
+      - market_pg_app_database_url
+    networks:
+      - default
+      - market_db_net
+    depends_on:
+      market-db:
+        condition: service_healthy
+
+  review-worker:
+    environment:
+      DATABASE_URL_FILE: /run/secrets/market_pg_app_database_url
+      DATABASE_POOL_SIZE: ${MARKET_WORKER_DB_POOL_SIZE:-2}
+      DATABASE_MAX_OVERFLOW: ${MARKET_WORKER_DB_MAX_OVERFLOW:-1}
+    secrets:
+      - market_pg_app_database_url
+    networks:
+      - default
+      - market_db_net
+    depends_on:
+      market-db:
+        condition: service_healthy
+
+  postgres-bootstrap:
+    image: neko-plugin-market-backend:prod
+    profiles:
+      - postgres-init
+    env_file:
+      - .env.production
+    environment:
+      DATABASE_URL_FILE: /run/secrets/market_pg_migration_database_url
+    command:
+      - python
+      - scripts/bootstrap_postgresql_reference_data.py
+      - --expected-database
+      - ${MARKET_POSTGRES_DB:-neko_market}
+    secrets:
+      - market_pg_migration_database_url
+    networks:
+      - default
+      - market_db_net
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  postgres-backup:
+    image: postgres:18.4-trixie
+    profiles:
+      - postgres-backup
+    environment:
+      POSTGRES_HOST: market-db
+      POSTGRES_DB: ${MARKET_POSTGRES_DB:-neko_market}
+      POSTGRES_BACKUP_USER: ${MARKET_POSTGRES_MIGRATOR_USER:-market_migrator}
+      POSTGRES_BACKUP_PGPASS_FILE: /run/secrets/market_pg_backup_pgpass
+    command: /scripts/backup_postgresql.sh
+    secrets:
+      - market_pg_backup_pgpass
+    volumes:
+      - market_backups:/backups
+      - ./scripts/backup_postgresql.sh:/scripts/backup_postgresql.sh:ro
+    networks:
+      - market_db_net
+    depends_on:
+      market-db:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  market_pg_data:
+
+networks:
+  market_db_net:
+    internal: true
+
+secrets:
+  market_pg_admin_password:
+    file: ${MARKET_PG_ADMIN_PASSWORD_FILE:-./secrets/market_pg_admin_password}
+  market_pg_app_password:
+    file: ${MARKET_PG_APP_PASSWORD_FILE:-./secrets/market_pg_app_password}
+  market_pg_migrator_password:
+    file: ${MARKET_PG_MIGRATOR_PASSWORD_FILE:-./secrets/market_pg_migrator_password}
+  market_pg_app_database_url:
+    file: ${MARKET_PG_APP_DATABASE_URL_FILE:-./secrets/market_pg_app_database_url}
+  market_pg_migration_database_url:
+    file: ${MARKET_PG_MIGRATION_DATABASE_URL_FILE:-./secrets/market_pg_migration_database_url}
+  market_pg_backup_pgpass:
+    file: ${MARKET_PG_BACKUP_PGPASS_FILE:-./secrets/market_pg_backup_pgpass}
