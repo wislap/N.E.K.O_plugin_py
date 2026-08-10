@@ -24,6 +24,7 @@ Commands:
   postgres-config   Render the PostgreSQL 18 production config
   postgres-build    Build images for the PostgreSQL stack
   postgres-init     Initialize reference data in an empty migrated PostgreSQL database
+  postgres-stats    Enable pg_stat_statements and show the top database queries
   postgres-up       Start the stack with the PostgreSQL 18 override
   postgres-down     Stop the PostgreSQL 18 stack
   postgres-backup   Run a verified PostgreSQL pg_dump backup
@@ -312,6 +313,16 @@ case "$command" in
     guard_placeholders
     ensure_postgres_secrets
     compose_postgres --profile postgres-init run --rm postgres-bootstrap
+    ;;
+  postgres-stats)
+    ensure_env
+    ensure_postgres_secrets
+    compose_postgres exec -T market-db sh -eu -c '
+      psql --set=ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+        --command "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
+      psql --set=ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+        --pset=pager=off --command "SELECT queryid, calls, round(total_exec_time::numeric, 2) AS total_ms, round(mean_exec_time::numeric, 2) AS mean_ms, rows, left(query, 160) AS query FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) ORDER BY total_exec_time DESC LIMIT 20"
+    '
     ;;
   postgres-up)
     ensure_env

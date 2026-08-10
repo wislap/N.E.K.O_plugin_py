@@ -2,8 +2,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.notification import Notification
 from app.models.plugin_submission import PluginSubmissionSnapshot
@@ -207,6 +207,78 @@ async def test_author_can_enqueue_or_reuse_verification_for_current_snapshot(
     jobs = await ReviewJobService().list_for_snapshot(db_session, snapshot_id)
     assert len(jobs) == 1
     assert jobs[0].requested_by == owner.id
+
+
+async def test_postgresql_worker_skips_a_locked_job_and_claims_the_next_one(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    bind = db_session.bind
+    if bind is None or bind.dialect.name != "postgresql":
+        pytest.skip("requires PostgreSQL row locking")
+
+    owner = await create_test_user(
+        db_session,
+        "skip_locked_owner",
+        "skip-locked-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "skip_locked_reviewer",
+        "skip-locked-reviewer@example.com",
+    )
+    _, first_snapshot_id = await create_submitted_snapshot(
+        client,
+        owner=owner.username,
+        slug="skip_locked_first",
+        commit_sha="1" * 40,
+    )
+    _, second_snapshot_id = await create_submitted_snapshot(
+        client,
+        owner=owner.username,
+        slug="skip_locked_second",
+        commit_sha="2" * 40,
+    )
+    service = ReviewJobService()
+    first_snapshot = await db_session.get(
+        PluginSubmissionSnapshot,
+        first_snapshot_id,
+    )
+    second_snapshot = await db_session.get(
+        PluginSubmissionSnapshot,
+        second_snapshot_id,
+    )
+    assert first_snapshot is not None
+    assert second_snapshot is not None
+    first = await service.enqueue(
+        db_session,
+        snapshot=first_snapshot,
+        requested_by=reviewer.id,
+    )
+    second = await service.enqueue(
+        db_session,
+        snapshot=second_snapshot,
+        requested_by=reviewer.id,
+    )
+
+    sessions = async_sessionmaker(bind, expire_on_commit=False)
+    async with sessions() as locker, sessions() as worker:
+        async with locker.begin():
+            await locker.execute(
+                select(ReviewJob.id)
+                .where(ReviewJob.id == first.id)
+                .with_for_update()
+            )
+            await worker.execute(text("SET lock_timeout = '250ms'"))
+            claimed = await service.claim_next(
+                worker,
+                worker_id="skip-locked-worker",
+                now=datetime(2026, 8, 10, 12, 0, tzinfo=UTC),
+                lease_duration=timedelta(minutes=15),
+            )
+
+    assert claimed is not None
+    assert claimed.id == second.id
 
 
 async def test_repeated_verification_jobs_reuse_the_same_immutable_evidence(

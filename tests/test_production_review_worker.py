@@ -171,10 +171,17 @@ def test_production_readiness_bypasses_spa_and_drives_backend_healthcheck():
 
 def test_postgresql_override_pins_pg18_and_keeps_database_internal():
     compose = (REPOSITORY / "docker-compose.postgres.yml").read_text()
+    role_bootstrap = (
+        REPOSITORY / "scripts" / "init_postgresql_roles.sh"
+    ).read_text()
+    wrapper = (REPOSITORY / "scripts" / "prod_compose.sh").read_text()
 
     assert "postgres:18.4-trixie" in compose
     assert "market_pg_data:/var/lib/postgresql" in compose
     assert "PGDATA: /var/lib/postgresql/18/docker" in compose
+    assert "shared_preload_libraries=pg_stat_statements" in compose
+    assert "CREATE EXTENSION IF NOT EXISTS pg_stat_statements" in role_bootstrap
+    assert "postgres-stats" in wrapper
     assert "internal: true" in compose
     assert "DATABASE_URL_FILE: /run/secrets/market_pg_app_database_url" in compose
     assert "ports:" not in compose

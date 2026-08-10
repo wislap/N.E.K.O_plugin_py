@@ -59,6 +59,58 @@ def test_fresh_postgresql_database_migrates_to_application_head():
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert "No new upgrade operations detected" in checked.stdout + checked.stderr
 
+    async def review_queue_indexes():
+        engine = create_async_engine(POSTGRES_TEST_DATABASE_URL or "")
+        try:
+            async with engine.connect() as connection:
+                result = await connection.execute(
+                    text(
+                        """
+                        SELECT indexname
+                        FROM pg_indexes
+                        WHERE schemaname = 'public'
+                          AND tablename = 'plugin_review_jobs'
+                        """
+                    )
+                )
+                return set(result.scalars())
+        finally:
+            await engine.dispose()
+
+    indexes = asyncio.run(review_queue_indexes())
+    assert "ix_plugin_review_jobs_claimable_queued" in indexes
+    assert "ix_plugin_review_jobs_reclaimable_running" in indexes
+
+    downgraded = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "alembic",
+            "downgrade",
+            "20260809_0001",
+        ],
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert downgraded.returncode == 0, downgraded.stdout + downgraded.stderr
+    downgraded_indexes = asyncio.run(review_queue_indexes())
+    assert "ix_plugin_review_jobs_claimable_queued" not in downgraded_indexes
+    assert "ix_plugin_review_jobs_reclaimable_running" not in downgraded_indexes
+
+    upgraded_again = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert upgraded_again.returncode == 0, (
+        upgraded_again.stdout + upgraded_again.stderr
+    )
+    restored_indexes = asyncio.run(review_queue_indexes())
+    assert "ix_plugin_review_jobs_claimable_queued" in restored_indexes
+    assert "ix_plugin_review_jobs_reclaimable_running" in restored_indexes
+
     async def bootstrap_reference_data():
         engine = create_async_engine(POSTGRES_TEST_DATABASE_URL or "")
         session_factory = async_sessionmaker(engine, expire_on_commit=False)

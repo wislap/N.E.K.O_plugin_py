@@ -31,6 +31,8 @@ psql \
   --set=app_password="$app_password" \
   --set=migrator_user="$MARKET_DB_MIGRATOR_USER" \
   --set=migrator_password="$migrator_password" <<'SQL'
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+
 CREATE ROLE :"migrator_user"
   LOGIN PASSWORD :'migrator_password'
   NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;

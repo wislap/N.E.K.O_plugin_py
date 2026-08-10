@@ -234,16 +234,18 @@ class ReviewJobService:
                 ),
             ),
         )
-        candidates = list(
-            (
-                await db.scalars(
-                    select(ReviewJob.id)
-                    .where(claimable)
-                    .order_by(ReviewJob.created_at.asc(), ReviewJob.id.asc())
-                    .limit(10)
-                )
-            ).all()
+        candidate_query = (
+            select(ReviewJob.id)
+            .where(claimable)
+            .order_by(ReviewJob.created_at.asc(), ReviewJob.id.asc())
         )
+        if db.get_bind().dialect.name == "postgresql":
+            candidate_query = candidate_query.with_for_update(
+                skip_locked=True
+            ).limit(1)
+        else:
+            candidate_query = candidate_query.limit(10)
+        candidates = list((await db.scalars(candidate_query)).all())
         for job_id in candidates:
             lease_token = uuid4().hex
             result = await db.execute(

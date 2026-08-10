@@ -36,6 +36,21 @@ class ReviewJob(Base):
             sqlite_where=text("status IN ('QUEUED', 'RUNNING')"),
             postgresql_where=text("status IN ('QUEUED', 'RUNNING')"),
         ),
+        Index(
+            "ix_plugin_review_jobs_claimable_queued",
+            "created_at",
+            "id",
+            sqlite_where=text("status = 'QUEUED'"),
+            postgresql_where=text("status = 'QUEUED'"),
+        ),
+        Index(
+            "ix_plugin_review_jobs_reclaimable_running",
+            "lease_expires_at",
+            "created_at",
+            "id",
+            sqlite_where=text("status = 'RUNNING'"),
+            postgresql_where=text("status = 'RUNNING'"),
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)

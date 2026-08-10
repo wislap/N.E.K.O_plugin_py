@@ -21,6 +21,8 @@ services:
       - idle_in_transaction_session_timeout=60000
       - -c
       - log_min_duration_statement=1000
+      - -c
+      - shared_preload_libraries=pg_stat_statements
     secrets:
       - market_pg_admin_password
       - market_pg_app_password

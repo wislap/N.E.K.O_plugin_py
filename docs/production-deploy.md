@@ -138,6 +138,7 @@ business data:
 scripts/prod_compose.sh postgres-build
 scripts/prod_compose.sh postgres-init
 scripts/prod_compose.sh postgres-up
+scripts/prod_compose.sh postgres-stats
 scripts/prod_compose.sh postgres-backup
 ```
 
@@ -145,6 +146,11 @@ scripts/prod_compose.sh postgres-backup
 database. It runs after Alembic, verifies the configured database name and
 migration head, refuses a database containing business rows, and creates only
 the five protocol-defined zones. Do not run it as a routine deploy step.
+
+`postgres-stats` idempotently enables `pg_stat_statements` and prints the 20
+queries with the highest cumulative execution time. The PostgreSQL container
+must be recreated once after adding this configuration because the module is
+loaded at server startup. Running the command does not reset collected stats.
 
 Do not run `postgres-up` as a production cutover until the SQLite-to-PostgreSQL
 copy tool has completed a rehearsal and final validation. The PostgreSQL backup
