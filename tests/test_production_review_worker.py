@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -37,6 +38,52 @@ def production_compose(tmp_path: Path) -> tuple[dict[str, object], Path]:
         text=True,
     )
     return json.loads(result.stdout), tmp_path
+
+
+def postgres_production_compose(tmp_path: Path) -> dict[str, object]:
+    if shutil.which("docker") is None:
+        pytest.skip("Docker Compose is not installed")
+    environment_file = tmp_path / ".env.production"
+    shutil.copyfile(REPOSITORY / ".env.production.example", environment_file)
+    environment = dict(os.environ)
+    for name in (
+        "market_pg_admin_password",
+        "market_pg_app_password",
+        "market_pg_migrator_password",
+        "market_pg_app_database_url",
+        "market_pg_migration_database_url",
+        "market_pg_backup_pgpass",
+    ):
+        secret = tmp_path / name
+        secret.write_text("compose-contract-only", encoding="utf-8")
+        environment[f"MARKET_PG_{name.removeprefix('market_pg_').upper()}_FILE"] = (
+            str(secret)
+        )
+    result = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "--project-directory",
+            str(tmp_path),
+            "--env-file",
+            str(environment_file),
+            "-f",
+            str(REPOSITORY / "docker-compose.prod.yml"),
+            "-f",
+            str(REPOSITORY / "docker-compose.postgres.yml"),
+            "--profile",
+            "postgres-cutover",
+            "config",
+            "--format",
+            "json",
+        ],
+        cwd=REPOSITORY,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    return json.loads(result.stdout)
 
 
 def test_production_services_do_not_mount_the_docker_socket(tmp_path: Path):
@@ -169,6 +216,40 @@ def test_postgresql_data_copy_rehearsal_isolated_from_production_project():
     compose_run = "compose_postgres_rehearsal --profile postgres-rehearsal"
     assert preflight in wrapper
     assert wrapper.index(preflight) < wrapper.index(compose_run)
+
+
+def test_postgresql_cutover_copy_requires_stopped_writers_and_exact_target():
+    compose = (REPOSITORY / "docker-compose.postgres.yml").read_text()
+    wrapper = (REPOSITORY / "scripts" / "prod_compose.sh").read_text()
+
+    assert "postgres-cutover-copy:" in compose
+    assert "--mode\n      - cutover" in compose
+    assert "--confirm-writers-stopped" in compose
+    assert "--expected-target-host\n      - market-db" in compose
+    assert "market_pg_migration_database_url" in compose
+    assert "postgres-cutover-copy --confirm-writers-stopped" in wrapper
+    assert "ensure_market_writers_stopped" in wrapper
+    assert "--expected-host market-db" in wrapper
+    assert "--expected-database neko_market" in wrapper
+    assert wrapper.index("ensure_market_writers_stopped") < wrapper.index(
+        "compose_postgres --profile postgres-cutover"
+    )
+
+
+def test_postgresql_cutover_service_renders_as_locked_one_shot(tmp_path):
+    compose = postgres_production_compose(tmp_path)
+    service = compose["services"]["postgres-cutover-copy"]
+
+    assert service["profiles"] == ["postgres-cutover"]
+    assert service["restart"] == "no"
+    assert service["read_only"] is True
+    assert "ALL" in service["cap_drop"]
+    assert "no-new-privileges:true" in service["security_opt"]
+    assert service["depends_on"]["migrate"]["condition"] == (
+        "service_completed_successfully"
+    )
+    assert service["command"][-1] == "--confirm-writers-stopped"
+    assert service["command"][service["command"].index("--mode") + 1] == "cutover"
 
 
 def test_production_setup_does_not_request_retired_local_admin_credentials():

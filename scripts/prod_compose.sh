@@ -29,6 +29,8 @@ Commands:
   postgres-backup   Run a verified PostgreSQL pg_dump backup
   postgres-rehearse-copy   Copy a verified SQLite backup into isolated rehearsal PG
   postgres-rehearsal-down  Stop the isolated rehearsal project (keeps its volume)
+  postgres-cutover-copy --confirm-writers-stopped
+             Copy a final verified SQLite backup into production PostgreSQL
 EOF
 }
 
@@ -100,6 +102,14 @@ dotenv_value() {
 }
 
 validate_secret_file() {
+  secret_path=$(configured_file_path "$1" "$2" "$3")
+  if [ ! -s "$secret_path" ]; then
+    echo "Missing PostgreSQL secret: $secret_path" >&2
+    exit 1
+  fi
+}
+
+configured_file_path() {
   secret_path="$1"
   env_key="$2"
   default_path="$3"
@@ -113,10 +123,7 @@ validate_secret_file() {
     /*) ;;
     *) secret_path="$ROOT_DIR/$secret_path" ;;
   esac
-  if [ ! -s "$secret_path" ]; then
-    echo "Missing PostgreSQL secret: $secret_path" >&2
-    exit 1
-  fi
+  printf '%s\n' "$secret_path"
 }
 
 ensure_postgres_rehearsal_inputs() {
@@ -179,6 +186,78 @@ ensure_postgres_rehearsal_inputs() {
   export MARKET_PG_REHEARSAL_MIGRATION_DATABASE_URL_FILE="$rehearsal_url_file"
   export MARKET_PG_REHEARSAL_RUN_UID="$(id -u)"
   export MARKET_PG_REHEARSAL_RUN_GID="$(id -g)"
+}
+
+ensure_market_writers_stopped() {
+  running_writers=$(compose ps --status running -q backend review-worker)
+  if [ -n "$running_writers" ]; then
+    echo "backend or review-worker is still running; stop writers first" >&2
+    exit 1
+  fi
+}
+
+ensure_postgres_cutover_inputs() {
+  database_name="${MARKET_POSTGRES_DB:-}"
+  if [ -z "$database_name" ]; then
+    database_name=$(dotenv_value MARKET_POSTGRES_DB)
+  fi
+  if [ -z "$database_name" ]; then
+    database_name=neko_market
+  fi
+  if [ "$database_name" != neko_market ]; then
+    echo "PostgreSQL cutover database must be neko_market" >&2
+    exit 1
+  fi
+
+  migration_url_file=$(configured_file_path \
+    "${MARKET_PG_MIGRATION_DATABASE_URL_FILE:-}" \
+    MARKET_PG_MIGRATION_DATABASE_URL_FILE \
+    "$SECRETS_DIR/market_pg_migration_database_url")
+  python3 "$ROOT_DIR/scripts/validate_postgresql_target.py" \
+    --url-file "$migration_url_file" \
+    --expected-host market-db \
+    --expected-database neko_market
+
+  source_backup="${MARKET_PG_CUTOVER_SOURCE_BACKUP:-}"
+  if [ -z "$source_backup" ]; then
+    source_backup=$(dotenv_value MARKET_PG_CUTOVER_SOURCE_BACKUP)
+  fi
+  if [ -z "$source_backup" ]; then
+    echo "MARKET_PG_CUTOVER_SOURCE_BACKUP is required" >&2
+    exit 1
+  fi
+  case "$source_backup" in
+    /*) ;;
+    *) source_backup="$ROOT_DIR/$source_backup" ;;
+  esac
+  if [ ! -s "$source_backup" ] || [ ! -s "${source_backup}.sha256" ]; then
+    echo "SQLite backup or checksum is missing: $source_backup" >&2
+    exit 1
+  fi
+
+  report_dir="${MARKET_PG_CUTOVER_REPORT_DIR:-}"
+  if [ -z "$report_dir" ]; then
+    report_dir=$(dotenv_value MARKET_PG_CUTOVER_REPORT_DIR)
+  fi
+  if [ -z "$report_dir" ]; then
+    report_dir="$ROOT_DIR/migration-reports"
+  fi
+  case "$report_dir" in
+    /*) ;;
+    *) report_dir="$ROOT_DIR/$report_dir" ;;
+  esac
+  mkdir -p "$report_dir"
+  work_dir="$report_dir/.work"
+  mkdir -p "$work_dir"
+  chmod 700 "$work_dir"
+
+  export MARKET_PG_CUTOVER_SOURCE_BACKUP="$source_backup"
+  export MARKET_PG_CUTOVER_SOURCE_DIR="$(dirname "$source_backup")"
+  export MARKET_PG_CUTOVER_SOURCE_NAME="$(basename "$source_backup")"
+  export MARKET_PG_CUTOVER_REPORT_DIR="$report_dir"
+  export MARKET_PG_CUTOVER_WORK_DIR="$work_dir"
+  export MARKET_PG_CUTOVER_RUN_UID="$(id -u)"
+  export MARKET_PG_CUTOVER_RUN_GID="$(id -g)"
 }
 
 command="${1:-}"
@@ -259,6 +338,18 @@ case "$command" in
   postgres-rehearsal-down)
     ensure_env
     compose_postgres_rehearsal down
+    ;;
+  postgres-cutover-copy)
+    if [ "${2:-}" != "--confirm-writers-stopped" ]; then
+      echo "postgres-cutover-copy requires --confirm-writers-stopped" >&2
+      exit 1
+    fi
+    ensure_env
+    guard_placeholders
+    ensure_postgres_secrets
+    ensure_market_writers_stopped
+    ensure_postgres_cutover_inputs
+    compose_postgres --profile postgres-cutover run --rm postgres-cutover-copy
     ;;
   *)
     usage

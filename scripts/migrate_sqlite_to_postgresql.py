@@ -98,6 +98,14 @@ async def _run(args: argparse.Namespace) -> None:
     if not target_database_url:
         raise SystemExit("target database URL file is empty")
     parsed_target = make_url(target_database_url)
+    if (
+        args.expected_target_host
+        and parsed_target.host != args.expected_target_host
+    ):
+        raise SystemExit(
+            f"target host is {parsed_target.host!r}, "
+            f"expected {args.expected_target_host!r}"
+        )
     if args.mode == "rehearsal":
         if args.expected_target_database != "neko_market_rehearsal":
             raise SystemExit(
@@ -105,11 +113,6 @@ async def _run(args: argparse.Namespace) -> None:
             )
         if not args.expected_target_host:
             raise SystemExit("rehearsal requires --expected-target-host")
-        if parsed_target.host != args.expected_target_host:
-            raise SystemExit(
-                f"rehearsal target host is {parsed_target.host!r}, "
-                f"expected {args.expected_target_host!r}"
-            )
     writers_stopped = args.confirm_writers_stopped or (
         os.environ.get("MARKET_CONFIRM_WRITERS_STOPPED", "").lower() == "true"
     )

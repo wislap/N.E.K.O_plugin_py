@@ -47,7 +47,7 @@ def test_source_backup_rejects_checksum_mismatch(tmp_path):
 def _migration_arguments(tmp_path: Path, *, mode: str, database: str):
     target_url = tmp_path / "target-url"
     target_url.write_text(
-        f"postgresql+asyncpg://market:secret@database/{database}\n",
+        f"postgresql+asyncpg://market:secret@market-db/{database}\n",
         encoding="utf-8",
     )
     return argparse.Namespace(
@@ -89,4 +89,17 @@ def test_cutover_requires_explicit_stopped_writer_confirmation(
     args = _migration_arguments(tmp_path, mode="cutover", database="neko_market")
 
     with pytest.raises(SystemExit, match="confirm-writers-stopped"):
+        asyncio.run(_run(args))
+
+
+def test_cutover_rejects_external_target_host(tmp_path):
+    args = _migration_arguments(tmp_path, mode="cutover", database="neko_market")
+    args.expected_target_host = "market-db"
+    args.confirm_writers_stopped = True
+    args.target_database_url_file.write_text(
+        "postgresql+asyncpg://market:secret@db.example.com/neko_market\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SystemExit, match="target host"):
         asyncio.run(_run(args))

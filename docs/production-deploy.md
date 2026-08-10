@@ -194,6 +194,25 @@ This is not authorization to cut over. Final cutover still requires a stopped-
 writer backup, a second successful report, application smoke tests, and an
 explicit rollback decision window.
 
+### SQLite-to-PostgreSQL cutover
+
+After a successful rehearsal, stop the SQLite backend and review worker, create
+and copy out one final verified SQLite backup, then point
+`MARKET_PG_CUTOVER_SOURCE_BACKUP` at that host-side `.db.gz` file. Do not run
+`postgres-init` on this migration path. Copy into the production database with:
+
+```bash
+scripts/prod_compose.sh postgres-cutover-copy --confirm-writers-stopped
+jq . migration-reports/sqlite-to-postgresql-cutover.json
+scripts/prod_compose.sh postgres-up
+scripts/prod_compose.sh postgres-backup
+```
+
+The wrapper refuses to run while the Compose backend or review worker is still
+running, and accepts only the internal `market-db/neko_market` target. Keep the
+stopped SQLite volume and its final off-host backup until PostgreSQL has been
+observed and restored successfully.
+
 ## Upgrade that removes retired schema
 
 Revision `20260805_0001` removes two objects that have no remaining runtime
