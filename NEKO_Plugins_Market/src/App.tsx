@@ -1,6 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, type ReactNode } from 'react';
 import { HashRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
+import { ThemeProvider } from 'next-themes';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { PageTransition } from '@/components/PageTransition';
@@ -91,16 +92,18 @@ function MainLayout() {
 
 function App() {
   return (
-    <HashRouter>
-      <ErrorBoundary>
-        <ScrollToTop />
-        <AppDiagnostics />
-        <div className="min-h-screen bg-[#0F0F1A]">
-          <MainLayout />
-        </div>
-        <Toaster richColors closeButton position="top-right" />
-      </ErrorBoundary>
-    </HashRouter>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+      <HashRouter>
+        <ErrorBoundary>
+          <ScrollToTop />
+          <AppDiagnostics />
+          <div className="min-h-screen bg-background">
+            <MainLayout />
+          </div>
+          <Toaster richColors closeButton position="top-right" />
+        </ErrorBoundary>
+      </HashRouter>
+    </ThemeProvider>
   );
 }
 

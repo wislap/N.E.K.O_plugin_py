@@ -30,18 +30,28 @@ export function Hero() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const primaryOklch = getComputedStyle(document.documentElement)
-      .getPropertyValue('--primary')
-      .trim();
-
     const probe = document.createElement('div');
     probe.style.position = 'fixed';
     probe.style.left = '-9999px';
     probe.style.top = '-9999px';
-    probe.style.color = `oklch(${primaryOklch} / 1)`;
     document.body.appendChild(probe);
 
-    const primaryColor = getComputedStyle(probe).color;
+    const resolvePrimaryColor = () => {
+      const primaryOklch = getComputedStyle(document.documentElement)
+        .getPropertyValue('--primary')
+        .trim();
+      probe.style.color = `oklch(${primaryOklch} / 1)`;
+      return getComputedStyle(probe).color;
+    };
+
+    let primaryColor = resolvePrimaryColor();
+    const themeObserver = new MutationObserver(() => {
+      primaryColor = resolvePrimaryColor();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
 
     const resizeCanvas = () => {
       canvas.width = window.innerWidth;
@@ -117,6 +127,7 @@ export function Hero() {
 
     return () => {
       window.removeEventListener('resize', resizeCanvas);
+      themeObserver.disconnect();
       cancelAnimationFrame(animationId);
       probe.remove();
     };
@@ -158,19 +169,21 @@ export function Hero() {
   ];
 
   return (
-    <section className="relative min-h-screen flex items-center justify-center overflow-hidden">
+    <section className="relative min-h-screen flex items-center justify-center overflow-hidden bg-[#f8fbff] dark:bg-[#0F0F1A]">
       {/* Background gradient */}
-      <div className="absolute inset-0 bg-gradient-to-br from-[#0F0F1A] via-[#1a0f2e] to-[#0F0F1A]" />
+      <div className="absolute inset-0 bg-[linear-gradient(135deg,#fbfdff_0%,#edf7ff_52%,#f7faff_100%)] dark:bg-[linear-gradient(135deg,#0F0F1A_0%,#1a0f2e_52%,#0F0F1A_100%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_30%,rgba(255,255,255,0.98)_0%,rgba(255,255,255,0.56)_30%,rgba(255,255,255,0)_62%)] dark:hidden" />
 
       {/* Particle canvas */}
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 pointer-events-none"
+        className="absolute inset-0 pointer-events-none opacity-55 dark:opacity-100"
       />
 
       {/* Gradient orbs */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-[128px]" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-accent/20 rounded-full blur-[128px]" />
+      <div className="absolute left-[8%] top-[16%] h-80 w-80 rounded-full bg-sky-300/15 blur-[110px] dark:left-1/4 dark:top-1/4 dark:h-96 dark:w-96 dark:bg-primary/20 dark:blur-[128px]" />
+      <div className="absolute bottom-[12%] right-[8%] h-80 w-80 rounded-full bg-cyan-200/20 blur-[110px] dark:bottom-1/4 dark:right-1/4 dark:h-96 dark:w-96 dark:bg-accent/20 dark:blur-[128px]" />
+      <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-background dark:to-[#0F0F1A]" />
 
       {/* Content */}
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-32 text-center">
@@ -187,12 +200,12 @@ export function Hero() {
             alt="Project N.E.K.O."
             className="mb-4 h-auto w-[min(76vw,20rem)] drop-shadow-[0_0_28px_rgba(64,197,241,0.2)] sm:mb-5 sm:w-[min(68vw,22rem)]"
           />
-          <span className="text-5xl leading-[1.08] text-white drop-shadow-[0_0_30px_rgba(64,197,241,0.14)] sm:text-6xl md:text-7xl lg:text-8xl">
+          <span className="text-5xl leading-[1.08] text-foreground drop-shadow-[0_0_30px_rgba(64,197,241,0.14)] dark:text-white sm:text-6xl md:text-7xl lg:text-8xl">
             插件市场
           </span>
         </h1>
 
-        <p className="text-lg sm:text-xl text-slate-400 max-w-2xl mx-auto mb-10">
+        <p className="text-lg sm:text-xl text-muted-foreground max-w-2xl mx-auto mb-10">
           扩展你的 AI 伙伴，让 N.E.K.O. 更强大。
           <br />
           发现、分享和安装社区创作的插件。
@@ -212,7 +225,7 @@ export function Hero() {
             <Button
               size="lg"
               variant="outline"
-              className="border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white px-8 py-6 text-lg rounded-xl"
+              className="border-border bg-background/70 text-foreground hover:bg-muted hover:text-foreground px-8 py-6 text-lg rounded-xl"
             >
               上传插件
             </Button>
@@ -225,11 +238,11 @@ export function Hero() {
             <div key={item.label} className="text-center">
               <div className="flex items-center justify-center gap-2 mb-2">
                 <item.icon className="w-5 h-5 text-primary" />
-                <span className="text-2xl sm:text-3xl font-bold text-white">
+                <span className="text-2xl sm:text-3xl font-bold text-foreground dark:text-white">
                   {formatNumber(item.value)}
                 </span>
               </div>
-              <span className="text-sm text-slate-500">{item.label}</span>
+              <span className="text-sm text-muted-foreground">{item.label}</span>
             </div>
           ))}
         </div>

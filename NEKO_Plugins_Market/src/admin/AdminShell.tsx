@@ -3,6 +3,7 @@ import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { canAccessAdminPermission, hasAnyAdminAccess } from "@/services/adminApi";
 import { logError } from "@/lib/error-reporting";
@@ -138,6 +139,7 @@ export function AdminShell() {
               {getAdminTitle(location.pathname)}
             </h1>
             <div className="flex items-center gap-4">
+              <ThemeToggle />
               <Link to="/" className="text-sm text-muted-foreground hover:text-foreground">
                 返回前台
               </Link>

@@ -4,6 +4,42 @@
 
 @layer base {
   :root {
+    color-scheme: light;
+    --background: 220 33% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --theme: .61 .18 251;
+    --theme-strong: .55 .2 251;
+    --theme-soft: .82 .1 251;
+    --primary: var(--theme);
+    --primary-foreground: .98 0 0;
+    --secondary: 220 20% 94%;
+    --secondary-foreground: 222 47% 16%;
+    --muted: 220 20% 94%;
+    --muted-foreground: 215 16% 40%;
+    --accent: var(--theme-soft);
+    --accent-foreground: .22 0 0;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 214 25% 86%;
+    --input: 214 25% 86%;
+    --ring: var(--theme-strong);
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 222 47% 11%;
+    --sidebar-primary: 251 70% 55%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 220 20% 94%;
+    --sidebar-accent-foreground: 222 47% 16%;
+    --sidebar-border: 214 25% 86%;
+    --sidebar-ring: 251 70% 55%;
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    color-scheme: dark;
     --background: 240 20% 5%;
     --foreground: 220 14% 96%;
     --card: 240 20% 8%;
@@ -26,6 +62,14 @@
     --border: 240 4% 20%;
     --input: 240 4% 20%;
     --ring: var(--theme-strong);
+    --sidebar-background: 240 20% 8%;
+    --sidebar-foreground: 220 14% 96%;
+    --sidebar-primary: 251 75% 70%;
+    --sidebar-primary-foreground: 240 20% 8%;
+    --sidebar-accent: 240 4% 16%;
+    --sidebar-accent-foreground: 220 14% 96%;
+    --sidebar-border: 240 4% 20%;
+    --sidebar-ring: 251 75% 70%;
     --radius: 0.75rem;
   }
 }
@@ -40,8 +84,170 @@
   }
   
   body {
-    @apply bg-[#0F0F1A] text-foreground antialiased;
+    @apply bg-background text-foreground antialiased;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+}
+
+/*
+ * Legacy market and review screens still contain dark-palette utility classes.
+ * Keep those surfaces theme-aware while the components migrate to semantic
+ * tokens incrementally.
+ */
+@layer utilities {
+  .light [class~="bg-[#0F0F1A]"],
+  .light [class~="bg-[#11111d]"],
+  .light [class~="bg-[#10101b]"],
+  .light [class~="bg-[#121220]"],
+  .light [class~="bg-[#15151f]"],
+  .light [class~="bg-[#151527]"],
+  .light [class~="bg-[#171728]"] {
+    background-color: hsl(var(--background));
+  }
+
+  .light [class~="bg-[#0F0F1A]/90"],
+  .light [class~="bg-[#0F0F1A]/60"],
+  .light [class~="bg-[#0F0F1A]/55"] {
+    background-color: hsl(var(--background) / 0.9);
+  }
+
+  .light [class~="bg-[#10101D]/95"],
+  .light [class~="bg-[#111827]/95"],
+  .light [class~="bg-[#151527]/70"] {
+    background-color: hsl(var(--popover) / 0.95);
+  }
+
+  .light [class~="bg-[#0a0a12]"],
+  .light [class~="bg-[#1A1A2E]"],
+  .light [class~="bg-[#131320]"],
+  .light [class~="bg-[#151524]"],
+  .light [class~="bg-slate-950"],
+  .light [class~="bg-slate-950/30"],
+  .light [class~="bg-slate-950/40"],
+  .light [class~="bg-slate-950/50"],
+  .light [class~="bg-slate-950/60"],
+  .light [class~="bg-slate-950/80"] {
+    background-color: hsl(var(--card));
+  }
+
+  .light [class~="bg-slate-500/5"],
+  .light [class~="bg-slate-500/10"],
+  .light [class~="bg-slate-500/15"],
+  .light [class~="bg-slate-700"],
+  .light [class~="bg-slate-800"],
+  .light [class~="bg-slate-800/40"],
+  .light [class~="bg-slate-800/50"],
+  .light [class~="bg-slate-800/70"],
+  .light [class~="bg-slate-800/80"],
+  .light [class~="bg-slate-900/60"],
+  .light [class~="bg-white/[0.04]"],
+  .light [class~="bg-white/5"] {
+    background-color: hsl(var(--muted));
+  }
+
+  .light [class~="from-[#10101b]"] {
+    --tw-gradient-from: hsl(var(--card)) var(--tw-gradient-from-position);
+    --tw-gradient-to: hsl(var(--card) / 0) var(--tw-gradient-to-position);
+    --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+  }
+
+  .light [class~="text-white"],
+  .light [class~="text-slate-100"],
+  .light [class~="text-slate-200"],
+  .light [class~="text-slate-300"] {
+    color: hsl(var(--foreground));
+  }
+
+  .light [class~="text-slate-400"],
+  .light [class~="text-slate-500"],
+  .light [class~="text-slate-600"],
+  .light [class~="placeholder:text-slate-500"]::placeholder,
+  .light [class~="placeholder:text-slate-600"]::placeholder {
+    color: hsl(var(--muted-foreground));
+  }
+
+  .light [class~="text-blue-100"],
+  .light [class~="text-blue-100/80"],
+  .light [class~="text-blue-200"],
+  .light [class~="text-blue-300"],
+  .light [class~="text-blue-400"] {
+    color: rgb(29 78 216);
+  }
+
+  .light [class~="text-cyan-200"],
+  .light [class~="text-cyan-300"],
+  .light [class~="text-sky-200"],
+  .light [class~="text-sky-300"] {
+    color: rgb(14 116 144);
+  }
+
+  .light [class~="text-emerald-200"],
+  .light [class~="text-emerald-300"],
+  .light [class~="text-green-200"],
+  .light [class~="text-green-300"] {
+    color: rgb(4 120 87);
+  }
+
+  .light [class~="text-amber-100"],
+  .light [class~="text-amber-200"],
+  .light [class~="text-amber-200/80"],
+  .light [class~="text-amber-300"],
+  .light [class~="text-amber-300/90"],
+  .light [class~="text-amber-400"],
+  .light [class~="text-orange-100"],
+  .light [class~="text-orange-200"],
+  .light [class~="text-orange-200/80"],
+  .light [class~="text-orange-300"] {
+    color: rgb(180 83 9);
+  }
+
+  .light [class~="text-red-200"],
+  .light [class~="text-red-300"],
+  .light [class~="text-red-300/80"],
+  .light [class~="text-red-400"],
+  .light [class~="text-rose-200"],
+  .light [class~="text-rose-300"] {
+    color: rgb(185 28 28);
+  }
+
+  .light [class~="text-violet-200"],
+  .light [class~="text-violet-300"] {
+    color: rgb(109 40 217);
+  }
+
+  .light [class~="border-white/10"],
+  .light [class~="border-white/30"],
+  .light [class~="border-slate-500"],
+  .light [class~="border-slate-500/20"],
+  .light [class~="border-slate-500/30"],
+  .light [class~="border-slate-700"],
+  .light [class~="border-slate-800"],
+  .light [class~="border-slate-800/50"],
+  .light [class~="border-slate-800/60"],
+  .light [class~="border-slate-800/70"],
+  .light [class~="border-slate-800/80"] {
+    border-color: hsl(var(--border));
+  }
+
+  .light [class~="hover:bg-white/5"]:hover,
+  .light [class~="hover:bg-white/10"]:hover,
+  .light [class~="hover:bg-slate-700/50"]:hover,
+  .light [class~="hover:bg-slate-800"]:hover,
+  .light [class~="hover:bg-slate-800/20"]:hover,
+  .light [class~="hover:bg-slate-800/60"]:hover,
+  .light [class~="hover:bg-slate-900/40"]:hover,
+  .light [class~="focus:bg-white/10"]:focus {
+    background-color: hsl(var(--muted));
+  }
+
+  .light [class~="hover:border-slate-700"]:hover {
+    border-color: hsl(var(--ring));
+  }
+
+  .light [class~="hover:text-white"]:hover,
+  .light [class~="hover:text-slate-300"]:hover,
+  .light [class~="focus:text-white"]:focus {
+    color: hsl(var(--foreground));
   }
 }
 
@@ -82,7 +288,7 @@
 
   /* Glass effect */
   .glass {
-    background: rgba(15, 15, 26, 0.8);
+    background: hsl(var(--background) / 0.8);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
   }
@@ -140,13 +346,13 @@
 
 /* Markdown styles for README */
 .prose pre {
-  background: #0a0a12 !important;
-  border: 1px solid #1e293b;
+  background: hsl(var(--muted)) !important;
+  border: 1px solid hsl(var(--border));
   border-radius: 0.5rem;
 }
 
 .prose code {
-  background: #1e293b;
+  background: hsl(var(--muted));
   padding: 0.2rem 0.4rem;
   border-radius: 0.25rem;
   font-size: 0.875em;
@@ -161,12 +367,12 @@
 .prose h2,
 .prose h3,
 .prose h4 {
-  color: #f8fafc;
+  color: hsl(var(--foreground));
 }
 
 .prose p,
 .prose li {
-  color: #cbd5e1;
+  color: hsl(var(--muted-foreground));
 }
 
 .prose a {
@@ -193,23 +399,63 @@
 
 .prose th,
 .prose td {
-  border: 1px solid #1e293b;
+  border: 1px solid hsl(var(--border));
   padding: 0.75rem;
 }
 
 .prose th {
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+}
+
+.prose tr:nth-child(even) {
+  background: hsl(var(--muted) / 0.5);
+}
+
+/* Preserve the established dark README treatment while light mode uses tokens. */
+.dark .prose pre {
+  background: #0a0a12 !important;
+  border-color: #1e293b;
+}
+
+.dark .prose code {
+  background: #1e293b;
+}
+
+.dark .prose pre code {
+  background: transparent;
+}
+
+.dark .prose h1,
+.dark .prose h2,
+.dark .prose h3,
+.dark .prose h4 {
+  color: #f8fafc;
+}
+
+.dark .prose p,
+.dark .prose li {
+  color: #cbd5e1;
+}
+
+.dark .prose th,
+.dark .prose td {
+  border-color: #1e293b;
+}
+
+.dark .prose th {
   background: #1a1a2e;
   color: #f8fafc;
 }
 
-.prose tr:nth-child(even) {
+.dark .prose tr:nth-child(even) {
   background: rgba(26, 26, 46, 0.5);
 }
 
 /* Selection color */
 ::selection {
   background: oklch(var(--accent) / 0.3);
-  color: #f8fafc;
+  color: hsl(var(--foreground));
 }
 
 /* Focus styles */

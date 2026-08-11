@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { authApi } from '@/services/auth';
 import {
   clearMarketSession,
@@ -477,6 +478,11 @@ export function Header() {
                   </div>
                 </form>
 
+                <div className="flex items-center justify-between rounded-xl border border-border bg-background/70 px-4 py-2">
+                  <span className="text-sm font-medium text-foreground">外观模式</span>
+                  <ThemeToggle />
+                </div>
+
                 <nav className="flex flex-col gap-1">
                   {authedNavLinks.map((link) => (
                     link.external ? (
@@ -584,8 +590,8 @@ export function Header() {
       <header
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
           isScrolled || isMobileMenuOpen
-            ? 'bg-[#0F0F1A]/90 backdrop-blur-lg shadow-lg'
-            : 'bg-transparent'
+            ? 'bg-background/90 backdrop-blur-lg shadow-lg'
+            : 'bg-background/85 backdrop-blur-lg dark:bg-transparent dark:backdrop-blur-none'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -619,7 +625,7 @@ export function Header() {
 
             {/* Desktop Navigation */}
             <nav className="hidden md:flex items-center gap-1">
-              {authedNavLinks.map((link) => (
+              {navLinks.map((link) => (
                 link.external ? (
                   <a
                     key={link.label}
@@ -640,16 +646,28 @@ export function Header() {
                   </Link>
                 )
               ))}
-              <a
-                href="https://github.com/Project-N-E-K-O/N.E.K.O"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ml-2 p-2 text-slate-300 hover:text-white transition-colors rounded-lg hover:bg-white/5"
-              >
-                <Github className="w-5 h-5" />
-              </a>
-              {currentUser ? (
-                <div className="ml-2 flex items-center gap-2">
+              <div className="ml-2 flex items-center gap-2 border-l border-border/70 pl-3">
+                <a
+                  href="https://github.com/Project-N-E-K-O/N.E.K.O"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="GitHub"
+                  title="GitHub"
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border bg-background/70 text-foreground transition-colors hover:bg-muted"
+                >
+                  <Github className="h-4 w-4" />
+                </a>
+                <ThemeToggle />
+                {currentUser ? (
+                  <div className="ml-1 flex items-center gap-2 border-l border-border/70 pl-3">
+                  <Link
+                    to="/my/plugins"
+                    aria-label="我的插件"
+                    title="我的插件"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border bg-background/70 text-foreground transition-colors hover:border-primary/40 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  >
+                    <Package className="h-4 w-4" />
+                  </Link>
                   <DropdownMenu onOpenChange={(open) => {
                     if (open) {
                       window.dispatchEvent(new Event('notifications:changed'));
@@ -658,10 +676,11 @@ export function Header() {
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        className="relative rounded-full border border-white/10 bg-white/5 p-2 text-slate-300 transition-colors hover:border-primary/40 hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-primary/40"
+                        className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border bg-background/70 p-0 text-foreground transition-colors hover:border-primary/40 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
                         aria-label="打开通知"
+                        title="通知"
                       >
-                        <Bell className="h-5 w-5" />
+                        <Bell className="h-4 w-4" />
                         {unreadCount > 0 && (
                           <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1.5 text-center text-[10px] font-bold leading-5 text-primary-foreground">
                             {unreadCount > 99 ? '99+' : unreadCount}
@@ -740,7 +759,7 @@ export function Header() {
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 p-1 pr-3 text-sm text-slate-200 transition-colors hover:border-primary/40 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                        className="flex h-9 items-center gap-2 rounded-full border border-border bg-background/70 p-0.5 pr-3 text-sm text-foreground transition-colors hover:border-primary/40 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
                         aria-label="打开用户菜单"
                       >
                         <Avatar className="h-8 w-8">
@@ -814,25 +833,26 @@ export function Header() {
                     )}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                </div>
-              ) : showAuthChecking ? (
-                <div className="ml-2 flex items-center gap-2">
-                  <Button
-                    disabled
-                    className="cursor-not-allowed border border-white/10 bg-white/5 text-slate-400 opacity-100 hover:bg-white/5"
-                  >
-                    授权登录中
-                  </Button>
-                </div>
-              ) : (
-                <div className="ml-2 flex items-center gap-2">
-                  <Link to={loginPath}>
-                    <Button className="bg-primary hover:bg-primary/90 text-primary-foreground">
-                      授权登录
+                  </div>
+                ) : showAuthChecking ? (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      disabled
+                      className="h-9 cursor-not-allowed rounded-full border border-border bg-background/70 px-4 text-muted-foreground opacity-100 hover:bg-background/70"
+                    >
+                      授权登录中
                     </Button>
-                  </Link>
-                </div>
-              )}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <Link to={loginPath}>
+                      <Button className="h-9 rounded-full bg-primary px-4 text-primary-foreground hover:bg-primary/90">
+                        授权登录
+                      </Button>
+                    </Link>
+                  </div>
+                )}
+              </div>
             </nav>
 
             {/* Mobile Menu Button */}
