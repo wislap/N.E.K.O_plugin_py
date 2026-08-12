@@ -1,25 +1,25 @@
 import i18next, { type TOptions } from "i18next";
 import { initReactI18next } from "react-i18next";
 
-import adminEnUS from "./locales/en-US/admin.json";
-import catalogEnUS from "./locales/en-US/catalog.json";
-import commonEnUS from "./locales/en-US/common.json";
-import errorsEnUS from "./locales/en-US/errors.json";
-import reviewEnUS from "./locales/en-US/review.json";
-import submissionEnUS from "./locales/en-US/submission.json";
-import adminZhCN from "./locales/zh-CN/admin.json";
-import catalogZhCN from "./locales/zh-CN/catalog.json";
-import commonZhCN from "./locales/zh-CN/common.json";
-import errorsZhCN from "./locales/zh-CN/errors.json";
-import reviewZhCN from "./locales/zh-CN/review.json";
-import submissionZhCN from "./locales/zh-CN/submission.json";
+import adminEnUS from "./locales/en-US/admin.json" with { type: "json" };
+import catalogEnUS from "./locales/en-US/catalog.json" with { type: "json" };
+import commonEnUS from "./locales/en-US/common.json" with { type: "json" };
+import errorsEnUS from "./locales/en-US/errors.json" with { type: "json" };
+import reviewEnUS from "./locales/en-US/review.json" with { type: "json" };
+import submissionEnUS from "./locales/en-US/submission.json" with { type: "json" };
+import adminZhCN from "./locales/zh-CN/admin.json" with { type: "json" };
+import catalogZhCN from "./locales/zh-CN/catalog.json" with { type: "json" };
+import commonZhCN from "./locales/zh-CN/common.json" with { type: "json" };
+import errorsZhCN from "./locales/zh-CN/errors.json" with { type: "json" };
+import reviewZhCN from "./locales/zh-CN/review.json" with { type: "json" };
+import submissionZhCN from "./locales/zh-CN/submission.json" with { type: "json" };
 import {
   DEFAULT_LOCALE,
   LOCALE_STORAGE_KEY,
   normalizeLocale,
   resolveInitialLocale,
   type MarketLocale,
-} from "./locale";
+} from "./locale.js";
 
 const resources = {
   "zh-CN": {
@@ -69,9 +69,9 @@ function applyDocumentLocale(locale: MarketLocale) {
   document.title = i18next.t("app.title", { ns: "common", lng: locale });
 }
 
-export async function initializeI18n() {
+function initializeRuntime() {
   if (!i18next.isInitialized) {
-    await i18next.use(initReactI18next).init({
+    return i18next.use(initReactI18next).init({
       resources,
       lng: browserLocale(),
       fallbackLng: DEFAULT_LOCALE,
@@ -80,9 +80,17 @@ export async function initializeI18n() {
       fallbackNS: "common",
       interpolation: { escapeValue: false },
       returnNull: false,
+      initAsync: false,
       react: { useSuspense: false },
     });
   }
+  return Promise.resolve(i18next.t.bind(i18next));
+}
+
+const runtimeInitialization = initializeRuntime();
+
+export async function initializeI18n() {
+  await runtimeInitialization;
   applyDocumentLocale(currentLocale());
   return i18next;
 }
@@ -92,11 +100,15 @@ export function currentLocale(): MarketLocale {
 }
 
 export async function setLocale(locale: MarketLocale) {
+  const changed = locale !== currentLocale();
   if (typeof window !== "undefined") {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   }
   await i18next.changeLanguage(locale);
   applyDocumentLocale(locale);
+  if (changed && typeof window !== "undefined") {
+    window.location.reload();
+  }
 }
 
 export function copy(key: TranslationKey, options?: TOptions): string {
@@ -104,4 +116,4 @@ export function copy(key: TranslationKey, options?: TOptions): string {
 }
 
 export { i18next };
-export type { MarketLocale } from "./locale";
+export type { MarketLocale } from "./locale.js";

@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { post, request } from "./http/client";
 import type {
   PluginVersion,
@@ -15,23 +16,23 @@ interface ListParams {
 
 /** 错误码 → 中文文案；与后端 `app/errors/version_errors.py` 对齐。 */
 export const VERSION_ERROR_MESSAGES: Record<string, string> = {
-  forbidden: "没有权限",
-  release_repo_mismatch: "GitHub release 不属于此插件的仓库",
-  release_asset_not_found: "未在此 release 中找到 .neko-plugin / .neko-bundle 资产",
-  release_asset_too_large: "release 资产超过 200 MiB 上限",
-  release_publish_failed: "拉取或处理 release 失败，请稍后重试",
-  version_already_exists: "该版本号已存在",
-  version_already_yanked: "该版本已被撤回",
+  forbidden: copy("submission:auto.versions.permissionDenied"),
+  release_repo_mismatch: copy("submission:auto.versions.githubReleaseDoesNotBelongToTheRepository"),
+  release_asset_not_found: copy("submission:auto.versions.theNekoPluginNekoBundleAssetWasNot"),
+  release_asset_too_large: copy("submission:auto.versions.theReleaseAssetExceedsThe200MibLimit"),
+  release_publish_failed: copy("submission:auto.versions.failedToPullOrProcessReleasePleaseTry"),
+  version_already_exists: copy("submission:auto.versions.thisVersionNumberAlreadyExists"),
+  version_already_yanked: copy("submission:auto.versions.thisVersionHasBeenWithdrawn"),
   version_yanked_cannot_republish:
-    "该版本已撤回且不可重新发布，请修复后在 GitHub 创建新版本号",
-  latest_version_not_found: "该插件在此 channel 暂无可用版本",
-  invalid_channel: "不支持的 channel"
+    copy("submission:auto.versions.thisVersionHasBeenWithdrawnAndCannotBe"),
+  latest_version_not_found: copy("submission:auto.versions.thereIsCurrentlyNoAvailableVersionOfThis"),
+  invalid_channel: copy("submission:auto.versions.unsupportedChannel")
 };
 
 /** 从 axios / fetch 错误对象里提取 backend 的 code → 中文文案。 */
 export function getVersionErrorMessage(
   err: unknown,
-  fallback = "操作失败"
+  fallback = copy("submission:auto.versions.operationFailed")
 ): string {
   // 后端响应 JSON 形如 {"detail": "...", "code": "..."}
   // 客户端 ApiError 把它存放在 responseBody 中（services/http/errors.ts）

@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { marked } from "marked";
@@ -62,9 +63,9 @@ export function VersionList({
         });
         setVersions(items);
       } catch (err) {
-        setError(getErrorMessage(err, "加载版本列表失败"));
+        setError(getErrorMessage(err, copy("submission:auto.versionList.failedToLoadVersionList")));
         reportError(err, {
-          title: "版本列表加载失败",
+          title: copy("submission:auto.versionList.versionListLoadingFailed"),
           context: {
             module: "versionList",
             action: "list",
@@ -108,7 +109,7 @@ export function VersionList({
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              {opt === "all" ? "全部" : opt}
+              {opt === "all" ? copy("submission:auto.submissionDetailWorkspace.all") : opt}
             </button>
           ))}
         </div>
@@ -119,7 +120,7 @@ export function VersionList({
               checked={includeYanked}
               onCheckedChange={setIncludeYanked}
             />
-            包含已撤回版本
+            {copy("submission:auto.versionList.containsWithdrawnVersions")}
           </label>
           <Button
             size="sm"
@@ -129,7 +130,7 @@ export function VersionList({
             disabled={loading}
           >
             <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            刷新
+            {copy("submission:auto.versionList.refresh")}
           </Button>
           {canManage && (
             <Button
@@ -138,7 +139,7 @@ export function VersionList({
               onClick={() => setPublishOpen(true)}
             >
               <Plus className="mr-1.5 h-3.5 w-3.5" />
-              发布新版本
+              {copy("submission:auto.publishFromReleaseDialog.releaseNewVersion")}
             </Button>
           )}
         </div>
@@ -152,7 +153,7 @@ export function VersionList({
 
       {!loading && versions.length === 0 && !error && (
         <div className="rounded-2xl border border-slate-800/50 bg-[#1A1A2E] p-12 text-center text-slate-500">
-          {canManage ? "该插件尚未发布任何版本，点击右上角发布第一版" : "该插件尚未发布任何版本"}
+          {canManage ? copy("submission:auto.versionList.thisPlugInHasNotReleasedAnyVersion") : copy("submission:auto.versionList.thisPluginHasNotBeenReleasedInAny")}
         </div>
       )}
 
@@ -247,7 +248,7 @@ function VersionRow({
           ? "border-slate-800/50 bg-[#15151f] opacity-60"
           : "border-slate-800/50 bg-[#1A1A2E]"
       }`}
-      title={isYanked ? `已撤回原因：${version.yanked_reason ?? "—"}` : undefined}
+      title={isYanked ? copy("submission:auto.versionList.reasonForWithdrawalValue", { value1: version.yanked_reason ?? "—" }) : undefined}
     >
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <span className="font-mono text-base font-semibold text-white">
@@ -264,12 +265,12 @@ function VersionRow({
         </Badge>
         {isLatest && (
           <Badge className="bg-primary/20 text-primary hover:bg-primary/25">
-            最新
+            {copy("submission:auto.versionList.upToDate")}
           </Badge>
         )}
         {isYanked && (
           <Badge className="bg-red-500/15 text-red-300 hover:bg-red-500/20">
-            已撤回
+            {copy("submission:auto.submissionDetailWorkspace.withdrawn")}
           </Badge>
         )}
         <Badge className={verificationClass}>{verification.label}</Badge>
@@ -306,7 +307,7 @@ function VersionRow({
 
       {isYanked && version.yanked_reason && (
         <p className="mt-2 text-xs text-red-300/80">
-          撤回原因：{version.yanked_reason}
+          {copy("submission:auto.versionList.reasonForWithdrawal")}{version.yanked_reason}
         </p>
       )}
 
@@ -319,7 +320,7 @@ function VersionRow({
             onClick={onYank}
           >
             <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-            {adminAction ? "管理员撤回" : "撤回"}
+            {adminAction ? copy("submission:auto.versionList.administratorWithdraws") : copy("submission:auto.submissionDetailWorkspace.withdraw")}
           </Button>
         </div>
       )}

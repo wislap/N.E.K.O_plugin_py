@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../../i18n/index.js";
+import { formatDateTime } from "../../i18n/format.js";
 import { useState } from "react";
 import { ShieldAlert, ShieldOff } from "lucide-react";
 import {
@@ -60,7 +62,7 @@ export function ReviewApprovalGatePanel({
         <CardTitle className="flex items-center justify-between gap-3 text-base">
           <span className="flex items-center gap-2">
             <ShieldAlert className="h-4 w-4" />
-            审核门禁
+            {copy("admin:auto.reviewApprovalGatePanel.auditAccessControl")}
           </span>
           {gate && (
             <Badge variant="outline" className={reviewApprovalStatusClass(gate.status)}>
@@ -73,13 +75,13 @@ export function ReviewApprovalGatePanel({
         {isLoading && <Skeleton className="h-20 w-full" />}
         {isError && (
           <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-red-300">
-            审核门禁读取失败。为避免误发布，当前不能通过。
+            {copy("admin:auto.reviewApprovalGatePanel.failedToReadTheAuditAccessControlTo")}
           </div>
         )}
         {gate?.blockers.map((blocker) => (
           <div key={blocker.code} className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-red-200">
             {blocker.message}
-            {blocker.overrideable && <span className="ml-2 text-xs">可填写理由后例外通过</span>}
+            {blocker.overrideable && <span className="ml-2 text-xs">{copy("admin:auto.reviewApprovalGatePanel.exceptionsCanBePassedAfterFillingInThe")}</span>}
           </div>
         ))}
         {gate?.warnings.map((warning) => (
@@ -89,9 +91,9 @@ export function ReviewApprovalGatePanel({
         ))}
         {waiver && (
           <div className="space-y-2 rounded-md border border-orange-500/30 bg-orange-500/10 p-3 text-orange-100">
-            <div className="font-medium">已豁免本次自动检查结果</div>
+            <div className="font-medium">{copy("admin:auto.reviewApprovalGatePanel.theResultOfThisAutomaticCheckHasBeen")}</div>
             <div className="text-xs text-orange-200/80">
-              审核员 #{waiver.actor_id} · {new Date(waiver.created_at).toLocaleString()}
+              {copy("admin:auto.reviewApprovalGatePanel.auditor")}{waiver.actor_id} · {formatDateTime(waiver.created_at, currentLocale())}
             </div>
             <div className="whitespace-pre-wrap text-sm">{waiver.reason}</div>
             <Button
@@ -104,7 +106,7 @@ export function ReviewApprovalGatePanel({
                 }
               }}
             >
-              撤销豁免
+              {copy("admin:auto.reviewApprovalGatePanel.withdrawExemption")}
             </Button>
           </div>
         )}
@@ -116,12 +118,12 @@ export function ReviewApprovalGatePanel({
             onClick={() => setDialogOpen(true)}
           >
             <ShieldOff className="mr-2 h-4 w-4" />
-            豁免本次自动检查结果
+            {copy("admin:auto.reviewApprovalGatePanel.exemptFromTheResultsOfThisAutomaticCheck")}
           </Button>
         )}
         {gate?.can_approve && gate.warnings.length === 0 && (
           <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-emerald-200">
-            当前快照的 GitHub Actions 验证已通过，且没有阻塞性的人工审核意见。
+            {copy("admin:auto.reviewApprovalGatePanel.githubActionsValidationForTheCurrentSnapshotPassed")}
           </div>
         )}
         </CardContent>
@@ -130,27 +132,27 @@ export function ReviewApprovalGatePanel({
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>豁免本次自动检查结果</DialogTitle>
+            <DialogTitle>{copy("admin:auto.reviewApprovalGatePanel.exemptFromTheResultsOfThisAutomaticCheck")}</DialogTitle>
             <DialogDescription>
-              检查发现会继续保留并显示。豁免只对当前历史检查结果有效；重新验证或提交新 commit 后自动失效。
+              {copy("admin:auto.reviewApprovalGatePanel.inspectionFindingsContinueToBeRetainedAndDisplayed")}
             </DialogDescription>
           </DialogHeader>
           <Textarea
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="说明为什么这些检查发现不阻塞本次发布（至少 10 个字符）"
+            placeholder={copy("admin:auto.reviewApprovalGatePanel.describeWhyTheseFindingsDoNotBlockThis")}
             rows={5}
             maxLength={2000}
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={isMutating}>
-              取消
+              {copy("admin:auto.reviewApprovalGatePanel.cancel")}
             </Button>
             <Button
               onClick={() => void submitWaiver()}
               disabled={isMutating || reason.trim().length < 10}
             >
-              确认并记录豁免
+              {copy("admin:auto.reviewApprovalGatePanel.confirmAndDocumentExemptions")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,3 +1,4 @@
+from app.i18n import tr
 import enum
 import json
 import re
@@ -61,8 +62,7 @@ def submission_content_total_chars(content: SubmissionContent) -> int:
 def validate_submission_content_total(content: SubmissionContent) -> None:
     if submission_content_total_chars(content) > MAX_SUBMISSION_CONTENT_TOTAL_CHARS:
         raise ValueError(
-            "description、tags 与 metadata 总字符数不能超过 "
-            f"{MAX_SUBMISSION_CONTENT_TOTAL_CHARS}"
+            tr('api.auto.plugin_submission.theTotalNumberOfCharactersForDescriptionTags', value1=MAX_SUBMISSION_CONTENT_TOTAL_CHARS)
         )
 
 
@@ -113,16 +113,16 @@ class StrictSubmissionWrite(BaseModel):
         if value is None:
             return None
         if len(value) > MAX_SUBMISSION_TAGS:
-            raise ValueError(f"tags 不能超过 {MAX_SUBMISSION_TAGS} 项")
+            raise ValueError(tr('api.auto.plugin_submission.tagsCannotExceedValueItems', value1=MAX_SUBMISSION_TAGS))
         if any(not tag.strip() for tag in value):
-            raise ValueError("tags 不能包含空标签")
+            raise ValueError(tr('api.auto.plugin_submission.tagsCannotContainEmptyTags'))
         if any(len(tag) > MAX_SUBMISSION_TAG_CHARS for tag in value):
             raise ValueError(
-                f"单个 tag 不能超过 {MAX_SUBMISSION_TAG_CHARS} 个字符"
+                tr('api.auto.plugin_submission.aSingleTagCannotExceedValueCharacters', value1=MAX_SUBMISSION_TAG_CHARS)
             )
         if sum(len(tag) for tag in value) > MAX_SUBMISSION_TAG_TOTAL_CHARS:
             raise ValueError(
-                f"tags 总字符数不能超过 {MAX_SUBMISSION_TAG_TOTAL_CHARS}"
+                tr('api.auto.plugin_submission.theTotalNumberOfCharactersInTagsCannot', value1=MAX_SUBMISSION_TAG_TOTAL_CHARS)
             )
         return value
 
@@ -139,11 +139,11 @@ class StrictSubmissionWrite(BaseModel):
             nodes += 1
             if nodes > MAX_SUBMISSION_METADATA_NODES:
                 raise ValueError(
-                    f"metadata 不能超过 {MAX_SUBMISSION_METADATA_NODES} 个节点"
+                    tr('api.auto.plugin_submission.metadataCannotExceedValueNodes', value1=MAX_SUBMISSION_METADATA_NODES)
                 )
             if depth > MAX_SUBMISSION_METADATA_DEPTH:
                 raise ValueError(
-                    f"metadata 嵌套不能超过 {MAX_SUBMISSION_METADATA_DEPTH} 层"
+                    tr('api.auto.plugin_submission.metadataNestingCannotExceedValueLevels', value1=MAX_SUBMISSION_METADATA_DEPTH)
                 )
             if isinstance(node, dict):
                 stack.extend((item, depth + 1) for item in node.values())
@@ -158,7 +158,7 @@ class StrictSubmissionWrite(BaseModel):
         ).encode("utf-8")
         if len(encoded) > MAX_SUBMISSION_METADATA_BYTES:
             raise ValueError(
-                f"metadata 编码后不能超过 {MAX_SUBMISSION_METADATA_BYTES} 字节"
+                tr('api.auto.plugin_submission.metadataCannotExceedValueBytesAfterEncoding', value1=MAX_SUBMISSION_METADATA_BYTES)
             )
         return value
 
@@ -220,7 +220,7 @@ class SubmissionRevisionCreate(SubmissionDraftUpdate):
     def validate_note(cls, value: str) -> str:
         stripped = value.strip()
         if not stripped:
-            raise ValueError("修复说明不能为空")
+            raise ValueError(tr('api.auto.plugin_submission.repairDescriptionCannotBeEmpty'))
         return stripped
 
 
@@ -244,9 +244,9 @@ def _validate_review_target_ref(value: str | None) -> str | None:
     if not target_ref:
         return None
     if any(ord(character) < 32 for character in target_ref):
-        raise ValueError("target_ref 不能包含控制字符")
+        raise ValueError(tr('api.auto.plugin_submission.targetRefCannotContainControlCharacters'))
     if target_ref.startswith(("/", "\\")) or "\\" in target_ref:
-        raise ValueError("target_ref 必须是仓库相对路径或 GitHub HTTPS URL")
+        raise ValueError(tr('api.auto.plugin_submission.targetRefMustBeARepositoryRelativePath'))
 
     scheme_match = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*):", target_ref)
     if scheme_match:
@@ -258,24 +258,24 @@ def _validate_review_target_ref(value: str | None) -> str | None:
         if line_reference:
             return target_ref
         if scheme != "https":
-            raise ValueError("target_ref 不允许 active-content 或非 HTTPS scheme")
+            raise ValueError(tr('api.auto.plugin_submission.targetRefDoesNotAllowActiveContentOr'))
         try:
             parsed = urlsplit(target_ref)
             port = parsed.port
         except ValueError as error:
-            raise ValueError("target_ref GitHub URL 无效") from error
+            raise ValueError(tr('api.auto.plugin_submission.targetRefGithubUrlIsInvalid')) from error
         if (parsed.hostname or "").casefold() != "github.com":
-            raise ValueError("target_ref URL 仅允许 github.com")
+            raise ValueError(tr('api.auto.plugin_submission.targetRefUrlOnlyAllowedGithubCom'))
         if parsed.username or parsed.password or port is not None:
-            raise ValueError("target_ref GitHub URL 不能包含凭据或端口")
+            raise ValueError(tr('api.auto.plugin_submission.targetRefGithubUrlCannotContainCredentialsOr'))
         path_parts = [part for part in parsed.path.split("/") if part]
         if len(path_parts) < 2 or ".." in path_parts:
-            raise ValueError("target_ref GitHub URL 必须指向仓库内目标")
+            raise ValueError(tr('api.auto.plugin_submission.targetRefGithubUrlMustPointToThe'))
         return target_ref
 
     path = target_ref.split("#", 1)[0]
     if any(part == ".." for part in path.split("/")):
-        raise ValueError("target_ref 不能跳出仓库目录")
+        raise ValueError(tr('api.auto.plugin_submission.targetRefCannotJumpOutOfTheWarehouse'))
     return target_ref
 
 

@@ -13,6 +13,7 @@
 """
 
 from __future__ import annotations
+from app.i18n import tr
 
 from typing import List, Literal, Optional
 
@@ -45,7 +46,7 @@ async def _ensure_plugin(db: AsyncSession, plugin_id: int) -> Plugin:
     if not plugin:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在",
+            detail=tr('api.auto.signature_service.pluginDoesNotExist'),
         )
     return plugin
 
@@ -55,7 +56,7 @@ async def _ensure_public_plugin(db: AsyncSession, plugin_id: int) -> Plugin:
     if plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在",
+            detail=tr('api.auto.signature_service.pluginDoesNotExist'),
         )
     return plugin
 
@@ -267,7 +268,7 @@ async def yank_plugin_version(
     if version is None or version.plugin_id != plugin_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="版本不存在",
+            detail=tr('api.auto.versions.versionDoesNotExist'),
         )
     yanked, promoted = await VersionService.yank(
         db,

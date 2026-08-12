@@ -1,3 +1,4 @@
+from app.i18n import tr
 import secrets
 from pathlib import Path
 from typing import List, Optional
@@ -101,28 +102,28 @@ class Settings(BaseSettings):
                 ).strip()
             except OSError as exc:
                 raise ValueError(
-                    f"无法读取 DATABASE_URL_FILE: {self.DATABASE_URL_FILE}"
+                    tr('api.auto.config.unableToReadDatabaseUrlFileValue', value1=self.DATABASE_URL_FILE)
                 ) from exc
             if not database_url:
-                raise ValueError("DATABASE_URL_FILE 不能为空！")
+                raise ValueError(tr('api.auto.config.databaseUrlFileCannotBeEmpty'))
             self.DATABASE_URL = database_url
         if any(
             not origin.strip() or origin.strip() == "*"
             for origin in self.ALLOWED_HOSTS
         ):
             raise ValueError(
-                "ALLOWED_HOSTS 只能包含明确的可信 CORS Origin，不能使用空值或通配符！"
+                tr('api.auto.config.allowedHostsCanOnlyContainExplicitTrustedCors')
             )
         if self.ENVIRONMENT != "development" and not self.ALLOWED_HOSTS:
             raise ValueError(
-                "生产环境必须通过 ALLOWED_HOSTS 配置明确的可信 CORS Origin！"
+                tr('api.auto.config.productionEnvironmentsMustBeConfiguredWithAnExplicit')
             )
         if self.DESKTOP_LOOPBACK_ORIGIN_REGEX not in (
             "",
             SAFE_DESKTOP_LOOPBACK_ORIGIN_REGEX,
         ):
             raise ValueError(
-                "DESKTOP_LOOPBACK_ORIGIN_REGEX 只能禁用或使用内置安全规则！"
+                tr('api.auto.config.desktopLoopbackOriginRegexCanOnlyBeDisabled')
             )
         # 如果没有设置 SECRET_KEY，生成一个随机密钥（仅用于开发环境）
         if not self.SECRET_KEY:
@@ -131,14 +132,13 @@ class Settings(BaseSettings):
                 self.SECRET_KEY = secrets.token_urlsafe(32)
             else:
                 raise ValueError(
-                    "生产环境必须设置 SECRET_KEY 环境变量！"
-                    "请运行: export SECRET_KEY=$(openssl rand -hex 32)"
+                    tr('api.auto.config.theProductionEnvironmentMustSetTheSecretKey')
                 )
         if (
             self.ENVIRONMENT != "development"
             and self.ACCOUNT_SUMMARY_INTERNAL_TOKEN == "local-dev-account-summary-token"
         ):
-            raise ValueError("生产环境必须设置 ACCOUNT_SUMMARY_INTERNAL_TOKEN 环境变量！")
+            raise ValueError(tr('api.auto.config.theProductionEnvironmentMustSetTheAccountSummary'))
         if (
             self.ENVIRONMENT != "development"
             and (
@@ -147,64 +147,60 @@ class Settings(BaseSettings):
                 or self.AUTHORIZATION_INTERNAL_TOKEN == "local-dev-authorization-token"
             )
         ):
-            raise ValueError("生产环境必须配置 Auth 权限服务地址和独立内部凭据！")
+            raise ValueError(tr('api.auto.config.theProductionEnvironmentMustBeConfiguredWithThe'))
 
         community_url = self.COMMUNITY_SERVICE_URL.strip()
         community_token = self.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN.strip()
         if bool(community_url) != bool(community_token):
             raise ValueError(
-                "COMMUNITY_SERVICE_URL 与 PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN "
-                "必须同时配置或同时留空！"
+                tr('api.auto.config.communityServiceUrlAndProfileDirectoryMarketService')
             )
         if self.REVIEW_KEEP_RUNS_PER_SNAPSHOT < 1:
-            raise ValueError("REVIEW_KEEP_RUNS_PER_SNAPSHOT 必须至少为 1！")
+            raise ValueError(tr('api.auto.config.reviewKeepRunsPerSnapshotMustBeAt'))
         if self.DATABASE_POOL_SIZE < 1:
-            raise ValueError("DATABASE_POOL_SIZE 必须至少为 1！")
+            raise ValueError(tr('api.auto.config.databasePoolSizeMustBeAtLeast1'))
         if self.DATABASE_MAX_OVERFLOW < 0:
-            raise ValueError("DATABASE_MAX_OVERFLOW 不能小于 0！")
+            raise ValueError(tr('api.auto.config.databaseMaxOverflowCannotBeLessThan0'))
         if self.MAX_REQUEST_BODY_BYTES < 1:
-            raise ValueError("MAX_REQUEST_BODY_BYTES 必须至少为 1！")
+            raise ValueError(tr('api.auto.config.maxRequestBodyBytesMustBeAtLeast'))
         if self.GITHUB_API_TIMEOUT_SECONDS <= 0:
-            raise ValueError("GITHUB_API_TIMEOUT_SECONDS 必须大于 0！")
+            raise ValueError(tr('api.auto.config.githubApiTimeoutSecondsMustBeGreaterThan'))
         if self.REVIEW_JOB_MAX_ATTEMPTS < 1:
-            raise ValueError("REVIEW_JOB_MAX_ATTEMPTS 必须至少为 1！")
+            raise ValueError(tr('api.auto.config.reviewJobMaxAttemptsMustBeAtLeast'))
         if self.REVIEW_JOB_MAX_ATTEMPTS > MAX_REVIEW_JOB_ATTEMPTS:
             raise ValueError(
-                f"REVIEW_JOB_MAX_ATTEMPTS 不能超过 {MAX_REVIEW_JOB_ATTEMPTS}！"
+                tr('api.auto.config.reviewJobMaxAttemptsCannotExceedValue', value1=MAX_REVIEW_JOB_ATTEMPTS)
             )
         if self.REVIEW_JOB_RETRY_DELAY_SECONDS < 0:
-            raise ValueError("REVIEW_JOB_RETRY_DELAY_SECONDS 不能小于 0！")
+            raise ValueError(tr('api.auto.config.reviewJobRetryDelaySecondsCannotBeLess'))
         if (
             self.REVIEW_JOB_RETRY_DELAY_SECONDS
             > MAX_REVIEW_JOB_RETRY_DELAY_SECONDS
         ):
             raise ValueError(
-                "REVIEW_JOB_RETRY_DELAY_SECONDS 不能超过 "
-                f"{MAX_REVIEW_JOB_RETRY_DELAY_SECONDS}！"
+                tr('api.auto.config.reviewJobRetryDelaySecondsCannotExceedValue', value1=MAX_REVIEW_JOB_RETRY_DELAY_SECONDS)
             )
         if self.REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS < 1:
-            raise ValueError("REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS 必须至少为 1！")
+            raise ValueError(tr('api.auto.config.reviewWorkflowDiscoveryMaxAttemptsMustBeAt'))
         if self.REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS > MAX_REVIEW_JOB_ATTEMPTS:
             raise ValueError(
-                "REVIEW_WORKFLOW_DISCOVERY_MAX_ATTEMPTS 不能超过 "
-                f"{MAX_REVIEW_JOB_ATTEMPTS}！"
+                tr('api.auto.config.reviewWorkflowDiscoveryMaxAttemptsCannotExceedValue', value1=MAX_REVIEW_JOB_ATTEMPTS)
             )
         if self.REVIEW_WORKFLOW_DISCOVERY_RETRY_DELAY_SECONDS < 0:
             raise ValueError(
-                "REVIEW_WORKFLOW_DISCOVERY_RETRY_DELAY_SECONDS 不能小于 0！"
+                tr('api.auto.config.reviewWorkflowDiscoveryRetryDelaySecondsCannotBe')
             )
         if (
             self.REVIEW_WORKFLOW_DISCOVERY_RETRY_DELAY_SECONDS
             > MAX_REVIEW_JOB_RETRY_DELAY_SECONDS
         ):
             raise ValueError(
-                "REVIEW_WORKFLOW_DISCOVERY_RETRY_DELAY_SECONDS 不能超过 "
-                f"{MAX_REVIEW_JOB_RETRY_DELAY_SECONDS}！"
+                tr('api.auto.config.reviewWorkflowDiscoveryRetryDelaySecondsCannotExceed', value1=MAX_REVIEW_JOB_RETRY_DELAY_SECONDS)
             )
         if self.REVIEW_JOB_RETENTION_DAYS < 1:
-            raise ValueError("REVIEW_JOB_RETENTION_DAYS 必须至少为 1！")
+            raise ValueError(tr('api.auto.config.reviewJobRetentionDaysMustBeAtLeast'))
         if self.REVIEW_EVIDENCE_RETENTION_DAYS < 1:
-            raise ValueError("REVIEW_EVIDENCE_RETENTION_DAYS 必须至少为 1！")
+            raise ValueError(tr('api.auto.config.reviewEvidenceRetentionDaysMustBeAtLeast'))
 
         if self.ENVIRONMENT != "development":
             auth_domain_market_token = self.AUTH_DOMAIN_MARKET_TOKEN.strip()
@@ -213,18 +209,18 @@ class Settings(BaseSettings):
                 or auth_domain_market_token.startswith("local-dev-")
                 or auth_domain_market_token.startswith("replace-with-")
             ):
-                raise ValueError("生产环境必须配置独立的 AUTH_DOMAIN_MARKET_TOKEN！")
+                raise ValueError(tr('api.auto.config.theProductionEnvironmentMustBeConfiguredWithIndependent'))
 
             if self.community_profile_enabled:
                 if community_token.startswith(("local-dev-", "replace-with-")):
                     raise ValueError(
-                        "生产环境必须配置独立的 PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN！"
+                        tr('api.auto.config.theProductionEnvironmentMustBeConfiguredWithAn')
                     )
                 if community_url in {
                     "http://127.0.0.1:8000",
                     "http://localhost:8000",
                 }:
-                    raise ValueError("生产环境必须配置 COMMUNITY_SERVICE_URL！")
+                    raise ValueError(tr('api.auto.config.theProductionEnvironmentMustBeConfiguredWithCommunity'))
 
             protected_values = [
                 self.SECRET_KEY,
@@ -235,9 +231,9 @@ class Settings(BaseSettings):
             if self.community_profile_enabled:
                 protected_values.append(community_token)
             if len(set(protected_values)) != len(protected_values):
-                raise ValueError("生产环境内部凭据必须互不相同！")
+                raise ValueError(tr('api.auto.config.credentialsMustBeUniqueWithinTheProductionEnvironment'))
             if self.PERSONALIZATION_TIMEOUT_SECONDS <= 0:
-                raise ValueError("PERSONALIZATION_TIMEOUT_SECONDS 必须大于 0！")
+                raise ValueError(tr('api.auto.config.personalizationTimeoutSecondsMustBeGreaterThan0'))
 
     @property
     def debug_auth_enabled(self) -> bool:

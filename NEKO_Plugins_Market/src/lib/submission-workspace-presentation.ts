@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { presentReviewTimelineItem } from "./review-timeline-presentation.js";
 import type {
   ReviewTimelineActorRole,
@@ -150,7 +151,7 @@ export function mergeSubmissionActivityGroups(
 }
 
 function normalizedQuery(value: string) {
-  return value.trim().toLocaleLowerCase("zh-CN");
+  return value.trim().toLowerCase();
 }
 
 export function filterSubmissionActivityGroups<
@@ -188,7 +189,7 @@ export function filterSubmissionActivityGroups<
       })
       .join(" ");
     return `${group.id} ${group.kind} ${itemText}`
-      .toLocaleLowerCase("zh-CN")
+      .toLowerCase()
       .includes(query);
   });
 }
@@ -204,7 +205,7 @@ export function filterSubmissionChecks<T extends SubmissionCheckFilterItem>(
     if (options.mode === "attention" && !needsAttention) return false;
     if (!query) return true;
     return `${check.check_id} ${check.label} ${check.diagnostic_message ?? ""} ${check.search_text ?? ""}`
-      .toLocaleLowerCase("zh-CN")
+      .toLowerCase()
       .includes(query);
   });
 }
@@ -227,7 +228,7 @@ export function filterSubmissionFeedback<
       return false;
     if (!query) return true;
     return `${item.body} ${item.target_ref ?? ""} ${item.search_text ?? ""}`
-      .toLocaleLowerCase("zh-CN")
+      .toLowerCase()
       .includes(query);
   });
 }
@@ -248,11 +249,11 @@ export function validateSubmissionRevisionDraft(input: {
   const commitChanged = resolvedCommit.toLocaleLowerCase() !== currentCommit;
   const codeTargetChanged = refChanged || commitChanged;
   const issues: string[] = [];
-  if (!note) issues.push("请说明本次修复内容");
+  if (!note) issues.push(copy("submission:auto.submissionWorkspacePresentation.pleaseDescribeTheContentOfThisRepair"));
   if (codeTargetChanged && !/^[0-9a-f]{40}$/i.test(resolvedCommit)) {
-    issues.push("请输入完整的 40 位 commit SHA");
+    issues.push(copy("submission:auto.submissionWorkspacePresentation.pleaseEnterTheComplete40DigitCommitSha"));
   }
   if (!codeTargetChanged && !input.metadataChanged)
-    issues.push("请至少修改代码目标或投稿信息");
+    issues.push(copy("submission:auto.submissionWorkspacePresentation.pleaseAtLeastModifyTheCodeTargetOr"));
   return { canSubmit: issues.length === 0, issues };
 }

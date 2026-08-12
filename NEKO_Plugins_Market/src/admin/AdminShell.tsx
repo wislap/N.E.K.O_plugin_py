@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { useEffect, useRef, useState } from "react";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -52,7 +53,7 @@ export function AdminShell() {
       return;
     }
     logError(new Error("Admin session load failed"), {
-      title: "管理员登录状态检查失败",
+      title: copy("admin:auto.adminShell.administratorLoginStatusCheckFailed"),
       severity: "warn",
       context: { module: "adminShell", action: "loadSession" }
     });
@@ -141,7 +142,7 @@ export function AdminShell() {
             <div className="flex items-center gap-4">
               <ThemeToggle />
               <Link to="/" className="text-sm text-muted-foreground hover:text-foreground">
-                返回前台
+                {copy("admin:auto.adminShell.returnToFrontDesk")}
               </Link>
             </div>
           </header>

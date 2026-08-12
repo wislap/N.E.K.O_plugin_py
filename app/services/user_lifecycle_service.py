@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import tr
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -33,22 +34,22 @@ class UserLifecycleService:
     ) -> User:
         user = await self.get_user_for_admin(db, user_id)
         if user is None:
-            raise LookupError("用户不存在")
+            raise LookupError(tr('api.auto.user_lifecycle_service.userDoesNotExist'))
 
         if set(update_dict) - {"is_active"}:
-            raise ValueError("Market 只能调整本站访问状态")
+            raise ValueError(tr('api.auto.user_lifecycle_service.marketCanOnlyAdjustTheAccessStatusOf'))
 
         if user.id == operator.id and update_dict.get("is_active") is False:
-            raise ValueError("不能禁用当前登录用户")
+            raise ValueError(tr('api.auto.user_lifecycle_service.cannotDisableCurrentlyLoggedInUser'))
 
         if user.id != operator.id and not operator.has_permission("system:user"):
-            raise PermissionError("需要用户管理权限")
+            raise PermissionError(tr('api.auto.user_lifecycle_service.requiresUserManagementRights'))
 
         try:
             async with commit_or_rollback(db):
                 user.is_active = update_dict["is_active"]
         except IntegrityError as exc:
-            raise ValueError("无法更新 Market 访问状态") from exc
+            raise ValueError(tr('api.auto.user_lifecycle_service.unableToUpdateMarketAccessStatus')) from exc
 
         updated_user = await self.get_user_for_admin(db, user.id)
         return updated_user or user

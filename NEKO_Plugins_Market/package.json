@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run verify:i18n && npm run verify:no-hardcoded-copy && tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "rm -rf .test-dist && tsc -p tsconfig.test.json && node --test .test-dist/test/*.test.js && npm run test:tools",

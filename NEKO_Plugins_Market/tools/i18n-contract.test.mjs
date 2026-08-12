@@ -52,4 +52,16 @@ describe("Market translation catalog contract", () => {
 
     await assert.rejects(() => verifyCatalogParity(root), /common:retry.*interpolation variables differ/);
   });
+
+  it("rejects untranslated Chinese copy in the English catalog", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "neko-i18n-contract-"));
+    await writeCatalog(root, "zh-CN", "common", {
+      navigation: { home: "首页" },
+    });
+    await writeCatalog(root, "en-US", "common", {
+      navigation: { home: "首页" },
+    });
+
+    await assert.rejects(() => verifyCatalogParity(root), /common:navigation\.home.*contains Chinese copy/);
+  });
 });

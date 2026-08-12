@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import tr
 
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,7 +64,7 @@ class ReviewApprovalPolicy:
         review_case: PluginReviewCase | None = None,
     ) -> ReviewApprovalGate:
         if submission.current_snapshot is None:
-            raise ValueError("申请不存在或缺少快照")
+            raise ValueError(tr('api.auto.submission_review_service.requestDoesNotExistOrIsMissingSnapshot'))
 
         comments = review_case.comments if review_case is not None else []
         human_review = summarize_review_comments(comments or [])
@@ -92,7 +93,7 @@ class ReviewApprovalPolicy:
                         code=(
                             f"review_check_waived:{check.check_id}"
                         ),
-                        message=f"{check.label} 未通过，但审核员已记录本次结果豁免",
+                        message=tr('api.auto.review_approval_policy.valueFailedButTheAuditorHasRecordedAn', value1=check.label),
                         count=check.finding_count,
                     )
                 )
@@ -101,7 +102,7 @@ class ReviewApprovalPolicy:
             blockers.append(
                 ReviewGateIssue(
                     code="unresolved_critical",
-                    message=f"仍有 {human_review.critical} 条未解决的 Critical 人工审核意见",
+                    message=tr('api.auto.review_approval_policy.thereAreStillValueUnresolvedCriticalHumanReview', value1=human_review.critical),
                     count=human_review.critical,
                 )
             )
@@ -109,7 +110,7 @@ class ReviewApprovalPolicy:
             blockers.append(
                 ReviewGateIssue(
                     code="unresolved_major",
-                    message=f"仍有 {human_review.major} 条未解决的 Major 人工审核意见",
+                    message=tr('api.auto.review_approval_policy.thereAreStillValueUnresolvedMajorManualReview', value1=human_review.major),
                     count=human_review.major,
                     overrideable=True,
                 )
@@ -118,7 +119,7 @@ class ReviewApprovalPolicy:
             warnings.append(
                 ReviewGateIssue(
                     code="unresolved_minor",
-                    message=f"仍有 {human_review.minor} 条未解决的 Minor 人工审核意见",
+                    message=tr('api.auto.review_approval_policy.thereAreStillValueUnresolvedMinorHumanReview', value1=human_review.minor),
                     count=human_review.minor,
                 )
             )
@@ -126,7 +127,7 @@ class ReviewApprovalPolicy:
             warnings.append(
                 ReviewGateIssue(
                     code="unresolved_nitpick",
-                    message=f"仍有 {human_review.nitpick} 条未解决的 Nitpick 人工审核意见",
+                    message=tr('api.auto.review_approval_policy.thereAreStillValueUnresolvedNitpickManualReview', value1=human_review.nitpick),
                     count=human_review.nitpick,
                 )
             )
@@ -153,7 +154,7 @@ class ReviewApprovalPolicy:
     ) -> AutomatedCheckSummary:
         snapshot = await db.get(PluginSubmissionSnapshot, snapshot_id)
         if snapshot is None:
-            raise ValueError("投稿快照不存在")
+            raise ValueError(tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
         matrix = await self.matrix_service.evaluate(db, snapshot=snapshot)
         return self._automated_check_summary(matrix.checks)
 
@@ -177,7 +178,7 @@ class ReviewApprovalPolicy:
                 .values(reason=ReviewEvidenceWaiver.reason)
             )
             if result.rowcount != 1:
-                raise ValueError("检查豁免已被撤销，请刷新审核状态后重试")
+                raise ValueError(tr('api.auto.review_approval_policy.theInspectionExemptionHasBeenRevokedPleaseRefresh'))
 
     @staticmethod
     def _automated_check_summary(checks: list[ReviewCheckRow]) -> AutomatedCheckSummary:
@@ -216,9 +217,7 @@ class ReviewApprovalPolicy:
             return ReviewGateIssue(
                 code=f"verification_degraded:{check.check_id}",
                 message=(
-                    "插件仓库未提供当前 commit 的标准 Verify CI 结果，"
-                    "本申请已降级为人工审核；"
-                    "没有 GitHub Actions 验证背书"
+                    tr('api.auto.review_approval_policy.thePlugInRepositoryDoesNotProvideStandard')
                 ),
             )
         if check.execution_state in {
@@ -227,12 +226,12 @@ class ReviewApprovalPolicy:
         }:
             return ReviewGateIssue(
                 code=f"required_check_pending:{check.check_id}",
-                message=f"{check.label} 尚未完成",
+                message=tr('api.auto.review_approval_policy.valueNotYetCompleted', value1=check.label),
             )
         if check.conclusion is None:
             return ReviewGateIssue(
                 code=f"required_check_missing:{check.check_id}",
-                message=f"当前快照尚未运行 {check.label}",
+                message=tr('api.auto.review_approval_policy.theCurrentSnapshotHasNotBeenRunYet', value1=check.label),
             )
         if check.conclusion == ReviewCheckConclusion.FAILED:
             if check.diagnostic_code in EVIDENCE_CONTRACT_DIAGNOSTICS:
@@ -245,18 +244,18 @@ class ReviewApprovalPolicy:
                 )
             return ReviewGateIssue(
                 code=f"required_check_failed:{check.check_id}",
-                message=f"{check.label} 未通过（{check.finding_count} 项）",
+                message=tr('api.auto.review_approval_policy.valueFailedValueItems', value1=check.label, value2=check.finding_count),
                 count=check.finding_count,
             )
         if check.conclusion == ReviewCheckConclusion.ERROR:
             return ReviewGateIssue(
                 code=f"required_check_error:{check.check_id}",
-                message=f"{check.label} 运行异常，请重试",
+                message=tr('api.auto.review_approval_policy.valueOperationAbnormalityPleaseTryAgain', value1=check.label),
             )
         if check.conclusion == ReviewCheckConclusion.STALE:
             return ReviewGateIssue(
                 code=f"required_check_stale:{check.check_id}",
-                message=f"{check.label} 属于旧提交，必须重新运行",
+                message=tr('api.auto.review_approval_policy.valueIsAnOldSubmissionAndMustBe', value1=check.label),
             )
         return None
 

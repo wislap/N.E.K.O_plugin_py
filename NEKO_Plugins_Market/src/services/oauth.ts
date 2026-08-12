@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import {
   createBrowserAuthClient,
   type AuthSessionStore,
@@ -69,12 +70,12 @@ const marketSessionStore: AuthSessionStore = {
 const marketRefreshCoordinator = {
   runExclusive<T>(task: () => Promise<T>) {
     if (!globalThis.navigator?.locks) {
-      return Promise.reject(new Error("当前浏览器不支持安全的登录续期，请升级浏览器后重新登录。"));
+      return Promise.reject(new Error(copy("catalog:auto.oauth.theCurrentBrowserDoesNotSupportSecureLogin")));
     }
     const generationBeforeLock = localStorage.getItem(REFRESH_GENERATION_KEY);
     const abortController = new AbortController();
     const timeout = setTimeout(() => {
-      const error = new Error("等待登录续期锁超时，请稍后重试。");
+      const error = new Error(copy("catalog:auto.oauth.timeoutWaitingForLoginRenewalLockPleaseTry"));
       error.name = "TimeoutError";
       abortController.abort(error);
     }, OAUTH_REQUEST_TIMEOUT_MS);
@@ -230,7 +231,7 @@ export async function completeOryCallback(search: string) {
 export function oauthCallbackErrorDetail(reason: unknown) {
   const message = reason instanceof Error ? reason.message : "OAuth callback failed";
   if (message.includes("OAuth state mismatch")) {
-    return "授权回调不属于当前浏览器会话。请关闭此页面，并在同一个浏览器标签页中重新开始授权。";
+    return copy("catalog:auto.oauth.theAuthorizationCallbackDoesNotBelongToThe");
   }
   return message;
 }

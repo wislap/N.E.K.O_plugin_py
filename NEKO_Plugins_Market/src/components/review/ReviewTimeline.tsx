@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { History } from "lucide-react";
 import {
   formatReviewTimelineOccurredAt,
@@ -28,33 +29,33 @@ export function ReviewTimeline({
       <div className="mb-4">
         <h3 className="flex items-center gap-2 font-semibold">
           <History className="h-4 w-4" />
-          审核时间线
+          {copy("review:auto.reviewTimeline.reviewTimeline")}
         </h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          按实际发生时间记录提交、仓库验证与人工审核，明确下一步由谁处理。
+          {copy("review:auto.reviewTimeline.recordSubmissionWarehouseVerificationAndManualReviewAccording")}
         </p>
       </div>
 
       {isLoading && (
         <div className="rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">
-          正在加载审核记录…
+          {copy("review:auto.reviewTimeline.loadingAuditRecords")}
         </div>
       )}
       {!isLoading && isError && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-700 dark:text-amber-300">
-          时间线暂时加载失败，刷新后可重试；这不影响当前审核数据。
+          {copy("review:auto.reviewTimeline.theTimelineTemporarilyFailsToLoadAndYou")}
         </div>
       )}
       {!isLoading && !isError && items.length === 0 && (
         <div className="rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">
-          暂无审核记录
+          {copy("review:auto.reviewTimeline.noReviewRecordYet")}
         </div>
       )}
       {!isLoading && !isError && items.length > 0 && (
         <>
         {items.length >= 200 && (
           <div className="mb-3 rounded-md border border-amber-500/20 bg-amber-500/5 p-2 text-xs text-amber-700 dark:text-amber-300">
-            当前展示最近 200 条记录；更早记录仍保留在服务端。
+            {copy("review:auto.reviewTimeline.theMostRecent200RecordsAreCurrentlyDisplayed")}
           </div>
         )}
         <ol className="space-y-0">
@@ -82,8 +83,8 @@ export function ReviewTimeline({
                     </time>
                   </div>
                   <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span>操作方：{presentation.actorLabel}</span>
-                    {item.check_id && <span>检查：{item.check_id}</span>}
+                    <span>{copy("review:auto.reviewTimeline.operator")}{presentation.actorLabel}</span>
+                    {item.check_id && <span>{copy("review:auto.reviewTimeline.examine")}{item.check_id}</span>}
                   </div>
                   {presentation.description && (
                     <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">

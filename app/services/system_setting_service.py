@@ -1,4 +1,5 @@
 """管理后台通用系统设置服务。"""
+from app.i18n import tr
 from typing import Optional, Dict, Any, List
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, select
@@ -52,7 +53,7 @@ class SystemSettingService:
     ) -> SystemSetting:
         """设置值"""
         if self.is_retired_key(key):
-            raise ValueError(f"设置项已退役: {key}")
+            raise ValueError(tr('api.auto.system_setting_service.settingItemHasBeenRetiredValue', value1=key))
         setting = await self.get_setting(db, key)
         
         if setting:

@@ -1,11 +1,13 @@
+import { copy } from "../i18n/index.js";
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Download, ThumbsUp, Github, Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import type { Plugin } from '@/types';
-import { getZoneById } from '@/lib/utils';
+import { formatNumber, getZoneById } from '@/lib/utils';
 import { listItem } from '@/lib/animations';
+import { localizedTag, localizedZone } from '@/i18n/taxonomy';
 
 interface PluginCardProps {
   plugin: Plugin;
@@ -21,18 +23,9 @@ const ratingColors: Record<string, string> = {
 
 export function PluginCard({ plugin }: PluginCardProps) {
   const navigate = useNavigate();
-  const zone = getZoneById(plugin.zone);
+  const rawZone = getZoneById(plugin.zone);
+  const zone = rawZone ? localizedZone(rawZone) : undefined;
   const summaryRating = plugin.adminRating ?? plugin.aiRating ?? null;
-
-  const formatDownloads = (num: number): string => {
-    if (num >= 10000) {
-      return (num / 10000).toFixed(1) + 'w';
-    }
-    if (num >= 1000) {
-      return (num / 1000).toFixed(1) + 'k';
-    }
-    return num.toString();
-  };
 
   return (
     <motion.div
@@ -60,7 +53,7 @@ export function PluginCard({ plugin }: PluginCardProps) {
               {plugin.isRecommended && (
                 <Badge className="bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs px-2 py-0.5">
                   <Sparkles className="w-3 h-3 mr-1" />
-                  推荐
+                  {copy("catalog:auto.pluginCard.recommend")}
                 </Badge>
               )}
               <span
@@ -85,7 +78,7 @@ export function PluginCard({ plugin }: PluginCardProps) {
                   variant="secondary"
                   className="px-1.5 py-0 text-[10px] leading-4 bg-slate-800/40 text-slate-400"
                 >
-                  {tag}
+                  {localizedTag(tag)}
                 </Badge>
               ))}
               {plugin.tags.length > 2 && (
@@ -121,9 +114,9 @@ export function PluginCard({ plugin }: PluginCardProps) {
         {summaryRating ? (
           <div className="flex items-center gap-2 mb-4 p-2 bg-[#0F0F1A] rounded-lg">
             {[
-              ['功能', summaryRating.functionality],
-              ['安全', summaryRating.security],
-              ['文档', summaryRating.documentation],
+              [copy("catalog:auto.pluginCard.function"), summaryRating.functionality],
+              [copy("catalog:auto.pluginCard.safety"), summaryRating.security],
+              [copy("catalog:auto.pluginCard.document"), summaryRating.documentation],
             ].map(([label, grade]) => (
               <div key={label} className="flex items-center gap-1.5">
                 <span className="text-xs text-slate-500">{label}</span>
@@ -141,7 +134,7 @@ export function PluginCard({ plugin }: PluginCardProps) {
           </div>
         ) : (
           <div className="mb-4 rounded-lg bg-[#0F0F1A] p-2 text-xs text-slate-500">
-            待评级
+            {copy("catalog:auto.pluginCard.toBeRated")}
           </div>
         )}
 
@@ -150,11 +143,11 @@ export function PluginCard({ plugin }: PluginCardProps) {
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-1 text-slate-400">
               <Download className="w-4 h-4" />
-              <span className="text-sm">{formatDownloads(plugin.downloads)}</span>
+              <span className="text-sm">{formatNumber(plugin.downloads)}</span>
             </div>
             <div className="flex items-center gap-1 text-primary">
               <ThumbsUp className="w-4 h-4" />
-              <span className="text-sm">{formatDownloads(plugin.likes)}</span>
+              <span className="text-sm">{formatNumber(plugin.likes)}</span>
             </div>
           </div>
           <a
@@ -169,7 +162,7 @@ export function PluginCard({ plugin }: PluginCardProps) {
             className="flex items-center gap-1 text-slate-500 hover:text-white transition-colors"
           >
             <Github className="w-4 h-4" />
-            <span className="text-sm">仓库</span>
+            <span className="text-sm">{copy("catalog:auto.pluginCard.storehouse")}</span>
           </a>
         </div>
       </article>

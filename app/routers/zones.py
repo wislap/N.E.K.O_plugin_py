@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
@@ -33,7 +34,7 @@ async def get_zone(
     if not zone:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="区域不存在"
+            detail=tr('api.auto.zones.regionDoesNotExist3')
         )
     
     # 获取插件数量

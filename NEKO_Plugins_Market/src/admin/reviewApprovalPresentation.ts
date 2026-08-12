@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import type { ReviewApprovalStatus } from "./reviewApprovalStatus.js";
 
 type AutomatedCheckForWaiver = {
@@ -19,12 +20,12 @@ export function reviewApprovalStatusLabel(
   verificationDegraded = false,
 ) {
   if (status === "ready" && verificationDegraded) {
-    return "可人工审核（未自动验证）";
+    return copy("admin:auto.reviewApprovalPresentation.canBeManuallyReviewedNotAutomaticallyVerified");
   }
-  if (status === "ready") return "可以通过";
-  if (status === "waiting") return "等待读取仓库验证状态";
-  if (status === "attention") return "检查异常，需处理";
-  return "暂不可通过";
+  if (status === "ready") return copy("admin:auto.reviewApprovalPresentation.canPass");
+  if (status === "waiting") return copy("admin:auto.reviewApprovalPresentation.waitingToReadWarehouseVerificationStatus");
+  if (status === "attention") return copy("admin:auto.reviewApprovalPresentation.checkExceptionNeedsToBeHandled");
+  return copy("admin:auto.reviewApprovalPresentation.notAvailableYet");
 }
 
 export function reviewApprovalStatusClass(status: ReviewApprovalStatus) {

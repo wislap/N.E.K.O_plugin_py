@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import tr
 
 import hashlib
 from dataclasses import dataclass
@@ -51,10 +52,10 @@ class AttentionOccurrence:
 @dataclass(frozen=True)
 class AttentionDefinition:
     action_id: str
-    title: str
-    description_template: str
+    title_key: str
+    description_key: str
     tone: Literal["info", "warning", "danger"]
-    action_label: str
+    action_label_key: str
     statuses: frozenset[SubmissionStatus]
     event_types: frozenset[ReviewEventType]
     fallback_fields: tuple[str, ...]
@@ -83,10 +84,10 @@ def submission_matches(definition: AttentionDefinition):
 ATTENTION_DEFINITIONS = (
     AttentionDefinition(
         action_id="market-submissions-rejected",
-        title="插件申请需要修改",
-        description_template="{count} 个申请被退回，建议优先处理。",
+        title_key='api.auto.account_summary_service.plugInApplicationNeedsToBeModified',
+        description_key='api.auto.account_summary_service.valueApplicationsWereReturnedItIsRecommendedTo',
         tone="danger",
-        action_label="查看申请",
+        action_label_key='api.auto.account_summary_service.viewApplication',
         statuses=frozenset({SubmissionStatus.CLOSED}),
         event_types=frozenset({ReviewEventType.REJECTED}),
         fallback_fields=("closed_at", "updated_at", "created_at"),
@@ -94,10 +95,10 @@ ATTENTION_DEFINITIONS = (
     ),
     AttentionDefinition(
         action_id="market-submissions-draft",
-        title="草稿还未提交",
-        description_template="{count} 个插件草稿可以继续完善。",
+        title_key='api.auto.account_summary_service.theDraftHasNotBeenSubmittedYet',
+        description_key='api.auto.account_summary_service.valuePluginDraftsAreReadyForFurtherDevelopment',
         tone="warning",
-        action_label="继续编辑",
+        action_label_key='api.auto.account_summary_service.continueEditing',
         statuses=frozenset({SubmissionStatus.DRAFT}),
         event_types=frozenset(
             {ReviewEventType.DRAFT_CREATED, ReviewEventType.DRAFT_UPDATED}
@@ -106,10 +107,10 @@ ATTENTION_DEFINITIONS = (
     ),
     AttentionDefinition(
         action_id="market-submissions-pending",
-        title="插件正在审核",
-        description_template="{count} 个申请等待审核结果。",
+        title_key='api.auto.account_summary_service.pluginIsUnderReview',
+        description_key='api.auto.account_summary_service.valueApplicationsAreAwaitingReview',
         tone="info",
-        action_label="查看进度",
+        action_label_key='api.auto.account_summary_service.viewProgress',
         statuses=frozenset(
             {SubmissionStatus.SUBMITTED, SubmissionStatus.IN_REVIEW}
         ),
@@ -139,10 +140,10 @@ def attention_cards(
         cards.append(
             AccountSummaryAction(
                 id=definition.action_id,
-                title=definition.title,
-                description=definition.description_template.format(count=count),
+                title=tr(definition.title_key),
+                description=tr(definition.description_key, count=count),
                 tone=definition.tone,
-                action_label=definition.action_label,
+                action_label=tr(definition.action_label_key),
                 action_href=market_href("/my/plugins"),
                 occurred_at=occurrence.occurred_at,
                 occurrence_key=occurrence.occurrence_key,

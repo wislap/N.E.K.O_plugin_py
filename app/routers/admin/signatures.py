@@ -1,3 +1,4 @@
+from app.i18n import tr
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -79,7 +80,7 @@ async def deactivate_keypair(
 ):
     try:
         await signature_service.deactivate_keypair(db, keypair_id)
-        return MessageResponse(message="密钥对已停用")
+        return MessageResponse(message=tr('api.auto.signature_service.keyPairIsDeactivated'))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
@@ -119,6 +120,6 @@ async def revoke_signature(
 ):
     try:
         await signature_service.revoke_signature(db, signature_id, data.reason, current_user.id)
-        return MessageResponse(message="签名已撤销")
+        return MessageResponse(message=tr('api.auto.signatures.signatureRevoked'))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))

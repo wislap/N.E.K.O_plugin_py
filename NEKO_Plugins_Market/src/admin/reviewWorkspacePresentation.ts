@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import type { SubmissionReviewProgress } from "../lib/review-progress.js";
 import {
   presentVerificationCheck,
@@ -23,21 +24,21 @@ export function reviewQueueBucket(progress?: QueueProgress | null): ReviewQueueB
 export function reviewQueueBucketPresentation(bucket: ReviewQueueBucket) {
   if (bucket === "author") {
     return {
-      label: "等待作者",
-      description: "等待作者修复或补充信息",
+      label: copy("admin:auto.reviewWorkspacePresentation.waitingForAuthor"),
+      description: copy("admin:auto.reviewWorkspacePresentation.waitingForTheAuthorToFixOrAdd"),
       tone: "neutral" as const,
     };
   }
   if (bucket === "system") {
     return {
-      label: "系统处理中",
-      description: "自动验证正在读取或执行",
+      label: copy("admin:auto.reviewWorkspacePresentation.theSystemIsProcessing"),
+      description: copy("admin:auto.reviewWorkspacePresentation.automaticVerificationIsBeingReadOrExecuted"),
       tone: "info" as const,
     };
   }
   return {
-    label: "需要审核",
-    description: "需要审核员判断或操作",
+    label: copy("admin:auto.reviewWorkspacePresentation.needReview"),
+    description: copy("admin:auto.reviewWorkspacePresentation.requiresAuditorJudgmentOrAction"),
     tone: "warning" as const,
   };
 }
@@ -56,31 +57,31 @@ export type ReviewProgressPresentation = {
   description: string;
   nextActorLabel: string;
   tone: "neutral" | "info" | "warning" | "danger" | "success";
-  actionLabel: "读取验证状态" | "重新读取验证状态" | null;
+  actionLabel: string | null;
   findingLabel: string | null;
 };
 
 export function reviewSubmissionStatusLabel(status: "draft" | "submitted" | "in_review" | "closed") {
-  if (status === "submitted") return "已提交";
-  if (status === "in_review") return "人工审核中";
-  if (status === "closed") return "已关闭";
-  return "草稿";
+  if (status === "submitted") return copy("admin:auto.reviewWorkspacePresentation.submitted");
+  if (status === "in_review") return copy("admin:auto.reviewWorkspacePresentation.underManualReview");
+  if (status === "closed") return copy("admin:auto.reviewWorkspacePresentation.closed");
+  return copy("admin:auto.reviewWorkspacePresentation.draft");
 }
 
 export function reviewSubmissionWaitLabel(value: string | null | undefined, now = new Date()) {
-  if (!value) return "尚未提交";
+  if (!value) return copy("admin:auto.reviewWorkspacePresentation.notSubmittedYet");
   const submittedAt = new Date(value);
-  if (Number.isNaN(submittedAt.getTime())) return "提交时间未知";
+  if (Number.isNaN(submittedAt.getTime())) return copy("admin:auto.reviewWorkspacePresentation.submissionTimeUnknown");
   const elapsedHours = Math.max(0, Math.floor((now.getTime() - submittedAt.getTime()) / 3_600_000));
-  if (elapsedHours < 1) return "刚刚提交";
+  if (elapsedHours < 1) return copy("admin:auto.reviewWorkspacePresentation.justSubmitted");
   const days = Math.floor(elapsedHours / 24);
   const hours = elapsedHours % 24;
-  if (days === 0) return `已等待 ${hours} 小时`;
-  return hours === 0 ? `已等待 ${days} 天` : `已等待 ${days} 天 ${hours} 小时`;
+  if (days === 0) return copy("admin:auto.reviewWorkspacePresentation.waitedValueHours", { value1: hours });
+  return hours === 0 ? copy("admin:auto.reviewWorkspacePresentation.waitedValueDays", { value1: days }) : copy("admin:auto.reviewWorkspacePresentation.waitedValueDaysValueHours", { value1: days, value2: hours });
 }
 
 function findingLabel(count: number) {
-  return count > 0 ? `${count} 项发现` : null;
+  return count > 0 ? copy("admin:auto.reviewWorkspacePresentation.valueFound", { value1: count }) : null;
 }
 
 function diagnosticProgress(
@@ -120,9 +121,9 @@ function presentProgress(
   const finding = findingLabel(progress.automated_check?.finding_count ?? 0);
   if (progress.phase === "checking") {
     return {
-      title: "正在读取 GitHub 验证状态",
-      description: "Market 正在读取当前 commit 的 GitHub Actions 验证证据，你暂时无需操作。",
-      nextActorLabel: "下一步：等待 GitHub 验证状态",
+      title: copy("admin:auto.reviewWorkspacePresentation.readingGithubVerificationStatus"),
+      description: copy("admin:auto.reviewWorkspacePresentation.theMarketIsReadingTheGithubActionsVerification"),
+      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepWaitForGithubVerificationStatus"),
       tone: "info",
       actionLabel: null,
       findingLabel: finding,
@@ -130,9 +131,9 @@ function presentProgress(
   }
   if (progress.phase === "author_action") {
     return {
-      title: "GitHub Actions 验证未通过",
-      description: "插件仓库的 GitHub Actions 验证未通过；等待作者修复并提交新 commit 后更新申请快照。",
-      nextActorLabel: "下一步：等待作者修复 · 可接手查看",
+      title: copy("admin:auto.reviewWorkspacePresentation.githubActionsVerificationFailed"),
+      description: copy("admin:auto.reviewWorkspacePresentation.theGithubActionsVerificationOfThePlugIn"),
+      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepWaitingForTheAuthorToFix"),
       tone: "warning",
       actionLabel: null,
       findingLabel: finding,
@@ -141,28 +142,28 @@ function presentProgress(
   if (progress.phase === "system_attention") {
     if (progress.automated_check?.conclusion == null) {
       return {
-        title: "等待读取仓库验证状态",
-        description: "标准 Verify CI 是可选增强；请读取当前 commit 的验证状态，无运行结果时将降级为人工审核。",
-        nextActorLabel: "下一步：读取当前 commit 验证状态",
+        title: copy("admin:auto.reviewApprovalPresentation.waitingToReadWarehouseVerificationStatus"),
+        description: copy("admin:auto.reviewWorkspacePresentation.standardVerifyCiIsAnOptionalEnhancementPlease"),
+        nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepReadTheCurrentCommitVerificationStatus"),
         tone: "neutral",
-        actionLabel: "读取验证状态",
+        actionLabel: copy("admin:auto.reviewCheckPresentation.readVerificationStatus"),
         findingLabel: finding,
       };
     }
     return {
-      title: "GitHub 验证状态异常",
-      description: "Market 未能读取当前 commit 的可信 GitHub Actions 验证结论；请查看检查矩阵诊断后重新读取状态。",
-      nextActorLabel: "下一步：管理员处理",
+      title: copy("admin:auto.reviewWorkspacePresentation.githubVerificationStatusAbnormal"),
+      description: copy("admin:auto.reviewWorkspacePresentation.marketFailedToReadTheTrustedGithubActions"),
+      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepAdministratorProcessing"),
       tone: "danger",
-      actionLabel: "重新读取验证状态",
+      actionLabel: copy("admin:auto.reviewCheckPresentation.rereadVerificationStatus"),
       findingLabel: finding,
     };
   }
   if (progress.phase === "awaiting_human") {
     return {
-      title: "GitHub Actions 验证已通过",
-      description: "当前 commit 的 GitHub Actions 验证已通过，可以进入人工审核。",
-      nextActorLabel: "下一步：可接手人工审核",
+      title: copy("admin:auto.reviewWorkspacePresentation.githubActionsVerificationPassed"),
+      description: copy("admin:auto.reviewWorkspacePresentation.theGithubActionsVerificationOfTheCurrentCommit"),
+      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepManualReviewCanBeTakenOver"),
       tone: "success",
       actionLabel: null,
       findingLabel: finding,
@@ -170,9 +171,9 @@ function presentProgress(
   }
   if (progress.phase === "degraded_review") {
     return {
-      title: "未自动验证 · 人工审核",
+      title: copy("admin:auto.reviewWorkspacePresentation.notAutomaticallyVerifiedManualReview"),
       description: progress.description,
-      nextActorLabel: "下一步：审核员人工核对",
+      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepManualVerificationByAuditor"),
       tone: "warning",
       actionLabel: null,
       findingLabel: finding,
@@ -182,7 +183,7 @@ function presentProgress(
     return {
       title: progress.title,
       description: progress.description,
-      nextActorLabel: "下一步：继续人工审核",
+      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepContinueManualReview"),
       tone: "info",
       actionLabel: null,
       findingLabel: finding,
@@ -191,7 +192,7 @@ function presentProgress(
   return {
     title: progress.title,
     description: progress.description,
-    nextActorLabel: "流程已结束",
+    nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.processHasEnded"),
     tone: "neutral",
     actionLabel: null,
     findingLabel: finding,
@@ -203,9 +204,9 @@ function fallbackProgress(checks: readonly MatrixCheckSummary[]): ReviewProgress
   const finding = findingLabel(findingCount);
   if (checks.some((check) => check.execution_state === "queued" || check.execution_state === "running")) {
     return {
-      title: "正在读取 GitHub 验证状态",
-      description: "Market 正在读取插件仓库为当前 commit 生成的 GitHub Actions 证据。",
-      nextActorLabel: "下一步：等待验证状态更新",
+      title: copy("admin:auto.reviewWorkspacePresentation.readingGithubVerificationStatus"),
+      description: copy("admin:auto.reviewWorkspacePresentation.theMarketIsReadingTheGithubActionsEvidence"),
+      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepWaitForVerificationStatusUpdate"),
       tone: "info",
       actionLabel: null,
       findingLabel: finding,
@@ -213,19 +214,19 @@ function fallbackProgress(checks: readonly MatrixCheckSummary[]): ReviewProgress
   }
   if (checks.some((check) => check.conclusion === "error" || check.conclusion === "stale")) {
     return {
-      title: "GitHub 验证状态读取异常",
-      description: "Market 未能读取可信验证结论；请查看检查矩阵中的诊断和责任归属。",
-      nextActorLabel: "下一步：管理员处理",
+      title: copy("admin:auto.reviewWorkspacePresentation.githubVerificationStatusReadingException"),
+      description: copy("admin:auto.reviewWorkspacePresentation.marketFailedToReadTheTrustedVerificationConclusion"),
+      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepAdministratorProcessing"),
       tone: "danger",
-      actionLabel: "重新读取验证状态",
+      actionLabel: copy("admin:auto.reviewCheckPresentation.rereadVerificationStatus"),
       findingLabel: finding,
     };
   }
   if (checks.some((check) => check.conclusion === "failed")) {
     return {
-      title: "GitHub Actions 验证未通过",
-      description: `发现 ${findingCount} 项问题。等待作者修复后提交新版本，也可以先接手查看详情。`,
-      nextActorLabel: "下一步：等待作者修复 · 可接手查看",
+      title: copy("admin:auto.reviewWorkspacePresentation.githubActionsVerificationFailed"),
+      description: copy("admin:auto.reviewWorkspacePresentation.foundValueIssuesWaitForTheAuthorTo", { value1: findingCount }),
+      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepWaitingForTheAuthorToFix"),
       tone: "warning",
       actionLabel: null,
       findingLabel: finding,
@@ -233,18 +234,18 @@ function fallbackProgress(checks: readonly MatrixCheckSummary[]): ReviewProgress
   }
   if (checks.length > 0 && checks.every((check) => check.conclusion === "passed" || check.conclusion === "waived")) {
     return {
-      title: "GitHub Actions 验证已完成",
-      description: "当前快照可以进入人工审核。",
-      nextActorLabel: "下一步：可接手人工审核",
+      title: copy("admin:auto.reviewWorkspacePresentation.githubActionsVerificationCompleted"),
+      description: copy("admin:auto.reviewWorkspacePresentation.theCurrentSnapshotCanEnterManualReview"),
+      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepManualReviewCanBeTakenOver"),
       tone: "success",
       actionLabel: null,
       findingLabel: finding,
     };
   }
   return {
-    title: "等待读取仓库验证状态",
-    description: "标准 Verify CI 是可选增强；读取后无运行结果时将降级为人工审核。",
-    nextActorLabel: "下一步：读取当前 commit 验证状态",
+    title: copy("admin:auto.reviewApprovalPresentation.waitingToReadWarehouseVerificationStatus"),
+    description: copy("admin:auto.reviewWorkspacePresentation.standardVerifyCiIsAnOptionalEnhancementIt"),
+    nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepReadTheCurrentCommitVerificationStatus"),
     tone: "neutral",
     actionLabel: null,
     findingLabel: finding,

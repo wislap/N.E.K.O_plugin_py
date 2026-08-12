@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -38,15 +39,15 @@ export function LatestPlugins() {
           <div>
             <div className="flex items-center gap-2 mb-2">
               <Clock className="w-5 h-5 text-primary" />
-              <span className="text-sm text-primary font-medium">最新</span>
+              <span className="text-sm text-primary font-medium">{copy("catalog:auto.latestPlugins.upToDate")}</span>
             </div>
             <h2 className="text-3xl font-bold text-white">
-              最新上传
+              {copy("catalog:auto.latestPlugins.latestUpload")}
             </h2>
           </div>
           <Link to="/plugins?sort=latest">
             <Button variant="ghost" className="text-slate-400 hover:text-white group">
-              查看全部
+              {copy("catalog:auto.latestPlugins.viewAll")}
               <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
             </Button>
           </Link>

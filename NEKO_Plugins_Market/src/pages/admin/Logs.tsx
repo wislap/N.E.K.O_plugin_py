@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { useCallback, useEffect, useState } from "react";
 import { FileText, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,9 +9,9 @@ import { adminApi, type LogStats } from "@/services/adminApi";
 import { getErrorMessage, notifySuccess, reportError } from "@/lib/error-reporting";
 
 const logTypes = [
-  { value: "all", label: "全部日志" },
-  { value: "review", label: "审核日志" },
-  { value: "permission", label: "权限审计日志" }
+  { value: "all", label: copy("admin:auto.logs.allLogs") },
+  { value: "review", label: copy("admin:auto.logs.auditLog") },
+  { value: "permission", label: copy("admin:auto.logs.permissionAuditLog") }
 ];
 
 export default function AdminLogs() {
@@ -32,10 +33,10 @@ export default function AdminLogs() {
       setStats(statsData);
       setRetention(retentionData);
     } catch (error) {
-      const message = getErrorMessage(error, "读取日志信息失败");
+      const message = getErrorMessage(error, copy("admin:auto.logs.failedToReadLogInformation"));
       setMessage(message);
       reportError(error, {
-        title: "读取日志信息失败",
+        title: copy("admin:auto.logs.failedToReadLogInformation"),
         userMessage: message,
         context: { module: "admin.logs", action: "fetchLogs" }
       });
@@ -54,14 +55,14 @@ export default function AdminLogs() {
     setMessage("");
     try {
       const result = await adminApi.cleanupLogs(logType);
-      setMessage(`${result.message}，删除 ${result.deleted_count} 条记录。`);
+      setMessage(copy("admin:auto.logs.valueDeleteValueRecords", { value1: result.message, value2: result.deleted_count }));
       await fetchLogs();
-      notifySuccess("日志清理完成", `删除 ${result.deleted_count} 条记录`);
+      notifySuccess(copy("admin:auto.logs.logCleaningCompleted"), copy("admin:auto.logs.deleteValueRecords", { value1: result.deleted_count }));
     } catch (error) {
-      const message = getErrorMessage(error, "清理失败");
+      const message = getErrorMessage(error, copy("admin:auto.logs.cleanupFailed"));
       setMessage(message);
       reportError(error, {
-        title: "清理日志失败",
+        title: copy("admin:auto.logs.failedToClearLogs"),
         userMessage: message,
         context: { module: "admin.logs", action: "cleanupLogs", logType }
       });
@@ -77,12 +78,12 @@ export default function AdminLogs() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold">日志查看</h2>
-          <p className="text-muted-foreground">查看日志统计并执行保留期清理</p>
+          <h2 className="text-2xl font-bold">{copy("admin:auto.adminModules.logView")}</h2>
+          <p className="text-muted-foreground">{copy("admin:auto.logs.viewLogStatisticsAndPerformRetentionCleanup")}</p>
         </div>
         <Button variant="outline" onClick={fetchLogs}>
           <RefreshCw className="h-4 w-4 mr-2" />
-          刷新
+          {copy("admin:auto.logs.refresh")}
         </Button>
       </div>
 
@@ -95,11 +96,11 @@ export default function AdminLogs() {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {isLoading ? (
           <Card className="md:col-span-2 lg:col-span-4">
-            <CardContent className="py-8 text-center text-muted-foreground">加载中...</CardContent>
+            <CardContent className="py-8 text-center text-muted-foreground">{copy("admin:auto.categories.loading")}</CardContent>
           </Card>
         ) : statItems.length === 0 ? (
           <Card className="md:col-span-2 lg:col-span-4">
-            <CardContent className="py-8 text-center text-muted-foreground">暂无日志统计</CardContent>
+            <CardContent className="py-8 text-center text-muted-foreground">{copy("admin:auto.logs.noLogStatisticsYet")}</CardContent>
           </Card>
         ) : (
           statItems.map(([key, value]) => (
@@ -119,7 +120,7 @@ export default function AdminLogs() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>手动清理</CardTitle>
+            <CardTitle>{copy("admin:auto.logs.manualCleanup")}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4 sm:flex-row">
             <Select value={logType} onValueChange={setLogType}>
@@ -136,18 +137,18 @@ export default function AdminLogs() {
             </Select>
             <Button variant="destructive" onClick={handleCleanup} disabled={isCleaning}>
               <Trash2 className="h-4 w-4 mr-2" />
-              {isCleaning ? "清理中..." : "清理日志"}
+              {isCleaning ? copy("admin:auto.logs.cleaningUp") : copy("admin:auto.logs.clearLog")}
             </Button>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>保留策略</CardTitle>
+            <CardTitle>{copy("admin:auto.logs.retentionPolicy")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {retentionItems.length === 0 ? (
-              <div className="text-sm text-muted-foreground">暂无保留策略数据</div>
+              <div className="text-sm text-muted-foreground">{copy("admin:auto.logs.noRetentionPolicyDataYet")}</div>
             ) : (
               retentionItems.map(([key, value]) => (
                 <div key={key} className="flex items-center justify-between text-sm">

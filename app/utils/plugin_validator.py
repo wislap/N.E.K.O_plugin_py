@@ -2,6 +2,7 @@
 插件验证工具
 用于验证插件仓库命名规范等
 """
+from app.i18n import tr
 import re
 from dataclasses import dataclass
 from typing import Tuple, Optional
@@ -20,28 +21,28 @@ class CanonicalGitHubRepository:
 
 def parse_github_repository(repo_url: str) -> CanonicalGitHubRepository:
     if not repo_url:
-        raise ValueError("仓库地址不能为空")
+        raise ValueError(tr('api.auto.plugin_validator.warehouseAddressCannotBeEmpty'))
     try:
         parsed = urlsplit(repo_url)
         port = parsed.port
     except ValueError as error:
-        raise ValueError("GitHub 仓库地址无效") from error
+        raise ValueError(tr('api.auto.plugin_validator.githubRepositoryAddressIsInvalid')) from error
     if parsed.scheme.casefold() != "https" or (parsed.hostname or "").casefold() != "github.com":
-        raise ValueError("仅支持标准 GitHub HTTPS 仓库地址")
+        raise ValueError(tr('api.auto.plugin_validator.onlySupportsStandardGithubHttpsRepositoryAddresses'))
     if parsed.username or parsed.password or port is not None:
-        raise ValueError("GitHub 仓库地址不能包含凭据或端口")
+        raise ValueError(tr('api.auto.plugin_validator.githubRepositoryAddressCannotContainCredentialsOrPorts'))
     if parsed.query or parsed.fragment:
-        raise ValueError("GitHub 仓库地址不能包含查询参数或 fragment")
+        raise ValueError(tr('api.auto.plugin_validator.githubRepositoryAddressCannotContainQueryParametersOr'))
     parts = parsed.path.strip("/").split("/")
     if len(parts) != 2 or not all(parts):
-        raise ValueError("GitHub 仓库地址必须精确指向 owner/repository")
+        raise ValueError(tr('api.auto.plugin_validator.theGithubWarehouseAddressMustPointExactlyTo'))
     owner, repository = parts
     if repository.casefold().endswith(".git"):
         repository = repository[:-4]
     if not re.fullmatch(r"[A-Za-z0-9-]+", owner) or not re.fullmatch(
         r"[A-Za-z0-9._-]+", repository
     ):
-        raise ValueError("GitHub owner/repository 格式无效")
+        raise ValueError(tr('api.auto.plugin_validator.githubOwnerRepositoryFormatIsInvalid'))
     return CanonicalGitHubRepository(owner=owner, repository=repository)
 
 

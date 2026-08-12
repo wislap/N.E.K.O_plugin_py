@@ -1,3 +1,4 @@
+from app.i18n import tr
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_
 from sqlalchemy.orm import selectinload
@@ -90,7 +91,7 @@ class ReviewService:
             db, plugin_id, author_id
         )
         if existing:
-            raise ValueError("您已经评论过该插件")
+            raise ValueError(tr('api.auto.review_service.youHaveAlreadyReviewedThisPlugin'))
         
         async with commit_or_rollback(db):
             review = Review(
@@ -107,8 +108,9 @@ class ReviewService:
                     db,
                     user_id=plugin.author_id,
                     type="plugin_reviewed",
-                    title="插件收到新评论",
-                    content=f"你的插件「{plugin.name}」收到了一条新评论。",
+                    title_key="notifications.plugin_reviewed.title",
+                    content_key="notifications.plugin_reviewed.content",
+                    content_params={"plugin": plugin.name},
                     target_url=f"/plugin/{plugin.id}",
                 )
 

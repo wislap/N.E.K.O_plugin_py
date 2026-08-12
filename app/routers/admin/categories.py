@@ -1,3 +1,4 @@
+from app.i18n import tr
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -43,7 +44,7 @@ async def update_category(
 ):
     category = await CategoryService.get_category_by_id(db, category_id)
     if not category:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="分类不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.categories.categoryDoesNotExist4'))
     return await CategoryService.update_category(db, category, update_data)
 
 
@@ -55,6 +56,6 @@ async def delete_category(
 ):
     category = await CategoryService.get_category_by_id(db, category_id)
     if not category:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="分类不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.categories.categoryDoesNotExist4'))
     await CategoryService.delete_category(db, category)
-    return MessageResponse(message="分类已删除")
+    return MessageResponse(message=tr('api.auto.categories.categoryDeleted'))

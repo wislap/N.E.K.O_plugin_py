@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import tr
 
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -174,7 +175,7 @@ class ReviewTimelineService:
             ):
                 raise ValueError
         except (TypeError, ValueError) as error:
-            raise ValueError("无效的活动记录游标") from error
+            raise ValueError(tr('api.auto.review_timeline_service.invalidActiveRecordCursor')) from error
         return occurred_at.astimezone(UTC), kind_order, item_id
 
     @staticmethod

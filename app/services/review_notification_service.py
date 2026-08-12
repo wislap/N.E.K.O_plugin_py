@@ -27,8 +27,8 @@ class ReviewNotificationService:
             db,
             submission=submission,
             actor_id=reviewer_id,
-            title="插件申请已开始审核",
-            content="审核员已接手你的插件申请，可在申请详情中查看进度。",
+            title_key="notifications.review_started.title",
+            content_key="notifications.review_started.content",
             dedupe_key=f"review:{submission.id}:case:{case_id}:started",
         )
 
@@ -53,8 +53,8 @@ class ReviewNotificationService:
             db,
             submission=submission,
             actor_id=actor_id,
-            title="插件申请需要修改",
-            content="审核员提出了阻塞性意见，请查看详情并提交修订。",
+            title_key="notifications.blocking_comment.title",
+            content_key="notifications.blocking_comment.content",
             dedupe_key=f"review:{submission.id}:{suffix}",
         )
 
@@ -68,19 +68,19 @@ class ReviewNotificationService:
         decision: ReviewDecision,
     ) -> None:
         if decision == ReviewDecision.APPROVED:
-            title = "插件申请已通过"
-            content = "你的插件申请已审核通过。"
+            title_key = "notifications.approved.title"
+            content_key = "notifications.approved.content"
         elif decision == ReviewDecision.REJECTED:
-            title = "插件申请未通过"
-            content = "审核已结束，请查看审核结论。"
+            title_key = "notifications.rejected.title"
+            content_key = "notifications.rejected.content"
         else:
             return
         await self._notify_author(
             db,
             submission=submission,
             actor_id=actor_id,
-            title=title,
-            content=content,
+            title_key=title_key,
+            content_key=content_key,
             dedupe_key=f"review:{submission.id}:case:{case_id}:{decision.value}",
         )
 
@@ -100,14 +100,11 @@ class ReviewNotificationService:
         if status == ReviewEvidenceStatus.FAILED:
             recipient_id = submission.author_id
             if diagnostic_code in EVIDENCE_CONTRACT_DIAGNOSTICS:
-                title = "插件标准验证接入不完整"
-                content = (
-                    "当前版本的 Actions 未提供 Market 可校验的标准证据。"
-                    "请按详情接入标准 Workflow，并提交绑定新 commit 的 Revision。"
-                )
+                title_key = "notifications.evidence_incomplete.title"
+                content_key = "notifications.evidence_incomplete.content"
             else:
-                title = "插件自动检查未通过"
-                content = "当前版本存在需要处理的检查项，请查看详情并提交修订。"
+                title_key = "notifications.check_failed.title"
+                content_key = "notifications.check_failed.content"
             target_url = f"/my/plugins?submission={submission.id}"
         elif status in {
             ReviewEvidenceStatus.ERROR,
@@ -123,11 +120,11 @@ class ReviewNotificationService:
             if recipient_id is None:
                 return
             if status == ReviewEvidenceStatus.ERROR:
-                title = "插件自动检查运行异常"
-                content = "自动检查未能正常完成，请在审核工作区查看并重试。"
+                title_key = "notifications.check_error.title"
+                content_key = "notifications.check_error.content"
             else:
-                title = "插件自动检查已通过"
-                content = "当前版本的自动检查已通过，等待你继续人工审核。"
+                title_key = "notifications.check_passed.title"
+                content_key = "notifications.check_passed.content"
             target_url = f"/admin/review/workspace?submission={submission.id}"
         else:
             return
@@ -135,8 +132,8 @@ class ReviewNotificationService:
             db,
             user_id=recipient_id,
             type="review_handoff",
-            title=title,
-            content=content,
+            title_key=title_key,
+            content_key=content_key,
             target_url=target_url,
             dedupe_key=(
                 f"review:{submission.id}:check:{check_id}:"
@@ -156,8 +153,8 @@ class ReviewNotificationService:
             db,
             submission=submission,
             actor_id=actor_id,
-            title="插件检查结果已获豁免",
-            content="审核员已记录本次 Ruff 检查豁免，原始检查结果仍保留。",
+            title_key="notifications.waiver_applied.title",
+            content_key="notifications.waiver_applied.content",
             dedupe_key=f"review:{submission.id}:evidence:{evidence_run_id}:waived",
         )
 
@@ -173,8 +170,8 @@ class ReviewNotificationService:
             db,
             submission=submission,
             actor_id=actor_id,
-            title="插件检查豁免已撤销",
-            content="本次 Ruff 检查重新成为审核阻塞项，请查看申请详情。",
+            title_key="notifications.waiver_revoked.title",
+            content_key="notifications.waiver_revoked.content",
             dedupe_key=f"review:{submission.id}:evidence:{evidence_run_id}:waiver-revoked",
         )
 
@@ -202,8 +199,8 @@ class ReviewNotificationService:
             db,
             user_id=reviewer_id,
             type="review_handoff",
-            title="插件自动检查运行失败",
-            content="自动检查任务未能完成，请在审核工作区查看失败原因并重试。",
+            title_key="notifications.job_failed.title",
+            content_key="notifications.job_failed.content",
             target_url=f"/admin/review/workspace?submission={submission.id}",
             dedupe_key=f"review:{submission.id}:job:{job_id}:failed",
         )
@@ -214,8 +211,8 @@ class ReviewNotificationService:
         *,
         submission: PluginSubmission,
         actor_id: int,
-        title: str,
-        content: str,
+        title_key: str,
+        content_key: str,
         dedupe_key: str,
     ) -> None:
         if submission.author_id == actor_id:
@@ -224,8 +221,8 @@ class ReviewNotificationService:
             db,
             user_id=submission.author_id,
             type="review_handoff",
-            title=title,
-            content=content,
+            title_key=title_key,
+            content_key=content_key,
             target_url=f"/my/plugins?submission={submission.id}",
             dedupe_key=dedupe_key,
         )

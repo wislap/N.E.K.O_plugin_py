@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Download, Users, Package, Sparkles } from 'lucide-react';
@@ -144,7 +145,7 @@ export function Hero() {
       })
       .catch((error) => {
         logError(error, {
-          title: '首页统计加载失败',
+          title: copy("catalog:auto.hero.homePageStatisticsLoadingFailed"),
           severity: 'warn',
           context: {
             module: 'home',
@@ -163,9 +164,9 @@ export function Hero() {
   }, []);
 
   const statItems = [
-    { icon: Package, value: stats.totalPlugins, label: '插件总数' },
-    { icon: Download, value: stats.totalDownloads, label: '总下载量' },
-    { icon: Users, value: stats.activeDevelopers, label: '活跃开发者' },
+    { icon: Package, value: stats.totalPlugins, label: copy("catalog:auto.hero.totalNumberOfPlugins") },
+    { icon: Download, value: stats.totalDownloads, label: copy("catalog:auto.hero.totalDownloads") },
+    { icon: Users, value: stats.activeDevelopers, label: copy("catalog:auto.hero.activeDeveloper") },
   ];
 
   return (
@@ -190,7 +191,7 @@ export function Hero() {
         <div className="inline-flex items-center gap-2 px-4 py-2 bg-primary/10 border border-primary/20 rounded-full mb-8">
           <Sparkles className="w-4 h-4 text-primary" />
           <span className="text-sm text-primary/80">
-            本周新增 {stats.newPluginsThisWeek} 个插件
+            {copy("catalog:auto.hero.newThisWeek")} {stats.newPluginsThisWeek} {copy("catalog:auto.zoneCard.plugIns")}
           </span>
         </div>
 
@@ -201,14 +202,14 @@ export function Hero() {
             className="mb-4 h-auto w-[min(76vw,20rem)] drop-shadow-[0_0_28px_rgba(64,197,241,0.2)] sm:mb-5 sm:w-[min(68vw,22rem)]"
           />
           <span className="text-5xl leading-[1.08] text-foreground drop-shadow-[0_0_30px_rgba(64,197,241,0.14)] dark:text-white sm:text-6xl md:text-7xl lg:text-8xl">
-            插件市场
+            {copy("catalog:auto.hero.plugInMarket")}
           </span>
         </h1>
 
         <p className="text-lg sm:text-xl text-muted-foreground max-w-2xl mx-auto mb-10">
-          扩展你的 AI 伙伴，让 N.E.K.O. 更强大。
+          {copy("catalog:auto.hero.expandYourAiCompanionsToMakeNekoEven")}
           <br />
-          发现、分享和安装社区创作的插件。
+          {copy("catalog:auto.hero.discoverShareAndInstallCommunityCreatedPlugins")}
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
@@ -217,7 +218,7 @@ export function Hero() {
               size="lg"
                 className="bg-gradient-to-r from-primary to-accent hover:opacity-95 text-primary-foreground px-8 py-6 text-lg rounded-xl shadow-[0_0_30px_oklch(var(--primary)/0.3)] hover:shadow-[0_0_40px_oklch(var(--primary)/0.5)] transition-all"
             >
-              浏览插件
+              {copy("catalog:auto.hero.browsePlugins")}
               <ArrowRight className="w-5 h-5 ml-2" />
             </Button>
           </Link>
@@ -227,7 +228,7 @@ export function Hero() {
               variant="outline"
               className="border-border bg-background/70 text-foreground hover:bg-muted hover:text-foreground px-8 py-6 text-lg rounded-xl"
             >
-              上传插件
+              {copy("catalog:auto.hero.uploadPlugin")}
             </Button>
           </Link>
         </div>

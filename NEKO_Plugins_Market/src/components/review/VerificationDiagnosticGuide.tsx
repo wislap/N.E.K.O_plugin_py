@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 
@@ -24,11 +25,11 @@ export function VerificationDiagnosticGuide({
     try {
       await navigator.clipboard.writeText(presentation.workflowTemplate);
       setCopied(true);
-      notifySuccess("已复制标准 Verify Workflow 模板");
+      notifySuccess(copy("review:auto.verificationDiagnosticGuide.standardVerifyWorkflowTemplateCopied"));
       window.setTimeout(() => setCopied(false), 1800);
     } catch (error) {
       reportError(error, {
-        title: "复制 Workflow 模板失败",
+        title: copy("review:auto.verificationDiagnosticGuide.failedToCopyWorkflowTemplate"),
         severity: "warn",
         context: {
           module: "verificationDiagnosticGuide",
@@ -57,7 +58,7 @@ export function VerificationDiagnosticGuide({
         <div className="relative mt-4 overflow-hidden rounded-lg border border-slate-700 bg-slate-950/80">
           <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-3 py-2">
             <span className="font-mono text-xs text-slate-500">
-              合并到 .github/workflows/verify.yml（最小完整示例）
+              {copy("review:auto.verificationDiagnosticGuide.mergedIntoGithubWorkflowsVerifyYmlMinimalComplete")}
             </span>
             <Button
               type="button"
@@ -67,7 +68,7 @@ export function VerificationDiagnosticGuide({
               onClick={() => void copyWorkflowTemplate()}
             >
               {copied ? <Check className="mr-1.5 h-3.5 w-3.5" /> : <Copy className="mr-1.5 h-3.5 w-3.5" />}
-              {copied ? "已复制" : "复制模板"}
+              {copied ? copy("review:auto.verificationDiagnosticGuide.copied") : copy("review:auto.verificationDiagnosticGuide.copyTemplate")}
             </Button>
           </div>
           <pre className="max-h-80 overflow-auto p-4 text-xs leading-5 text-slate-300">

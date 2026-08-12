@@ -1,3 +1,4 @@
+from app.i18n import tr
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import case, select, func, and_, or_, desc, asc, delete, update
 from sqlalchemy.orm import selectinload
@@ -204,7 +205,7 @@ class PluginService:
 
             zone = await ZoneService.get_zone_by_slug(db, zone_slug)
             if not zone:
-                raise ValueError(f"分区 '{zone_slug}' 不存在")
+                raise ValueError(tr('api.auto.plugin_service.partitionValueDoesNotExist', value1=zone_slug))
             plugin.zone_id = zone.id
         
         # 更新其他字段
@@ -251,7 +252,7 @@ class PluginService:
     async def set_like(db: AsyncSession, plugin_id: int, user_id: int, liked: bool) -> tuple[bool, int]:
         plugin = await db.get(Plugin, plugin_id)
         if not plugin:
-            raise ValueError("插件不存在")
+            raise ValueError(tr('api.auto.signature_service.pluginDoesNotExist'))
 
         if liked:
             mutation = await db.execute(

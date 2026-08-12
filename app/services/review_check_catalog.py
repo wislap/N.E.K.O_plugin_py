@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import tr
 
 from dataclasses import dataclass
 
@@ -34,7 +35,7 @@ class ReviewCheckCatalog:
         normalized = check_id.strip()
         definition = self._by_id.get(normalized)
         if definition is None:
-            raise ValueError(f"未知的审核检查：{normalized}")
+            raise ValueError(tr('api.auto.review_check_catalog.unknownAuditCheckValue', value1=normalized))
         return definition
 
 

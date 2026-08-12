@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../../i18n/index.js";
+import { formatDateTime } from "../../i18n/format.js";
 import { Activity, Database, ServerCog, TimerReset } from "lucide-react";
 import {
   effectiveReviewWorkerHealth,
@@ -36,7 +38,7 @@ export function ReviewWorkerOperationsPanel({
   if (isError && !operations) {
     return (
       <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-        Worker 运维状态读取失败，请检查 backend 日志。
+        {copy("admin:auto.reviewWorkerOperationsPanel.failedToReadWorkerOperationAndMaintenanceStatus")}
       </div>
     );
   }
@@ -60,18 +62,18 @@ export function ReviewWorkerOperationsPanel({
       <CardContent className="grid gap-4 p-4 xl:grid-cols-[1.3fr_repeat(3,minmax(0,1fr))] xl:items-center">
         {(isError || dataIsStale) && (
           <div className="rounded-md border border-orange-500/30 bg-orange-500/10 p-2 text-xs text-orange-200 xl:col-span-4">
-            运维数据刷新中断或已经过期，健康状态已按最后心跳降级显示。
+            {copy("admin:auto.reviewWorkerOperationsPanel.theOperationAndMaintenanceDataRefreshIsInterrupted")}
           </div>
         )}
         <div className="space-y-2">
           <div className="flex items-center gap-2 font-medium">
             <ServerCog className="h-4 w-4" />
-            审核 Worker
+            {copy("admin:auto.reviewWorkerOperationsPanel.reviewWorker")}
           </div>
           <div className="flex flex-wrap gap-2">
             {operations.workers.length === 0 && (
               <Badge variant="outline" className="border-red-500/30 bg-red-500/10 text-red-300">
-                未检测到实例
+                {copy("admin:auto.reviewWorkerOperationsPanel.instanceNotDetected")}
               </Badge>
             )}
             {operations.workers.map((worker) => {
@@ -81,11 +83,11 @@ export function ReviewWorkerOperationsPanel({
                   key={worker.worker_id}
                   variant="outline"
                   className={reviewWorkerHealthClass(health)}
-                  title={`最后心跳 ${new Date(worker.last_seen_at).toLocaleString()}`}
+                  title={copy("admin:auto.reviewWorkerOperationsPanel.lastHeartbeatValue", { value1: formatDateTime(worker.last_seen_at, currentLocale()) })}
                 >
                   {worker.worker_id} · {reviewWorkerHealthLabel(health)}
                   {worker.activity === "running" && worker.current_job_id
-                    ? ` · 任务 #${worker.current_job_id}`
+                    ? copy("admin:auto.reviewWorkerOperationsPanel.taskValue", { value1: worker.current_job_id })
                     : ""}
                 </Badge>
               );
@@ -95,14 +97,14 @@ export function ReviewWorkerOperationsPanel({
         <div className="flex items-center gap-3">
           <Activity className="h-5 w-5 text-muted-foreground" />
           <Metric
-            label="队列 / 运行"
+            label={copy("admin:auto.reviewWorkerOperationsPanel.queueRun")}
             value={reviewQueueActivityLabel(operations.queue)}
           />
         </div>
         <div className="flex items-center gap-3">
           <TimerReset className="h-5 w-5 text-muted-foreground" />
           <Metric
-            label="24h 平台执行异常（不含代码问题）"
+            label={copy("admin:auto.reviewWorkerOperationsPanel.24hPlatformExecutionExceptionExcludingCodeProblems")}
             value={reviewInfrastructureFailureSummary(
               operations.queue.failed_last_24h,
               operations.queue.terminal_last_24h,
@@ -113,7 +115,7 @@ export function ReviewWorkerOperationsPanel({
         <div className="flex items-center gap-3">
           <Database className="h-5 w-5 text-muted-foreground" />
           <Metric
-            label="健康实例 / 待维护"
+            label={copy("admin:auto.reviewWorkerOperationsPanel.healthyInstanceToBeMaintained")}
             value={`${healthyWorkers}/${operations.workers.length} · ${cleanupTotal}`}
           />
         </div>
@@ -121,9 +123,9 @@ export function ReviewWorkerOperationsPanel({
           <div className="flex flex-wrap gap-2 border-t pt-3 text-xs text-muted-foreground xl:col-span-4">
             {operations.active_jobs.map((job) => (
               <span key={job.job_id}>
-                #{job.job_id} · {job.check_id} · {job.worker_id ?? "未知 Worker"}
+                #{job.job_id} · {job.check_id} · {job.worker_id ?? copy("admin:auto.reviewWorkerOperationsPanel.unknownWorker")}
                 {job.lease_expires_at
-                  ? ` · 租约至 ${new Date(job.lease_expires_at).toLocaleTimeString()}`
+                  ? copy("admin:auto.reviewWorkerOperationsPanel.leaseToValue", { value1: formatDateTime(job.lease_expires_at, currentLocale(), { year: undefined, month: undefined, day: undefined, second: undefined }) })
                   : ""}
               </span>
             ))}

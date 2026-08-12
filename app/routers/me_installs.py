@@ -1,3 +1,4 @@
+from app.i18n import tr
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -67,7 +68,7 @@ async def record_my_install(
     if not plugin or plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在或尚未发布",
+            detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3'),
         )
 
     now = utc_now()

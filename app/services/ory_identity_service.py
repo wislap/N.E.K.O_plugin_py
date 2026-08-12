@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import tr
 
 import re
 from hashlib import sha256
@@ -39,11 +40,11 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
 
     if user is None and email_owner is not None:
         if auth_user_id and email_owner.auth_user_id and email_owner.auth_user_id != auth_user_id:
-            raise OryIdentityConflictError("邮箱已绑定到另一个 Auth User")
+            raise OryIdentityConflictError(tr('api.auto.ory_identity_service.emailIsAlreadyBoundToAnotherAuthUser'))
         if legacy_subject and email_owner.ory_subject and email_owner.ory_subject != legacy_subject:
-            raise OryIdentityConflictError("邮箱已绑定到另一个 Ory 身份")
+            raise OryIdentityConflictError(tr('api.auto.ory_identity_service.theMailboxIsAlreadyBoundToAnotherOry'))
         if settings.REQUIRE_EMAIL_VERIFICATION and not email_verified:
-            raise OryIdentityConflictError("邮箱未验证，不能绑定已有 Market 用户")
+            raise OryIdentityConflictError(tr('api.auto.ory_identity_service.theEmailIsNotVerifiedAndExistingMarket'))
         if auth_user_id:
             email_owner.auth_user_id = auth_user_id
         if legacy_subject:
@@ -73,13 +74,13 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
                 existing = await load_user_by_subject(db, legacy_subject or subject)
             if existing is not None:
                 return existing
-            raise OryIdentityConflictError("Ory 身份同步遇到 Market 用户唯一约束冲突") from exc
+            raise OryIdentityConflictError(tr('api.auto.ory_identity_service.oryIdentitySynchronizationEncountersMarketUserUniqueConstraint2')) from exc
         if auth_user_id:
             return await load_user_by_auth_user_id(db, auth_user_id) or user
         return await load_user_by_subject(db, legacy_subject or subject) or user
 
     if email_owner is not None and email_owner.id != user.id:
-        raise OryIdentityConflictError("邮箱已属于另一个 Market 用户")
+        raise OryIdentityConflictError(tr('api.auto.ory_identity_service.emailAlreadyBelongsToAnotherMarketUser'))
 
     upgrades_legacy_identity_projection = False
     if auth_user_id and user.auth_user_id not in {None, auth_user_id}:
@@ -90,9 +91,9 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
             and user.ory_subject == legacy_subject
         )
         if not upgrades_legacy_identity_projection:
-            raise OryIdentityConflictError("当前 Market 用户已绑定到另一个 Auth User")
+            raise OryIdentityConflictError(tr('api.auto.ory_identity_service.theCurrentMarketUserIsBoundToAnother2'))
     if legacy_subject and not loaded_by_auth_user_id and user.ory_subject not in {None, legacy_subject}:
-        raise OryIdentityConflictError("当前 Market 用户已绑定到另一个 Ory 身份")
+        raise OryIdentityConflictError(tr('api.auto.ory_identity_service.theCurrentMarketUserIsBoundToAnother'))
 
     if upgrades_legacy_identity_projection:
         try:
@@ -107,11 +108,11 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
         except IntegrityError as exc:
             await db.rollback()
             raise OryIdentityConflictError(
-                "当前 Auth User 已绑定到另一个 Market 用户"
+                tr('api.auto.ory_identity_service.theCurrentAuthUserIsBoundToAnother')
             ) from exc
         if result.rowcount != 1:
             await db.rollback()
-            raise OryIdentityConflictError("当前 Market 用户绑定已发生变化，请重新授权")
+            raise OryIdentityConflictError(tr('api.auto.ory_identity_service.theCurrentMarketUserBindingHasChangedPlease'))
 
     if auth_user_id:
         user.auth_user_id = auth_user_id
@@ -129,7 +130,7 @@ async def sync_ory_user(db: AsyncSession, claims: dict[str, Any]) -> User:
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
-        raise OryIdentityConflictError("Ory 身份同步遇到 Market 用户唯一约束冲突") from exc
+        raise OryIdentityConflictError(tr('api.auto.ory_identity_service.oryIdentitySynchronizationEncountersMarketUserUniqueConstraint2')) from exc
     if auth_user_id:
         return await load_user_by_auth_user_id(db, auth_user_id) or user
     return await load_user_by_subject(db, legacy_subject or subject) or user

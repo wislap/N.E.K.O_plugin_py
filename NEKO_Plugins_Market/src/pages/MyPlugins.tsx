@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../i18n/index.js";
+import { formatDate as formatLocalizedDate } from "../i18n/format.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -29,32 +31,32 @@ const statusMeta: Record<
   { label: string; className: string; icon: typeof Clock }
 > = {
   draft: {
-    label: "草稿",
+    label: copy("submission:auto.submissionDetailWorkspace.draft"),
     className: "border-slate-500/20 bg-slate-500/10 text-slate-300",
     icon: Clock,
   },
   submitted: {
-    label: "已提交",
+    label: copy("submission:auto.submissionDetailWorkspace.submitted"),
     className: "border-yellow-500/20 bg-yellow-500/10 text-yellow-300",
     icon: Clock,
   },
   in_review: {
-    label: "审核流程中",
+    label: copy("submission:auto.submissionDetailWorkspace.inReviewProcess"),
     className: "border-blue-500/20 bg-blue-500/10 text-blue-300",
     icon: Clock,
   },
   closed_approved: {
-    label: "已通过",
+    label: copy("submission:auto.submissionDetailWorkspace.passed"),
     className: "border-green-500/20 bg-green-500/10 text-green-300",
     icon: CheckCircle,
   },
   closed_rejected: {
-    label: "已拒绝",
+    label: copy("submission:auto.myPlugins.rejected"),
     className: "border-red-500/20 bg-red-500/10 text-red-300",
     icon: XCircle,
   },
   closed: {
-    label: "已关闭",
+    label: copy("submission:auto.submissionDetailWorkspace.closed"),
     className: "border-slate-500/20 bg-slate-500/10 text-slate-300",
     icon: ShieldOff,
   },
@@ -64,12 +66,7 @@ function formatDate(value?: string | null) {
   if (!value) {
     return "-";
   }
-
-  return new Date(value).toLocaleDateString("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
+  return formatLocalizedDate(value, currentLocale());
 }
 
 function submissionStatusKey(submission: PluginSubmission) {
@@ -106,9 +103,9 @@ export function MyPlugins() {
       const data = await submissionsApi.mine();
       setSubmissions(data.items);
     } catch (loadError) {
-      setErrorMessage(getErrorMessage(loadError, "我的插件加载失败"));
+      setErrorMessage(getErrorMessage(loadError, copy("submission:auto.myPlugins.myPluginFailedToLoad")));
       reportError(loadError, {
-        title: "我的插件加载失败",
+        title: copy("submission:auto.myPlugins.myPluginFailedToLoad"),
         context: { module: "myPlugins", action: "submissionsMine" },
       });
     } finally {
@@ -214,12 +211,12 @@ export function MyPlugins() {
   return (
     <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <h1 className="mb-6 text-3xl font-bold text-white">我的插件申请</h1>
+        <h1 className="mb-6 text-3xl font-bold text-white">{copy("submission:auto.myPlugins.myPluginApplication")}</h1>
 
         <div className="mb-5 flex border-b border-slate-800">
           {[
-            ["submissions", "审核申请", stats.total],
-            ["published", "已发布插件", publishedSubmissions.length],
+            ["submissions", copy("submission:auto.myPlugins.reviewApplication"), stats.total],
+            ["published", copy("submission:auto.myPlugins.publishedPlugin"), publishedSubmissions.length],
           ].map(([view, label, count]) => (
             <button
               key={view}
@@ -244,7 +241,7 @@ export function MyPlugins() {
             animate="animate"
             className="py-20 text-center"
           >
-            <p className="text-lg text-slate-400">正在加载我的插件...</p>
+            <p className="text-lg text-slate-400">{copy("submission:auto.myPlugins.loadingMyPlugin")}</p>
           </motion.div>
         ) : errorMessage ? (
           <motion.div
@@ -264,10 +261,10 @@ export function MyPlugins() {
           >
             <Package className="mx-auto mb-4 h-12 w-12 text-slate-500" />
             <h2 className="text-xl font-semibold text-white">
-              还没有提交插件申请
+              {copy("submission:auto.myPlugins.noPlugInApplicationHasBeenSubmittedYet")}
             </h2>
             <p className="mt-2 text-slate-400">
-              提交你的第一个插件申请后，它会出现在这里。
+              {copy("submission:auto.myPlugins.afterYouSubmitYourFirstPluginRequestIt")}
             </p>
             <Button
               asChild
@@ -275,7 +272,7 @@ export function MyPlugins() {
             >
               <Link to="/upload">
                 <Plus className="mr-2 h-4 w-4" />
-                去提交申请
+                {copy("submission:auto.myPlugins.goToSubmitApplication")}
               </Link>
             </Button>
           </motion.div>
@@ -288,10 +285,10 @@ export function MyPlugins() {
           >
             <Package className="mx-auto mb-4 h-12 w-12 text-slate-500" />
             <h2 className="text-xl font-semibold text-white">
-              还没有已发布插件
+              {copy("submission:auto.myPlugins.noPluginsHaveBeenPublishedYet")}
             </h2>
             <p className="mt-2 text-slate-400">
-              审核通过并发布后，对应插件会出现在这里。
+              {copy("submission:auto.myPlugins.afterItIsApprovedAndPublishedTheCorresponding")}
             </p>
           </motion.div>
         ) : (
@@ -332,20 +329,20 @@ export function MyPlugins() {
                             variant="outline"
                             className="border-primary/30 bg-primary/10 text-primary"
                           >
-                            刚刚提交
+                            {copy("submission:auto.myPlugins.justSubmitted")}
                           </Badge>
                         )}
                         <span className="text-xs font-mono text-slate-500">
-                          申请 #{submission.id}
+                          {copy("submission:auto.submissionDetailWorkspace.apply")}{submission.id}
                         </span>
                       </div>
                       <h2 className="truncate text-base font-semibold text-white [overflow-wrap:anywhere]">
-                        {snapshot?.plugin_name ?? `提交 #${submission.id}`}
+                        {snapshot?.plugin_name ?? copy("submission:auto.myPlugins.submitValue", { value1: submission.id })}
                       </h2>
                       <p className="mt-1 line-clamp-1 max-w-3xl text-sm text-slate-400">
                         {snapshot?.description ||
                           snapshot?.short_description ||
-                          "暂无简介"}
+                          copy("submission:auto.myPlugins.noProfileYet")}
                       </p>
                       {progress && submission.status !== "closed" && (
                         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
@@ -360,7 +357,7 @@ export function MyPlugins() {
                       <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-500">
                         <span className="inline-flex items-center gap-1">
                           <Calendar className="h-4 w-4" />
-                          提交于{" "}
+                          {copy("submission:auto.myPlugins.submittedUnder")}{" "}
                           {formatDate(
                             submission.submitted_at ?? submission.created_at,
                           )}
@@ -391,10 +388,10 @@ export function MyPlugins() {
                       {closedAt && (
                         <div className="mt-4 rounded-xl border border-slate-800/70 bg-slate-950/40 p-4">
                           <div className="mb-1 text-sm font-medium text-slate-300">
-                            审核状态
+                            {copy("submission:auto.myPlugins.reviewStatus")}
                           </div>
                           <div className="text-xs text-slate-500">
-                            关闭时间 {formatDate(closedAt)}
+                            {copy("submission:auto.myPlugins.closingTime")} {formatDate(closedAt)}
                           </div>
                         </div>
                       )}
@@ -410,7 +407,7 @@ export function MyPlugins() {
                         className="h-9 border-slate-700 bg-transparent text-slate-200 hover:border-primary/60 hover:bg-primary/10 hover:text-primary"
                       >
                         <Eye className="mr-2 h-4 w-4 text-primary" />
-                        查看详情
+                        {copy("submission:auto.myPlugins.checkTheDetails")}
                       </Button>
                       {submission.plugin_id &&
                         submission.decision === "approved" && (
@@ -423,7 +420,7 @@ export function MyPlugins() {
                                 to={`/plugin/${submission.plugin_id}?tab=versions&action=publish`}
                               >
                                 <Plus className="mr-1.5 h-3.5 w-3.5" />
-                                发布新版本
+                                {copy("submission:auto.publishFromReleaseDialog.releaseNewVersion")}
                               </Link>
                             </Button>
                             <Button
@@ -432,7 +429,7 @@ export function MyPlugins() {
                               className="border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white"
                             >
                               <Link to={`/plugin/${submission.plugin_id}`}>
-                                查看插件页
+                                {copy("submission:auto.myPlugins.viewThePluginPage")}
                               </Link>
                             </Button>
                           </>

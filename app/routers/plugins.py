@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Literal, Optional, List
@@ -45,7 +46,7 @@ async def list_plugins(
     if plugin_status and plugin_status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="只能通过管理员接口查看非公开插件"
+            detail=tr('api.auto.plugins.nonPublicPlugInsCanOnlyBeViewed')
         )
 
     params = PluginSearchParams(
@@ -149,7 +150,7 @@ async def get_plugin_by_slug(
     if not plugin or plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在或尚未发布"
+            detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     await attach_latest_version_single(db, plugin, channel=channel)
     await PluginService.attach_liked_by_current_user(
@@ -172,7 +173,7 @@ async def get_plugin(
     if not plugin or plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在或尚未发布"
+            detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     await attach_latest_version_single(db, plugin, channel=channel)
     await PluginService.attach_liked_by_current_user(
@@ -195,14 +196,14 @@ async def update_plugin(
     if not plugin:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在"
+            detail=tr('api.auto.signature_service.pluginDoesNotExist')
         )
     
     # 检查权限
     if plugin.author_id != current_user.id and not current_user.has_permission("plugin:manage"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="没有权限修改此插件"
+            detail=tr('api.auto.plugins.noPermissionToModifyThisPlugin')
         )
     
     updated_plugin = await PluginService.update_plugin(db, plugin, update_data)
@@ -223,18 +224,18 @@ async def delete_plugin(
     if not plugin:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在"
+            detail=tr('api.auto.signature_service.pluginDoesNotExist')
         )
     
     # 检查权限
     if plugin.author_id != current_user.id and not current_user.has_permission("plugin:manage"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="没有权限删除此插件"
+            detail=tr('api.auto.plugins.noPermissionToDeleteThisPlugin')
         )
     
     await PluginService.delete_plugin(db, plugin)
-    return MessageResponse(message="插件已删除")
+    return MessageResponse(message=tr('api.auto.plugins.pluginDeleted2'))
 
 
 @router.post("/plugins/{plugin_id}/download", response_model=MessageResponse)
@@ -249,11 +250,11 @@ async def record_download(
     if not plugin or plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在或尚未发布"
+            detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     
     await PluginService.increment_download_count(db, plugin_id)
-    return MessageResponse(message="下载记录已更新")
+    return MessageResponse(message=tr('api.auto.plugins.downloadHistoryHasBeenUpdated'))
 
 
 @router.put("/plugins/{plugin_id}/like", response_model=PluginLikeState)
@@ -270,7 +271,7 @@ async def set_plugin_like(
     if not plugin or plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在或尚未发布"
+            detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
 
     _, likes = await PluginService.set_like(db, plugin_id, current_user.id, liked)

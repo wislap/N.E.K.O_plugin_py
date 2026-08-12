@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import utc_now
+from app.i18n import DEFAULT_LOCALE, tr
 from app.models.notification import Notification
 
 
@@ -15,16 +16,36 @@ class NotificationService:
         *,
         user_id: int,
         type: str,
-        title: str,
+        title: str | None = None,
+        title_key: str | None = None,
+        title_params: dict[str, object] | None = None,
         content: str | None = None,
+        content_key: str | None = None,
+        content_params: dict[str, object] | None = None,
         target_url: str | None = None,
         dedupe_key: str | None = None,
     ) -> Notification:
+        resolved_title = NotificationService._message(
+            title,
+            title_key,
+            title_params,
+            required=True,
+        )
+        resolved_content = NotificationService._message(
+            content,
+            content_key,
+            content_params,
+            required=False,
+        )
         notification = Notification(
             user_id=user_id,
             type=type,
-            title=title,
-            content=content,
+            title=resolved_title,
+            title_key=title_key,
+            title_params=title_params,
+            content=resolved_content,
+            content_key=content_key,
+            content_params=content_params,
             target_url=target_url,
             dedupe_key=dedupe_key,
         )
@@ -37,9 +58,13 @@ class NotificationService:
         *,
         user_id: int,
         type: str,
-        title: str,
+        title: str | None = None,
+        title_key: str | None = None,
+        title_params: dict[str, object] | None = None,
         dedupe_key: str,
         content: str | None = None,
+        content_key: str | None = None,
+        content_params: dict[str, object] | None = None,
         target_url: str | None = None,
     ) -> Notification:
         normalized_key = dedupe_key.strip()
@@ -53,11 +78,27 @@ class NotificationService:
         )
         if existing is not None:
             return existing
+        resolved_title = NotificationService._message(
+            title,
+            title_key,
+            title_params,
+            required=True,
+        )
+        resolved_content = NotificationService._message(
+            content,
+            content_key,
+            content_params,
+            required=False,
+        )
         notification = Notification(
             user_id=user_id,
             type=type,
-            title=title,
-            content=content,
+            title=resolved_title,
+            title_key=title_key,
+            title_params=title_params,
+            content=resolved_content,
+            content_key=content_key,
+            content_params=content_params,
             target_url=target_url,
             dedupe_key=normalized_key,
         )
@@ -76,6 +117,20 @@ class NotificationService:
                 return existing
             raise
         return notification
+
+    @staticmethod
+    def _message(
+        fallback: str | None,
+        key: str | None,
+        parameters: dict[str, object] | None,
+        *,
+        required: bool,
+    ) -> str | None:
+        if key:
+            return tr(key, locale=DEFAULT_LOCALE, **(parameters or {}))
+        if fallback is not None or not required:
+            return fallback
+        raise ValueError("notification message requires a fallback or translation key")
 
     @staticmethod
     async def list_for_user(

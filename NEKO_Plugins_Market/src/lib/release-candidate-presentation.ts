@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import type { VersionReleaseCandidate } from "../services/types.js";
 
 export function availablePackageReleases(
@@ -23,24 +24,24 @@ export function presentReleaseCandidate(candidate: VersionReleaseCandidate): {
   const beta = candidate.prerelease ? "（beta）" : "";
   if (candidate.publication_state === "yanked") {
     const reason = candidate.yanked_reason
-      ? `撤回原因：${candidate.yanked_reason}。`
-      : "该版本已撤回。";
+      ? copy("submission:auto.releaseCandidatePresentation.reasonForWithdrawalValue", { value1: candidate.yanked_reason })
+      : copy("submission:auto.releaseCandidatePresentation.thisVersionHasBeenWithdrawn");
     return {
       disabled: true,
-      label: `${candidate.tag_name}${beta}（已撤回，不可重发）`,
-      guidance: `${reason}请修复后在 GitHub 创建新版本号。`,
+      label: copy("submission:auto.releaseCandidatePresentation.valueValueWithdrawnCannotBeResent", { value1: candidate.tag_name, value2: beta }),
+      guidance: copy("submission:auto.releaseCandidatePresentation.valuePleaseFixItAndCreateANew", { value1: reason }),
     };
   }
   if (candidate.publication_state === "published") {
     return {
       disabled: true,
-      label: `${candidate.tag_name}${beta}（已发布）`,
-      guidance: "该 Release 已在 Market 发布，不能重复发布。",
+      label: copy("submission:auto.releaseCandidatePresentation.valueValuePublished", { value1: candidate.tag_name, value2: beta }),
+      guidance: copy("submission:auto.releaseCandidatePresentation.thisReleaseHasBeenReleasedInTheMarket"),
     };
   }
   return {
     disabled: false,
     label: `${candidate.tag_name}${beta}`,
-    guidance: "可发布",
+    guidance: copy("submission:auto.releaseCandidatePresentation.publishable"),
   };
 }

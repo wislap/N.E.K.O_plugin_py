@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
@@ -35,7 +36,7 @@ async def get_default_public_key(
     if not keypair:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="未找到默认公钥"
+            detail=tr('api.auto.signatures.defaultPublicKeyNotFound')
         )
     
     return {
@@ -94,7 +95,7 @@ async def get_signature_by_version(
     if not signature:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="未找到该版本的签名"
+            detail=tr('api.auto.signatures.noSignatureFoundForThisVersion')
         )
     
     # 获取密钥对信息
@@ -169,7 +170,7 @@ async def verify_signature(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"验证失败: {str(e)}"
+            detail=tr('api.auto.signatures.verificationFailedValue2', value1=str(e))
         )
 
 
@@ -227,5 +228,5 @@ async def verify_signature_simple(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"验证失败: {str(e)}"
+            detail=tr('api.auto.signatures.verificationFailedValue2', value1=str(e))
         )

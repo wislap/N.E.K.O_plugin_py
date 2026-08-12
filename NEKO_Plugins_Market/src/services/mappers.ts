@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import type { Plugin as MarketPlugin, Rating, Review as MarketReview } from "@/types";
 import type { Plugin, ReviewDto } from "./types";
 
@@ -75,7 +76,7 @@ export function toMarketPlugin(plugin: Plugin): MarketPlugin {
 }
 
 export function toMarketReview(review: ReviewDto): MarketReview {
-  const userName = review.author?.display_name || review.author?.username || "匿名用户";
+  const userName = review.author?.display_name || review.author?.username || copy("catalog:auto.mappers.anonymousUser");
 
   return {
     id: String(review.id),

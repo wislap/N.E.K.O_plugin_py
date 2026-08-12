@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -85,18 +86,18 @@ export function PublishFromReleaseDialog({
       } else if (items.some((item) => item.has_package_asset)) {
         setReleaseUrl("");
         setCandidateError(
-          "包含插件包资产的 Release 均已发布或撤回，请在 GitHub 创建新版本号。",
+          copy("submission:auto.publishFromReleaseDialog.releasesContainingPlugInPackageAssetsHaveBeen"),
         );
       } else if (items.length > 0) {
-        setCandidateError("找到了 GitHub Release，但没有包含 .neko-plugin / .neko-bundle 的资产。");
+        setCandidateError(copy("submission:auto.publishFromReleaseDialog.githubReleaseFoundButNoAssetsContainingNeko"));
       } else {
-        setCandidateError("没有找到 GitHub Release。请先推送 v* 标签并等待 release.yml 完成。");
+        setCandidateError(copy("submission:auto.publishFromReleaseDialog.githubReleaseNotFoundPleasePushVTags"));
       }
     } catch (err) {
-      const message = getVersionErrorMessage(err, "自动获取 GitHub Release 失败");
+      const message = getVersionErrorMessage(err, copy("submission:auto.publishFromReleaseDialog.failedToAutomaticallyObtainGithubRelease"));
       setCandidateError(message);
       reportError(err, {
-        title: "自动获取 GitHub Release 失败",
+        title: copy("submission:auto.publishFromReleaseDialog.failedToAutomaticallyObtainGithubRelease"),
         severity: "warn",
         context: {
           module: "publishFromRelease",
@@ -119,7 +120,7 @@ export function PublishFromReleaseDialog({
     event.preventDefault();
     if (!RELEASE_URL_PATTERN.test(releaseUrl.trim())) {
       setValidationError(
-        "release_url 必须是 https://github.com/<owner>/<repo>/releases/tag/<tag> 或 /releases/<id>",
+        copy("submission:auto.publishFromReleaseDialog.releaseUrlMustBeHttpsGithubComOwner"),
       );
       return;
     }
@@ -132,17 +133,17 @@ export function PublishFromReleaseDialog({
         changelog: changelog.trim() || undefined,
       });
       if (created.verification_status === "unverified") {
-        toast.warning(`已发布 v${created.version}（未自动验证）`);
+        toast.warning(copy("submission:auto.publishFromReleaseDialog.publishedVValueNotAutomaticallyVerified", { value1: created.version }));
       } else {
-        toast.success(`已发布 v${created.version}（${created.channel}）`);
+        toast.success(copy("submission:auto.publishFromReleaseDialog.publishedVValueValue", { value1: created.version, value2: created.channel }));
       }
       reset();
       onSuccess();
     } catch (err) {
-      const message = getVersionErrorMessage(err, "发布失败");
+      const message = getVersionErrorMessage(err, copy("submission:auto.publishFromReleaseDialog.publishingFailed"));
       toast.error(message);
       reportError(err, {
-        title: "发布版本失败",
+        title: copy("submission:auto.publishFromReleaseDialog.releaseVersionFailed"),
         severity: "warn",
         context: {
           module: "publishFromRelease",
@@ -166,11 +167,9 @@ export function PublishFromReleaseDialog({
     >
       <DialogContent className="bg-[#1A1A2E] border-slate-800 text-slate-200">
         <DialogHeader>
-          <DialogTitle>发布新版本</DialogTitle>
+          <DialogTitle>{copy("submission:auto.publishFromReleaseDialog.releaseNewVersion")}</DialogTitle>
           <DialogDescription className="text-slate-400">
-            Market 只读取 GitHub Release 元数据与资产摘要，不下载插件包。标准
-            GitHub Actions 发布证据是可选增强；没有证据时仍可发布，但会明确标记为“未自动验证”。
-            如果 Release 已附带证据但内容无效，Market 会拒绝发布，不会回退到未自动验证模式。
+            {copy("submission:auto.publishFromReleaseDialog.marketOnlyReadsGithubReleaseMetadataAndAsset")}
           </DialogDescription>
         </DialogHeader>
 
@@ -191,7 +190,7 @@ export function PublishFromReleaseDialog({
               >
                 <SelectTrigger className="bg-[#0F0F1A] border-slate-700 text-slate-200 sm:w-[220px]">
                   <SelectValue
-                    placeholder={loadingCandidates ? "正在获取 Release..." : "选择 Release"}
+                    placeholder={loadingCandidates ? copy("submission:auto.publishFromReleaseDialog.gettingRelease") : copy("submission:auto.publishFromReleaseDialog.selectRelease")}
                   />
                 </SelectTrigger>
                 <SelectContent>
@@ -216,7 +215,7 @@ export function PublishFromReleaseDialog({
                 disabled={loadingCandidates || submitting}
                 className="border-slate-700 text-slate-300 hover:bg-slate-800"
               >
-                {loadingCandidates ? "获取中..." : "重新获取"}
+                {loadingCandidates ? copy("submission:auto.publishFromReleaseDialog.getting") : copy("submission:auto.publishFromReleaseDialog.reacquire")}
               </Button>
             </div>
             <Input
@@ -233,7 +232,7 @@ export function PublishFromReleaseDialog({
             )}
             {availableCandidates.length > 0 && !candidateError && (
               <p className="text-xs text-slate-500">
-                已自动读取 {availableCandidates.length} 个尚可发布的 GitHub Release，可直接选择或手动修改 URL。
+                {copy("submission:auto.publishFromReleaseDialog.readAutomatically")} {availableCandidates.length} {copy("submission:auto.publishFromReleaseDialog.aGithubReleaseThatIsReadyForRelease")}
               </p>
             )}
             {unavailableCandidates.map((item) => {
@@ -256,19 +255,19 @@ export function PublishFromReleaseDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="stable">stable（正式版，默认）</SelectItem>
-                <SelectItem value="beta">beta（测试版）</SelectItem>
+                <SelectItem value="stable">{copy("submission:auto.publishFromReleaseDialog.stableOfficialVersionDefault")}</SelectItem>
+                <SelectItem value="beta">{copy("submission:auto.publishFromReleaseDialog.beta")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="changelog">Changelog（可选，支持 Markdown）</Label>
+            <Label htmlFor="changelog">{copy("submission:auto.publishFromReleaseDialog.changelogOptionalSupportsMarkdown")}</Label>
             <Textarea
               id="changelog"
               value={changelog}
               onChange={(e) => setChangelog(e.target.value)}
-              placeholder="本次更新内容…"
+              placeholder={copy("submission:auto.publishFromReleaseDialog.thisUpdateContains")}
               className="bg-[#0F0F1A] border-slate-700 text-slate-200 min-h-[100px]"
             />
           </div>
@@ -281,14 +280,14 @@ export function PublishFromReleaseDialog({
               disabled={submitting}
               className="border-slate-700 text-slate-300 hover:bg-slate-800"
             >
-              取消
+              {copy("submission:auto.publishFromReleaseDialog.cancel")}
             </Button>
             <Button
               type="submit"
               disabled={submitting}
               className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
-              {submitting ? "拉取并发布中..." : "发布"}
+              {submitting ? copy("submission:auto.publishFromReleaseDialog.pullingAndPublishing") : copy("submission:auto.submissionDetailWorkspace.release")}
             </Button>
           </div>
         </form>

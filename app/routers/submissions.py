@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -93,9 +94,9 @@ async def _require_owned_submission(
 ):
     submission = await service.get_submission(db, submission_id)
     if not submission:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.submissions.submitApplicationDoesNotExist3'))
     if submission.author_id != current_user.id and not current_user.has_permission("plugin:review"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有权限访问此提交申请")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=tr('api.auto.submissions.donTHavePermissionToAccessThisSubmission2'))
     return submission
 
 
@@ -143,9 +144,9 @@ async def get_submission_detail(
 ):
     submission, events = await service.get_submission_with_events(db, submission_id)
     if not submission:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.submissions.submitApplicationDoesNotExist3'))
     if submission.author_id != current_user.id and not current_user.has_permission("plugin:review"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有权限访问此提交申请")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=tr('api.auto.submissions.donTHavePermissionToAccessThisSubmission2'))
     setattr(submission, "events", events)
     return (await service.enrich_submissions_with_progress(db, [submission]))[0]
 
@@ -213,7 +214,7 @@ async def get_owned_snapshot_review_check_matrix(
         snapshot_id=snapshot_id,
     )
     if snapshot is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
     matrix = await review_check_matrix_service.evaluate(db, snapshot=snapshot)
     return AuthorReviewCheckMatrix(
         snapshot_id=matrix.snapshot_id,
@@ -236,18 +237,18 @@ async def enqueue_owned_snapshot_review_check(
 ):
     submission = await _require_owned_submission(db, submission_id, current_user)
     if submission.author_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只有作者可以重新检查")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=tr('api.auto.submissions.onlyTheAuthorCanRecheck'))
     if submission.current_snapshot_id != snapshot_id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="只能重新检查当前投稿快照")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=tr('api.auto.submissions.onlyTheCurrentContributionSnapshotCanBeRechecked'))
     if submission.status not in {SubmissionStatus.SUBMITTED, SubmissionStatus.IN_REVIEW}:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="当前投稿状态不能重新检查")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=tr('api.auto.submissions.theCurrentSubmissionStatusCannotBeRechecked'))
     snapshot = await review_evidence_service.get_submission_snapshot(
         db,
         submission_id=submission_id,
         snapshot_id=snapshot_id,
     )
     if snapshot is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
     try:
         await review_job_service.enqueue(
             db,
@@ -282,7 +283,7 @@ async def get_owned_snapshot_review_evidence(
         snapshot_id=snapshot_id,
     )
     if snapshot is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
     source_snapshot_id, reuse_reason, runs = (
         await review_evidence_service.list_for_target(db, snapshot)
     )
@@ -312,7 +313,7 @@ async def get_owned_snapshot_review_finding_diff(
         snapshot_id=snapshot_id,
     )
     if comparison is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
     return comparison
 
 
@@ -354,7 +355,7 @@ async def create_submission_revision(
         )
         detail, events = await service.get_submission_with_events(db, updated.id)
         if detail is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.submissions.submitApplicationDoesNotExist3'))
         setattr(detail, "events", events)
         return (await service.enrich_submissions_with_progress(db, [detail]))[0]
     except OpenSubmissionExistsError as error:

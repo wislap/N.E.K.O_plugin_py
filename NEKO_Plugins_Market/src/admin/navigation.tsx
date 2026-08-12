@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import {
   Archive,
   BarChart3,
@@ -54,5 +55,5 @@ export const adminMenuItems = withMenuIcons(adminModules);
 export const flatAdminMenuItems = flattenAdminMenu(adminMenuItems);
 
 export function getAdminTitle(pathname: string) {
-  return flatAdminMenuItems.find((item) => item.path === pathname)?.label ?? "管理后台";
+  return flatAdminMenuItems.find((item) => item.path === pathname)?.label ?? copy("admin:auto.adminSidebar.managementBackground");
 }

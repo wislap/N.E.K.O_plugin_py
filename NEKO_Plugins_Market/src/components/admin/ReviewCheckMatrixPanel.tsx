@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../../i18n/index.js";
+import { formatDateTime } from "../../i18n/format.js";
 import { ExternalLink, LoaderCircle, Play, RotateCcw, TableProperties } from "lucide-react";
 import {
   reviewCheckAction,
@@ -31,17 +33,17 @@ export function ReviewCheckMatrixPanel({
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <TableProperties className="h-4 w-4" />
-          审核检查矩阵
+          {copy("admin:auto.reviewCheckMatrixPanel.auditCheckMatrix")}
         </CardTitle>
         <p className="text-xs text-muted-foreground">
-          Market 只读取插件仓库为当前 commit 生成的 GitHub Actions 验证证据；不会拉取仓库或在平台运行 Ruff。
+          {copy("admin:auto.reviewCheckMatrixPanel.marketOnlyReadsTheGithubActionsVerificationEvidence")}
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
         {isLoading && <Skeleton className="h-24 w-full" />}
         {isError && (
           <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-            检查矩阵读取失败。为避免误发布，当前不能通过。
+            {copy("admin:auto.reviewCheckMatrixPanel.checkMatrixReadFailedToAvoidMisRelease")}
           </div>
         )}
         {matrix?.checks.map((check) => {
@@ -69,24 +71,24 @@ export function ReviewCheckMatrixPanel({
                   <span className="font-medium">{diagnostic.label}</span>
                   <Badge variant="outline">{check.category}</Badge>
                   {verificationDegraded ? (
-                    <Badge variant="outline">已降级人工审核</Badge>
+                    <Badge variant="outline">{copy("admin:auto.reviewCheckMatrixPanel.manualReviewDowngraded")}</Badge>
                   ) : optionalVerification ? (
-                    <Badge variant="outline">可选增强</Badge>
+                    <Badge variant="outline">{copy("admin:auto.reviewCheckMatrixPanel.optionalEnhancements")}</Badge>
                   ) : (
                     <>
-                      {check.required && <Badge variant="outline">必需</Badge>}
-                      {check.blocking && <Badge variant="outline">参与门禁</Badge>}
+                      {check.required && <Badge variant="outline">{copy("admin:auto.reviewCheckMatrixPanel.required")}</Badge>}
+                      {check.blocking && <Badge variant="outline">{copy("admin:auto.reviewCheckMatrixPanel.participateInGateControl")}</Badge>}
                     </>
                   )}
-                  {check.waivable && <Badge variant="outline">可豁免</Badge>}
+                  {check.waivable && <Badge variant="outline">{copy("admin:auto.reviewCheckMatrixPanel.exempt")}</Badge>}
                 </div>
                 <div className="mt-2 text-xs text-muted-foreground">
                   {diagnostic.findingSummary}
                   {check.config_version ? ` · ${check.config_version}` : ""}
                   {check.last_checked_at
-                    ? ` · 上次读取 ${new Date(check.last_checked_at).toLocaleString()}`
+                    ? copy("admin:auto.reviewCheckMatrixPanel.lastReadValue", { value1: formatDateTime(check.last_checked_at, currentLocale()) })
                     : check.completed_at
-                      ? ` · 完成 ${new Date(check.completed_at).toLocaleString()}`
+                      ? copy("admin:auto.reviewCheckMatrixPanel.completeValue", { value1: formatDateTime(check.completed_at, currentLocale()) })
                       : ""}
                 </div>
                 <div className="mt-2 rounded-md border border-slate-500/20 bg-slate-500/5 p-2 text-sm">
@@ -103,7 +105,7 @@ export function ReviewCheckMatrixPanel({
                       rel="noreferrer"
                       className="mt-2 inline-flex items-center gap-1 text-xs text-blue-300 hover:text-blue-200"
                     >
-                      查看插件仓库 Actions 运行
+                      {copy("admin:auto.reviewCheckMatrixPanel.viewPluginRepositoryActionsRun")}
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
@@ -119,17 +121,17 @@ export function ReviewCheckMatrixPanel({
                 )}
                 {check.failure_message && (
                   <details className="mt-2 text-xs text-muted-foreground">
-                    <summary className="cursor-pointer">内部诊断详情</summary>
+                    <summary className="cursor-pointer">{copy("admin:auto.reviewCheckMatrixPanel.internalDiagnosticDetails")}</summary>
                     <div className="mt-1 break-all text-red-300">{check.failure_message}</div>
                   </details>
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline" className={execution.className}>
-                  执行：{execution.label}
+                  {copy("admin:auto.reviewCheckMatrixPanel.implement")}{execution.label}
                 </Badge>
                 <Badge variant="outline" className={conclusion.className}>
-                  结论：{conclusion.label}
+                  {copy("admin:auto.reviewCheckMatrixPanel.inConclusion")}{conclusion.label}
                 </Badge>
               </div>
               <Button
@@ -145,7 +147,7 @@ export function ReviewCheckMatrixPanel({
                 ) : (
                   <RotateCcw className="mr-2 h-4 w-4" />
                 )}
-                {pending ? "正在入队" : action.label}
+                {pending ? copy("admin:auto.reviewCheckMatrixPanel.joiningTheQueue") : action.label}
               </Button>
             </div>
           );

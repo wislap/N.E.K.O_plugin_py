@@ -1,3 +1,4 @@
+import { copy, currentLocale } from "../i18n/index.js";
 import type {
   ReviewCheckConclusion,
   ReviewCheckExecutionState
@@ -9,17 +10,17 @@ import {
 } from "../lib/submission-review-presentation.js";
 
 const executionPresentation: Record<ReviewCheckExecutionState, { label: string; className: string }> = {
-  idle: { label: "空闲", className: "border-slate-500/30 bg-slate-500/10 text-slate-300" },
-  queued: { label: "排队中", className: "border-blue-500/30 bg-blue-500/10 text-blue-200" },
-  running: { label: "运行中", className: "border-blue-500/30 bg-blue-500/10 text-blue-200" }
+  idle: { label: copy("admin:auto.reviewCheckPresentation.idle"), className: "border-slate-500/30 bg-slate-500/10 text-slate-300" },
+  queued: { label: copy("admin:auto.reviewCheckPresentation.queuing"), className: "border-blue-500/30 bg-blue-500/10 text-blue-200" },
+  running: { label: copy("admin:auto.reviewCheckPresentation.running"), className: "border-blue-500/30 bg-blue-500/10 text-blue-200" }
 };
 
 const conclusionPresentation: Record<ReviewCheckConclusion, { label: string; className: string }> = {
-  passed: { label: "通过", className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" },
-  failed: { label: "未通过", className: "border-red-500/30 bg-red-500/10 text-red-300" },
-  error: { label: "运行异常", className: "border-red-500/30 bg-red-500/10 text-red-300" },
-  waived: { label: "已豁免", className: "border-orange-500/30 bg-orange-500/10 text-orange-200" },
-  stale: { label: "结果已过期", className: "border-red-500/30 bg-red-500/10 text-red-300" }
+  passed: { label: copy("admin:auto.reviewCheckPresentation.pass"), className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" },
+  failed: { label: copy("admin:auto.reviewCheckPresentation.failed"), className: "border-red-500/30 bg-red-500/10 text-red-300" },
+  error: { label: copy("admin:auto.reviewCheckPresentation.abnormalOperation"), className: "border-red-500/30 bg-red-500/10 text-red-300" },
+  waived: { label: copy("admin:auto.reviewCheckPresentation.exempted"), className: "border-orange-500/30 bg-orange-500/10 text-orange-200" },
+  stale: { label: copy("admin:auto.reviewCheckPresentation.resultsHaveExpired"), className: "border-red-500/30 bg-red-500/10 text-red-300" }
 };
 
 export function reviewCheckExecutionPresentation(state: ReviewCheckExecutionState) {
@@ -28,7 +29,7 @@ export function reviewCheckExecutionPresentation(state: ReviewCheckExecutionStat
 
 export function reviewCheckConclusionPresentation(conclusion: ReviewCheckConclusion | null) {
   return conclusion == null
-    ? { label: "尚无结论", className: "border-slate-500/30 bg-slate-500/10 text-slate-300" }
+    ? { label: copy("admin:auto.reviewCheckPresentation.noConclusionYet"), className: "border-slate-500/30 bg-slate-500/10 text-slate-300" }
     : conclusionPresentation[conclusion];
 }
 
@@ -39,13 +40,13 @@ export function reviewCheckBadgePresentation(
   const verificationDegraded = isDegradedPluginVerification(check);
   const execution = verificationDegraded
     ? {
-        label: "状态已读取",
+        label: copy("admin:auto.reviewCheckPresentation.statusRead"),
         className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
       }
     : reviewCheckExecutionPresentation(check.execution_state);
   const conclusion = verificationDegraded
     ? {
-        label: "未自动验证",
+        label: copy("admin:auto.reviewCheckPresentation.notAutomaticallyVerified"),
         className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
       }
     : reviewCheckConclusionPresentation(check.conclusion);
@@ -63,14 +64,14 @@ export function reviewCheckAction(
   conclusion: ReviewCheckConclusion | null,
   refreshRequiresRevision = false,
 ) {
-  if (executionState === "queued") return { label: "等待读取结果", disabled: true };
-  if (executionState === "running") return { label: "正在读取结果", disabled: true };
+  if (executionState === "queued") return { label: copy("admin:auto.reviewCheckPresentation.waitingForReadingResults"), disabled: true };
+  if (executionState === "running") return { label: copy("admin:auto.reviewCheckPresentation.readingResults"), disabled: true };
   if (refreshRequiresRevision) {
-    return { label: "等待作者提交新 Revision", disabled: true };
+    return { label: copy("admin:auto.reviewCheckPresentation.waitingForTheAuthorToSubmitANew"), disabled: true };
   }
   return conclusion == null
-    ? { label: "读取验证状态", disabled: false }
-    : { label: "重新读取验证状态", disabled: false };
+    ? { label: copy("admin:auto.reviewCheckPresentation.readVerificationStatus"), disabled: false }
+    : { label: copy("admin:auto.reviewCheckPresentation.rereadVerificationStatus"), disabled: false };
 }
 
 type ReviewCheckRetryState = {
@@ -84,8 +85,8 @@ type ReviewCheckRetryState = {
 
 function retryTimeLabel(value: string) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "稍后";
-  return date.toLocaleTimeString([], {
+  if (Number.isNaN(date.getTime())) return copy("admin:auto.reviewCheckPresentation.later");
+  return date.toLocaleTimeString(currentLocale(), {
     hour: "2-digit",
     minute: "2-digit"
   });
@@ -99,14 +100,14 @@ export function reviewCheckRetryPresentation(check: ReviewCheckRetryState) {
     return null;
   }
   if (check.execution_state === "queued" && check.next_retry_at) {
-    return `自动重试等待中 · 已尝试 ${attemptCount}/${maxAttempts} · ${retryTimeLabel(check.next_retry_at)} 重试`;
+    return copy("admin:auto.reviewCheckPresentation.automaticRetryPendingTriedValueValueValueRetry", { value1: attemptCount, value2: maxAttempts, value3: retryTimeLabel(check.next_retry_at) });
   }
   if (check.execution_state === "running" && attemptCount > 1) {
-    return `自动重试中 · 第 ${attemptCount}/${maxAttempts} 次`;
+    return copy("admin:auto.reviewCheckPresentation.automaticallyRetryingValueValueTimes", { value1: attemptCount, value2: maxAttempts });
   }
   if (check.execution_state === "idle" && check.conclusion === "error") {
-    const prefix = attemptCount >= maxAttempts ? "自动重试已结束" : "状态读取已终止";
-    return `${prefix} · 共尝试 ${attemptCount} 次 · 可手动重新读取`;
+    const prefix = attemptCount >= maxAttempts ? copy("admin:auto.reviewCheckPresentation.automaticRetryHasEnded") : copy("admin:auto.reviewCheckPresentation.statusReadingTerminated");
+    return copy("admin:auto.reviewCheckPresentation.valueAttemptedValueTimesCanBeRereadManually", { value1: prefix, value2: attemptCount });
   }
   return null;
 }

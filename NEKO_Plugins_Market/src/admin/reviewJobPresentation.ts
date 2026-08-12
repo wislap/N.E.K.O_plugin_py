@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import type { ReviewJobStatus } from "./reviewJobStatus.js";
 
 interface ReviewJobState {
@@ -14,16 +15,16 @@ export interface ReviewJobAction {
 export function reviewJobAction(jobs: ReviewJobState[]): ReviewJobAction {
   const latest = jobs[0];
   if (!latest) {
-    return { label: "读取验证状态", disabled: false, statusLabel: "尚未运行" };
+    return { label: copy("admin:auto.reviewCheckPresentation.readVerificationStatus"), disabled: false, statusLabel: copy("admin:auto.reviewJobPresentation.notYetRunning") };
   }
   if (latest.status === "queued") {
-    return { label: "已排队", disabled: true, statusLabel: "等待 Worker 领取" };
+    return { label: copy("admin:auto.reviewJobPresentation.alreadyQueued"), disabled: true, statusLabel: copy("admin:auto.reviewJobPresentation.waitingForWorkerToReceive") };
   }
   if (latest.status === "running") {
-    return { label: "审核运行中", disabled: true, statusLabel: `正在执行 · 第 ${latest.attempt_count} 次尝试` };
+    return { label: copy("admin:auto.reviewJobPresentation.reviewIsRunning"), disabled: true, statusLabel: copy("admin:auto.reviewJobPresentation.executingAttemptValue", { value1: latest.attempt_count }) };
   }
   if (latest.status === "failed") {
-    return { label: "重新读取验证状态", disabled: false, statusLabel: "执行失败" };
+    return { label: copy("admin:auto.reviewCheckPresentation.rereadVerificationStatus"), disabled: false, statusLabel: copy("admin:auto.reviewJobPresentation.executionFailed") };
   }
-  return { label: "重新读取验证状态", disabled: false, statusLabel: "执行完成" };
+  return { label: copy("admin:auto.reviewCheckPresentation.rereadVerificationStatus"), disabled: false, statusLabel: copy("admin:auto.reviewJobPresentation.executionCompleted") };
 }

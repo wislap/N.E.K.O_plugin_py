@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../../i18n/index.js";
+import { formatDate as formatLocalizedDate } from "../../i18n/format.js";
 import { useCallback, useEffect, useState } from "react";
 import {
   Calendar,
@@ -60,21 +62,21 @@ type FeaturedFilter = "all" | "featured";
 type SortValue = "created_at:desc" | "created_at:asc" | "download_count:desc" | "likes:desc" | "name:asc";
 
 const statusLabels: Record<string, string> = {
-  approved: "已发布",
-  disabled: "已禁用"
+  approved: copy("admin:auto.plugins.published"),
+  disabled: copy("admin:auto.plugins.disabled")
 };
 
 function formatDate(value?: string | null) {
   if (!value) return "-";
-  return new Date(value).toLocaleDateString();
+  return formatLocalizedDate(value, currentLocale());
 }
 
 function statusBadge(plugin: Plugin) {
   if (plugin.status === "approved") {
-    return <Badge variant="outline" className="border-green-500/20 bg-green-500/10 text-green-600">已发布</Badge>;
+    return <Badge variant="outline" className="border-green-500/20 bg-green-500/10 text-green-600">{copy("admin:auto.plugins.published")}</Badge>;
   }
   if (plugin.status === "disabled") {
-    return <Badge variant="outline" className="border-red-500/20 bg-red-500/10 text-red-600">已禁用</Badge>;
+    return <Badge variant="outline" className="border-red-500/20 bg-red-500/10 text-red-600">{copy("admin:auto.plugins.disabled")}</Badge>;
   }
   return <Badge variant="outline">{statusLabels[plugin.status] ?? plugin.status}</Badge>;
 }
@@ -122,8 +124,8 @@ export default function AdminPlugins() {
       setTotalPages(data.total_pages ?? 0);
     } catch (error) {
       reportError(error, {
-        title: "获取插件列表失败",
-        userMessage: "无法加载插件列表，请稍后重试。",
+        title: copy("admin:auto.plugins.failedToGetPluginList"),
+        userMessage: copy("admin:auto.plugins.unableToLoadPluginListPleaseTryAgain"),
         context: { module: "admin.plugins", action: "fetchPlugins", debouncedSearch, status, featured, sort, page, pageSize }
       });
       setPlugins([]);
@@ -148,13 +150,13 @@ export default function AdminPlugins() {
     try {
       setIsDeleting(true);
       await adminApi.deleteAdminPlugin(selectedPlugin.id);
-      notifySuccess("插件已删除");
+      notifySuccess(copy("admin:auto.plugins.pluginDeleted"));
       setIsDeleteOpen(false);
       await fetchPlugins();
     } catch (error) {
       reportError(error, {
-        title: "删除插件失败",
-        userMessage: "删除插件失败，请检查权限或插件关联数据。",
+        title: copy("admin:auto.plugins.failedToDeletePlugin"),
+        userMessage: copy("admin:auto.plugins.failedToDeleteThePlugInPleaseCheck"),
         context: { module: "admin.plugins", action: "deletePlugin", pluginId: selectedPlugin.id }
       });
     } finally {
@@ -166,12 +168,12 @@ export default function AdminPlugins() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold">插件管理</h2>
-          <p className="text-muted-foreground">查看和删除市场插件</p>
+          <h2 className="text-2xl font-bold">{copy("admin:auto.adminModules.plugInManagement")}</h2>
+          <p className="text-muted-foreground">{copy("admin:auto.plugins.viewAndRemoveMarketPlugins")}</p>
         </div>
         <Button variant="outline" onClick={() => void fetchPlugins()} disabled={isLoading}>
           <RefreshCcw className="mr-2 h-4 w-4" />
-          刷新
+          {copy("admin:auto.logs.refresh")}
         </Button>
       </div>
 
@@ -180,7 +182,7 @@ export default function AdminPlugins() {
           <div className="relative">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
-              placeholder="搜索插件名称、描述..."
+              placeholder={copy("admin:auto.plugins.searchPluginNameDescription")}
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               className="pl-10"
@@ -195,12 +197,12 @@ export default function AdminPlugins() {
               }}
             >
               <SelectTrigger>
-                <SelectValue placeholder="插件状态" />
+                <SelectValue placeholder={copy("admin:auto.plugins.pluginStatus")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">全部状态</SelectItem>
-                <SelectItem value="approved">已发布</SelectItem>
-                <SelectItem value="disabled">已禁用</SelectItem>
+                <SelectItem value="all">{copy("admin:auto.plugins.allStatus")}</SelectItem>
+                <SelectItem value="approved">{copy("admin:auto.plugins.published")}</SelectItem>
+                <SelectItem value="disabled">{copy("admin:auto.plugins.disabled")}</SelectItem>
               </SelectContent>
             </Select>
 
@@ -212,11 +214,11 @@ export default function AdminPlugins() {
               }}
             >
               <SelectTrigger>
-                <SelectValue placeholder="推荐状态" />
+                <SelectValue placeholder={copy("admin:auto.plugins.recommendedStatus")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">全部插件</SelectItem>
-                <SelectItem value="featured">仅推荐</SelectItem>
+                <SelectItem value="all">{copy("admin:auto.plugins.allPlugins")}</SelectItem>
+                <SelectItem value="featured">{copy("admin:auto.plugins.recommendedOnly")}</SelectItem>
               </SelectContent>
             </Select>
 
@@ -228,14 +230,14 @@ export default function AdminPlugins() {
               }}
             >
               <SelectTrigger>
-                <SelectValue placeholder="排序" />
+                <SelectValue placeholder={copy("admin:auto.categories.sort")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="created_at:desc">最新创建</SelectItem>
-                <SelectItem value="created_at:asc">最早创建</SelectItem>
-                <SelectItem value="download_count:desc">下载最多</SelectItem>
-                <SelectItem value="likes:desc">点赞最多</SelectItem>
-                <SelectItem value="name:asc">名称 A-Z</SelectItem>
+                <SelectItem value="created_at:desc">{copy("admin:auto.plugins.latestCreation")}</SelectItem>
+                <SelectItem value="created_at:asc">{copy("admin:auto.plugins.oldestCreated")}</SelectItem>
+                <SelectItem value="download_count:desc">{copy("admin:auto.plugins.mostDownloaded")}</SelectItem>
+                <SelectItem value="likes:desc">{copy("admin:auto.plugins.mostLiked")}</SelectItem>
+                <SelectItem value="name:asc">{copy("admin:auto.plugins.nameAZ")}</SelectItem>
               </SelectContent>
             </Select>
 
@@ -247,43 +249,43 @@ export default function AdminPlugins() {
               }}
             >
               <SelectTrigger>
-                <SelectValue placeholder="每页数量" />
+                <SelectValue placeholder={copy("admin:auto.plugins.quantityPerPage")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="10">每页 10</SelectItem>
-                <SelectItem value="20">每页 20</SelectItem>
-                <SelectItem value="50">每页 50</SelectItem>
-                <SelectItem value="100">每页 100</SelectItem>
+                <SelectItem value="10">{copy("admin:auto.plugins.10PerPage")}</SelectItem>
+                <SelectItem value="20">{copy("admin:auto.plugins.20PerPage")}</SelectItem>
+                <SelectItem value="50">{copy("admin:auto.plugins.50PerPage")}</SelectItem>
+                <SelectItem value="100">{copy("admin:auto.plugins.100PerPage")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
         </CardHeader>
         <CardContent>
           <div className="mb-4 text-sm text-muted-foreground">
-            共 {total} 个插件
-            {debouncedSearch && <span>，正在搜索 “{debouncedSearch}”</span>}
+            {copy("admin:auto.plugins.common")} {total} {copy("admin:auto.plugins.plugIns")}
+            {debouncedSearch && <span>{copy("admin:auto.plugins.searchingFor")}{debouncedSearch}”</span>}
           </div>
 
           {isLoading ? (
-            <div className="py-8 text-center text-muted-foreground">加载中...</div>
+            <div className="py-8 text-center text-muted-foreground">{copy("admin:auto.categories.loading")}</div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>插件</TableHead>
-                  <TableHead>作者</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead>版本</TableHead>
-                  <TableHead>数据</TableHead>
-                  <TableHead>创建时间</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
+                  <TableHead>{copy("admin:auto.plugins.plugIn")}</TableHead>
+                  <TableHead>{copy("admin:auto.plugins.author")}</TableHead>
+                  <TableHead>{copy("admin:auto.plugins.state")}</TableHead>
+                  <TableHead>{copy("admin:auto.plugins.version")}</TableHead>
+                  <TableHead>{copy("admin:auto.plugins.data")}</TableHead>
+                  <TableHead>{copy("admin:auto.plugins.creationTime")}</TableHead>
+                  <TableHead className="text-right">{copy("admin:auto.categories.operate")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {plugins.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                      暂无插件数据
+                      {copy("admin:auto.plugins.noPlugInDataYet")}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -300,7 +302,7 @@ export default function AdminPlugins() {
                               {plugin.is_featured > 0 && (
                                 <Badge variant="outline" className="border-amber-500/20 bg-amber-500/10 text-amber-600">
                                   <Star className="mr-1 h-3 w-3" />
-                                  推荐
+                                  {copy("admin:auto.plugins.recommend")}
                                 </Badge>
                               )}
                             </div>
@@ -324,7 +326,7 @@ export default function AdminPlugins() {
                             <Badge variant="outline">{plugin.latest_version.channel}</Badge>
                           </div>
                         ) : (
-                          <span className="text-sm text-muted-foreground">无可用版本</span>
+                          <span className="text-sm text-muted-foreground">{copy("admin:auto.plugins.noVersionAvailable")}</span>
                         )}
                       </TableCell>
                       <TableCell>
@@ -357,13 +359,13 @@ export default function AdminPlugins() {
                               <DropdownMenuItem asChild>
                                 <Link to={`/plugin/${plugin.id}`}>
                                   <ExternalLink className="mr-2 h-4 w-4" />
-                                  查看详情
+                                  {copy("admin:auto.plugins.checkTheDetails")}
                                 </Link>
                               </DropdownMenuItem>
                             )}
                             <DropdownMenuItem className="text-red-500" onClick={() => openDelete(plugin)}>
                               <Trash2 className="mr-2 h-4 w-4" />
-                              删除
+                              {copy("admin:auto.categories.delete")}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -378,7 +380,7 @@ export default function AdminPlugins() {
           {!isLoading && totalPages > 1 && (
             <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="text-sm text-muted-foreground">
-                第 {page} / {totalPages} 页
+                {copy("admin:auto.plugins.no")} {page} / {totalPages} {copy("admin:auto.plugins.page")}
               </div>
               <div className="flex items-center gap-2">
                 <Button
@@ -388,7 +390,7 @@ export default function AdminPlugins() {
                   disabled={page <= 1}
                 >
                   <ChevronLeft className="mr-1 h-4 w-4" />
-                  上一页
+                  {copy("admin:auto.plugins.previousPage")}
                 </Button>
                 <Button
                   variant="outline"
@@ -396,7 +398,7 @@ export default function AdminPlugins() {
                   onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
                   disabled={page >= totalPages}
                 >
-                  下一页
+                  {copy("admin:auto.plugins.nextPage")}
                   <ChevronRight className="ml-1 h-4 w-4" />
                 </Button>
               </div>
@@ -408,17 +410,17 @@ export default function AdminPlugins() {
       <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>确认删除插件</DialogTitle>
+            <DialogTitle>{copy("admin:auto.plugins.confirmPluginRemoval")}</DialogTitle>
             <DialogDescription>
-              确定要删除插件 “{selectedPlugin?.name}” 吗？此操作会删除版本、评论、评分、签名等插件关联数据，审核记录会保留但解除插件关联。
+              {copy("admin:auto.plugins.areYouSureYouWantToDeleteThe")}{selectedPlugin?.name}{copy("admin:auto.plugins.thisOperationWillDeletePlugInAssociatedData")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsDeleteOpen(false)} disabled={isDeleting}>
-              取消
+              {copy("admin:auto.reviewApprovalGatePanel.cancel")}
             </Button>
             <Button variant="destructive" onClick={handleDelete} disabled={isDeleting}>
-              {isDeleting ? "删除中..." : "删除"}
+              {isDeleting ? copy("admin:auto.plugins.deleting") : copy("admin:auto.categories.delete")}
             </Button>
           </DialogFooter>
         </DialogContent>

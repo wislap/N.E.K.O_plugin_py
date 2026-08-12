@@ -1,3 +1,4 @@
+from app.i18n import tr
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -84,7 +85,7 @@ async def update_zone(
 ):
     zone = await ZoneService.get_zone_by_id(db, zone_id)
     if not zone:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="区域不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.zones.regionDoesNotExist3'))
     updated_zone = await ZoneService.update_zone(
         db,
         zone,
@@ -105,6 +106,6 @@ async def delete_zone(
 ):
     zone = await ZoneService.get_zone_by_id(db, zone_id)
     if not zone:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="区域不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.zones.regionDoesNotExist3'))
     await ZoneService.delete_zone(db, zone)
-    return MessageResponse(message="区域已删除")
+    return MessageResponse(message=tr('api.auto.zones.zoneDeleted'))

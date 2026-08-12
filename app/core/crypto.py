@@ -1,3 +1,4 @@
+from app.i18n import tr
 import hashlib
 import base64
 from typing import Tuple, Optional
@@ -72,7 +73,7 @@ class ECSignatureManager:
             base64 编码的签名
         """
         if not self._private_key:
-            raise ValueError("私钥未加载")
+            raise ValueError(tr('api.auto.crypto.privateKeyNotLoaded'))
         
         # 计算 SHA256 哈希
         digest = hashlib.sha256(data).digest()
@@ -97,7 +98,7 @@ class ECSignatureManager:
             签名是否有效
         """
         if not self._public_key:
-            raise ValueError("公钥未加载")
+            raise ValueError(tr('api.auto.crypto.publicKeyNotLoaded2'))
         
         try:
             # 解码签名
@@ -121,7 +122,7 @@ class ECSignatureManager:
     def get_public_key_pem(self) -> str:
         """获取公钥 PEM 格式"""
         if not self._public_key:
-            raise ValueError("公钥未加载")
+            raise ValueError(tr('api.auto.crypto.publicKeyNotLoaded2'))
         
         return self._public_key.public_bytes(
             encoding=serialization.Encoding.PEM,
@@ -177,7 +178,7 @@ class CodeSignatureService:
         """解析签名载荷"""
         parts = payload.split('|')
         if len(parts) != 5:
-            raise ValueError("无效的签名载荷格式")
+            raise ValueError(tr('api.auto.crypto.invalidSignaturePayloadFormat'))
         
         return {
             "plugin_name": parts[0],
@@ -345,7 +346,7 @@ class UnifiedSigningKey:
     def sign(self, data: bytes) -> str:
         """使用统一私钥签名"""
         if not self._private_key:
-            raise ValueError("统一签名私钥未配置")
+            raise ValueError(tr('api.auto.crypto.unifiedSignaturePrivateKeyIsNotConfigured'))
         
         ec_manager = ECSignatureManager()
         ec_manager.load_private_key(self._private_key)
@@ -354,7 +355,7 @@ class UnifiedSigningKey:
     def verify(self, data: bytes, signature_b64: str) -> bool:
         """使用统一公钥验证"""
         if not self._public_key:
-            raise ValueError("统一签名公钥未配置")
+            raise ValueError(tr('api.auto.crypto.theUnifiedSignaturePublicKeyIsNotConfigured'))
         
         ec_manager = ECSignatureManager()
         ec_manager.load_public_key(self._public_key)

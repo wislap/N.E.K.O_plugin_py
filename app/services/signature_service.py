@@ -1,3 +1,4 @@
+from app.i18n import tr
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, and_
 from typing import Optional, List, Dict, Any
@@ -31,7 +32,7 @@ class SignatureService:
             select(ServerKeyPair).where(ServerKeyPair.name == name)
         )
         if result.scalar_one_or_none():
-            raise ValueError(f"密钥名称 '{name}' 已存在")
+            raise ValueError(tr('api.auto.signature_service.keyNameValueAlreadyExists', value1=name))
         
         # 生成密钥对
         private_key, public_key = generate_server_keypair()
@@ -124,7 +125,7 @@ class SignatureService:
         """停用密钥对"""
         keypair = await self.get_keypair_by_id(db, keypair_id)
         if not keypair:
-            raise ValueError("密钥对不存在")
+            raise ValueError(tr('api.auto.signature_service.keyPairDoesNotExist'))
         
         async with commit_or_rollback(db):
             keypair.is_active = False
@@ -151,10 +152,10 @@ class SignatureService:
         # 获取插件信息
         plugin = await db.get(Plugin, plugin_id)
         if not plugin:
-            raise ValueError("插件不存在")
+            raise ValueError(tr('api.auto.signature_service.pluginDoesNotExist'))
         
         if not plugin.repo_url:
-            raise ValueError("插件未配置 GitHub 仓库地址")
+            raise ValueError(tr('api.auto.signature_service.thePlugInDoesNotConfigureTheGithub'))
         
         # 获取密钥对
         if keypair_id:
@@ -163,10 +164,10 @@ class SignatureService:
             keypair = await self.get_default_keypair(db)
         
         if not keypair:
-            raise ValueError("未找到可用的签名密钥")
+            raise ValueError(tr('api.auto.signature_service.noAvailableSigningKeyFound'))
         
         if not keypair.is_active:
-            raise ValueError("密钥对已停用")
+            raise ValueError(tr('api.auto.signature_service.keyPairIsDeactivated'))
         
         # 从 GitHub 拉取 Python 文件
         try:
@@ -196,7 +197,7 @@ class SignatureService:
                 )
                 latest_version = fallback_row.scalar_one_or_none()
             if latest_version is None:
-                raise ValueError("插件尚无任何已发布版本，无法签名")
+                raise ValueError(tr('api.auto.signature_service.thePluginDoesNotHaveAnyPublishedVersions'))
             current_version_str = latest_version.version
 
             tree = await self.github_service.get_repo_tree(
@@ -212,7 +213,7 @@ class SignatureService:
             ]
             
             if not py_files:
-                raise ValueError("仓库中没有找到 Python 文件")
+                raise ValueError(tr('api.auto.signature_service.pythonFileNotFoundInRepository'))
             
             # 获取文件内容
             files = []
@@ -262,7 +263,7 @@ class SignatureService:
             return signature_record
 
         except Exception as e:
-            raise ValueError(f"签名失败: {str(e)}")
+            raise ValueError(tr('api.auto.signature_service.signingFailedValue', value1=str(e)))
     
     async def get_plugin_signatures(
         self,
@@ -413,7 +414,7 @@ class SignatureService:
         """撤销签名"""
         sig = await db.get(PluginSignature, signature_id)
         if not sig:
-            raise ValueError("签名记录不存在")
+            raise ValueError(tr('api.auto.signature_service.signatureRecordDoesNotExist'))
         
         async with commit_or_rollback(db):
             sig.is_valid = False

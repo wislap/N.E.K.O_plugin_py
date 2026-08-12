@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -78,4 +79,4 @@ async def get_current_user_info(
 @router.post("/auth/logout", response_model=MessageResponse)
 async def logout():
     """Market does not own the Ory session; clients clear local tokens."""
-    return MessageResponse(message="登出成功")
+    return MessageResponse(message=tr('api.auto.auth.logoutSuccessful'))

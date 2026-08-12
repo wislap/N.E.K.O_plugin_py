@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -68,15 +69,15 @@ const severityOptions: Array<{ value: ReviewComment["severity"]; label: string }
 ];
 
 const areaOptions: Array<{ value: ReviewComment["target_area"]; label: string }> = [
-  { value: "ownership", label: "所有权" },
-  { value: "metadata", label: "元数据" },
-  { value: "code", label: "代码" },
-  { value: "security", label: "安全" },
-  { value: "packaging", label: "打包" },
-  { value: "license", label: "协议" },
-  { value: "docs", label: "文档" },
-  { value: "release", label: "发布" },
-  { value: "other", label: "其他" }
+  { value: "ownership", label: copy("admin:auto.reviewWorkspace.ownership") },
+  { value: "metadata", label: copy("admin:auto.reviewWorkspace.metadata") },
+  { value: "code", label: copy("admin:auto.reviewWorkspace.code") },
+  { value: "security", label: copy("admin:auto.reviewWorkspace.safety") },
+  { value: "packaging", label: copy("admin:auto.reviewWorkspace.pack") },
+  { value: "license", label: copy("admin:auto.reviewWorkspace.protocol") },
+  { value: "docs", label: copy("admin:auto.reviewWorkspace.document") },
+  { value: "release", label: copy("admin:auto.reviewWorkspace.release") },
+  { value: "other", label: copy("admin:auto.reviewWorkspace.other") }
 ];
 
 function severityClass(severity: ReviewComment["severity"]) {
@@ -118,13 +119,13 @@ function ReviewInfrastructureNotice({
     }`}>
       <TriangleAlert className="h-4 w-4 shrink-0" />
       <div className="min-w-0 flex-1">
-        <span className="font-medium">{alert?.title ?? "无法读取审核运维状态"}</span>
+        <span className="font-medium">{alert?.title ?? copy("admin:auto.reviewWorkspace.unableToReadAuditOperationAndMaintenanceStatus")}</span>
         <span className="ml-2 text-muted-foreground">
-          {alert?.description ?? "自动验证状态可能不完整，请到审核总览检查基础设施。"}
+          {alert?.description ?? copy("admin:auto.reviewWorkspace.theAutomaticVerificationStatusMayBeIncompletePlease")}
         </span>
       </div>
       <Button asChild variant="outline" size="sm">
-        <Link to="/admin/review/overview">查看审核总览</Link>
+        <Link to="/admin/review/overview">{copy("admin:auto.reviewWorkspace.viewReviewOverview")}</Link>
       </Button>
     </div>
   );
@@ -158,7 +159,7 @@ function ReviewQueueItem({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="truncate font-medium">{snapshot?.plugin_name ?? `提交 #${submission.id}`}</div>
+          <div className="truncate font-medium">{snapshot?.plugin_name ?? copy("admin:auto.reviewArchive.submitValue", { value1: submission.id })}</div>
           <div className="mt-1 truncate text-xs text-muted-foreground">{snapshot?.repo_name ?? snapshot?.repo_url}</div>
         </div>
         <Badge
@@ -172,7 +173,7 @@ function ReviewQueueItem({
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1">
           <CircleUserRound className="h-3.5 w-3.5" />
-          {submission.author_name ?? `用户 #${submission.author_id}`}
+          {submission.author_name ?? copy("admin:auto.reviewWorkspace.userValue", { value1: submission.author_id })}
         </span>
         <span>{reviewSubmissionWaitLabel(submission.submitted_at ?? submission.created_at)}</span>
       </div>
@@ -185,7 +186,7 @@ function ReviewQueueItem({
       </div>
       <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
         <span>{reviewSubmissionStatusLabel(submission.status)}</span>
-        <span>人工未解决 {submission.review_counts.unresolved}</span>
+        <span>{copy("admin:auto.reviewWorkspace.manualUnresolved")} {submission.review_counts.unresolved}</span>
         {submission.review_counts.critical > 0 && <span className="text-red-300">Critical {submission.review_counts.critical}</span>}
         {submission.review_counts.major > 0 && <span className="text-orange-300">Major {submission.review_counts.major}</span>}
       </div>
@@ -248,8 +249,8 @@ export default function ReviewWorkspace() {
   const pagination = reviewPaginationPresentation(submissionsQuery.data, {
     fallbackPage: page,
     fallbackTotal: visibleSubmissions.length,
-    itemLabel: queueFilter === "all" ? "个开放申请" : "个当前队列申请",
-    facetLabel: "队列数量为全部开放申请统计",
+    itemLabel: queueFilter === "all" ? copy("admin:auto.reviewWorkspace.openApplications") : copy("admin:auto.reviewWorkspace.currentQueueApplications"),
+    facetLabel: copy("admin:auto.reviewWorkspace.theNumberOfQueuesIsTheStatisticsOf"),
   });
   const prefetchSubmission = usePrefetchReviewSubmission();
   const activeSelectedId = linkedSubmissionId ?? activeReviewSubmissionId(
@@ -356,8 +357,8 @@ export default function ReviewWorkspace() {
       return true;
     } catch (error) {
       reportError(error, {
-        title: "审核操作失败",
-        userMessage: "审核操作没有成功，请检查权限或后端日志。",
+        title: copy("admin:auto.reviewWorkspace.auditOperationFailed"),
+        userMessage: copy("admin:auto.reviewWorkspace.theAuditOperationWasNotSuccessfulPleaseCheck"),
         context: { module: "admin.review.workspace" }
       });
       return false;
@@ -383,7 +384,7 @@ export default function ReviewWorkspace() {
           body: commentForm.body.trim()
         }
       }),
-      "审核意见已添加"
+      copy("admin:auto.reviewWorkspace.reviewCommentsHaveBeenAdded")
     );
     setCommentForm((current) => ({ ...current, body: "", target_ref: "" }));
   };
@@ -392,13 +393,13 @@ export default function ReviewWorkspace() {
     <div className="flex h-[calc(100vh-8rem)] min-h-[680px] flex-col gap-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold">审核工作区</h2>
-          <p className="text-muted-foreground">左侧选择申请，中间查看快照，右侧处理结构化审核意见。</p>
+          <h2 className="text-2xl font-bold">{copy("admin:auto.reviewWorkspace.reviewWorkspace")}</h2>
+          <p className="text-muted-foreground">{copy("admin:auto.reviewWorkspace.selectTheApplicationOnTheLeftViewThe")}</p>
         </div>
         <div className="flex items-center gap-3">
           <Button variant="outline" onClick={() => void synchronize()} disabled={isSynchronizing}>
             <RefreshCw className={`mr-2 h-4 w-4 ${isSynchronizing ? "animate-spin" : ""}`} />
-            同步
+            {copy("admin:auto.reviewWorkspace.synchronous")}
           </Button>
         </div>
       </div>
@@ -420,16 +421,16 @@ export default function ReviewWorkspace() {
                   setQ(event.target.value);
                   setPage(1);
                 }}
-                placeholder="搜索插件、仓库..."
+                placeholder={copy("admin:auto.reviewWorkspace.searchPluginsRepositories")}
                 className="pl-9"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2" aria-label="按下一责任方筛选">
+            <div className="grid grid-cols-2 gap-2" aria-label={copy("admin:auto.reviewWorkspace.filterByNextResponsibleParty")}>
               {([
-                ["reviewer", "待审核", queueCounts.reviewer],
-                ["author", "等待作者", queueCounts.author],
-                ["system", "系统处理中", queueCounts.system],
-                ["all", "全部进行中", allOpenCount],
+                ["reviewer", copy("admin:auto.dashboard.pendingReview"), queueCounts.reviewer],
+                ["author", copy("admin:auto.reviewWorkspacePresentation.waitingForAuthor"), queueCounts.author],
+                ["system", copy("admin:auto.reviewWorkspacePresentation.theSystemIsProcessing"), queueCounts.system],
+                ["all", copy("admin:auto.reviewWorkspace.allInProgress"), allOpenCount],
               ] as const).map(([value, label, count]) => (
                 <Button
                   key={value}
@@ -459,7 +460,7 @@ export default function ReviewWorkspace() {
             ))}
             {!submissionsQuery.isLoading && visibleSubmissions.length === 0 && (
               <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                {allOpenCount === 0 ? "当前没有开放的审核申请" : "这个队列目前为空"}
+                {allOpenCount === 0 ? copy("admin:auto.reviewWorkspace.thereAreCurrentlyNoOpenReviewRequests") : copy("admin:auto.reviewWorkspace.thisQueueIsCurrentlyEmpty")}
               </div>
             )}
             {visibleSubmissions.map((submission) => (
@@ -484,7 +485,7 @@ export default function ReviewWorkspace() {
                   setPage((current) => Math.max(1, current - 1));
                 }}
               >
-                上一页
+                {copy("admin:auto.plugins.previousPage")}
               </Button>
               <Button
                 type="button"
@@ -496,7 +497,7 @@ export default function ReviewWorkspace() {
                   setPage((current) => current + 1);
                 }}
               >
-                下一页
+                {copy("admin:auto.plugins.nextPage")}
               </Button>
             </div>
           )}
@@ -512,17 +513,17 @@ export default function ReviewWorkspace() {
           )}
           {!detail && !detailQuery.isLoading && (
             <div className="flex h-full items-center justify-center text-muted-foreground">
-              请选择一个审核申请
+              {copy("admin:auto.reviewWorkspace.pleaseSelectAReviewRequest")}
             </div>
           )}
           {detail && (
             <div className="space-y-4 p-5">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <h3 className="truncate text-xl font-semibold">{snapshot?.plugin_name ?? `提交 #${detail.id}`}</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">{snapshot?.short_description ?? "暂无简介"}</p>
+                  <h3 className="truncate text-xl font-semibold">{snapshot?.plugin_name ?? copy("admin:auto.reviewArchive.submitValue", { value1: detail.id })}</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">{snapshot?.short_description ?? copy("admin:auto.reviewWorkspace.noProfileYet")}</p>
                   <p className="mt-2 text-xs text-muted-foreground">
-                    投稿者 {detail.author_name ?? `用户 #${detail.author_id}`}
+                    {copy("admin:auto.reviewWorkspace.contributor")} {detail.author_name ?? copy("admin:auto.reviewWorkspace.userValue", { value1: detail.author_id })}
                     {" · "}
                     {reviewSubmissionWaitLabel(detail.submitted_at ?? detail.created_at)}
                   </p>
@@ -556,7 +557,7 @@ export default function ReviewWorkspace() {
                           snapshotId: snapshot.id,
                           checkId: actionableSystemCheck.check_id
                         }),
-                        "GitHub 验证状态读取任务已重新入队"
+                        copy("admin:auto.reviewWorkspace.githubVerifiesThatTheStatusReadTaskHas")
                       )}
                     >
                       <RefreshCw className="mr-2 h-4 w-4" />
@@ -570,17 +571,17 @@ export default function ReviewWorkspace() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
                     <GitBranch className="h-4 w-4" />
-                    GitHub 快照
+                    {copy("admin:auto.reviewWorkspace.githubSnapshot")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
                   <div className="grid gap-3 md:grid-cols-2">
                     <div>
-                      <Label className="text-muted-foreground">仓库</Label>
+                      <Label className="text-muted-foreground">{copy("admin:auto.reviewWorkspace.storehouse")}</Label>
                       <div className="mt-1 truncate">{snapshot?.repo_owner}/{snapshot?.repo_name}</div>
                     </div>
                     <div>
-                      <Label className="text-muted-foreground">提交</Label>
+                      <Label className="text-muted-foreground">{copy("admin:auto.reviewWorkspace.submit")}</Label>
                       <div className="mt-1 truncate font-mono">{snapshot?.resolved_commit ?? snapshot?.submitted_ref ?? "-"}</div>
                     </div>
                   </div>
@@ -588,7 +589,7 @@ export default function ReviewWorkspace() {
                     <Button asChild variant="outline" size="sm">
                       <a href={snapshot.repo_url} target="_blank" rel="noreferrer">
                         <ExternalLink className="mr-2 h-4 w-4" />
-                        打开 GitHub
+                        {copy("admin:auto.reviewWorkspace.openGithub")}
                       </a>
                     </Button>
                   )}
@@ -603,11 +604,11 @@ export default function ReviewWorkspace() {
                 isMutating={mutations.waiveEvidence.isPending || mutations.revokeEvidenceWaiver.isPending}
                 onWaive={(evidenceRunId, reason) => runAction(
                   () => mutations.waiveEvidence.mutateAsync({ evidenceRunId, reason }),
-                  "已记录本次自动检查豁免"
+                  copy("admin:auto.reviewWorkspace.thisAutomaticCheckExemptionHasBeenRecorded")
                 )}
                 onRevoke={(evidenceRunId) => runAction(
                   () => mutations.revokeEvidenceWaiver.mutateAsync({ evidenceRunId }),
-                  "自动检查豁免已撤销"
+                  copy("admin:auto.reviewWorkspace.autocheckExemptionRevoked")
                 )}
               />
 
@@ -629,7 +630,7 @@ export default function ReviewWorkspace() {
                       snapshotId: snapshot.id,
                       checkId
                     }),
-                    "GitHub 验证状态读取任务已入队"
+                    copy("admin:auto.reviewWorkspace.githubVerifiesThatTheStatusReadTaskIs")
                   );
                 }}
               />
@@ -656,7 +657,7 @@ export default function ReviewWorkspace() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
                     <MessagesSquare className="h-4 w-4" />
-                    人工审核意见
+                    {copy("admin:auto.reviewWorkspace.manualReviewComments")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="grid gap-3 sm:grid-cols-5">
@@ -677,7 +678,7 @@ export default function ReviewWorkspace() {
                     <div className="text-2xl font-semibold">{humanReview?.nitpick ?? 0}</div>
                   </div>
                   <div className="rounded-md border p-3">
-                    <div className="text-xs text-muted-foreground">未解决</div>
+                    <div className="text-xs text-muted-foreground">{copy("admin:auto.reviewWorkspace.unresolved")}</div>
                     <div className="text-2xl font-semibold">{humanReview?.unresolved ?? 0}</div>
                   </div>
                 </CardContent>
@@ -687,10 +688,10 @@ export default function ReviewWorkspace() {
                 {detail.status === "submitted" && (
                   <Button
                     disabled={isBusy}
-                    onClick={() => runAction(() => mutations.startReview.mutateAsync({ submissionId: detail.id }), "已接手人工审核")}
+                    onClick={() => runAction(() => mutations.startReview.mutateAsync({ submissionId: detail.id }), copy("admin:auto.reviewWorkspace.manualReviewHasBeenTakenOver"))}
                   >
                     <Timer className="mr-2 h-4 w-4" />
-                    接手人工审核
+                    {copy("admin:auto.reviewWorkspace.takeOverManualReview")}
                   </Button>
                 )}
                 {currentCase && (
@@ -699,11 +700,11 @@ export default function ReviewWorkspace() {
                       disabled={isBusy || !approvalGate?.can_approve}
                       onClick={() => runAction(
                         () => mutations.approveCase.mutateAsync({ caseId: currentCase.id, summary: decisionSummary, force: false }),
-                        "审核已通过"
+                        copy("admin:auto.reviewWorkspace.reviewPassed")
                       )}
                     >
                       <CheckCircle2 className="mr-2 h-4 w-4" />
-                      通过
+                      {copy("admin:auto.reviewCheckPresentation.pass")}
                     </Button>
                     {approvalGate?.override_allowed && (
                       <Button
@@ -711,11 +712,11 @@ export default function ReviewWorkspace() {
                         disabled={isBusy || !decisionSummary.trim()}
                         onClick={() => runAction(
                           () => mutations.approveCase.mutateAsync({ caseId: currentCase.id, summary: decisionSummary, force: true }),
-                          "已记录理由并例外通过"
+                          copy("admin:auto.reviewWorkspace.reasonsDocumentedAndExceptionPassed")
                         )}
                       >
                         <CheckCircle2 className="mr-2 h-4 w-4" />
-                        例外通过
+                        {copy("admin:auto.reviewWorkspace.exceptionPassed")}
                       </Button>
                     )}
                     <Button
@@ -723,11 +724,11 @@ export default function ReviewWorkspace() {
                       disabled={isBusy}
                       onClick={() => runAction(
                         () => mutations.rejectCase.mutateAsync({ caseId: currentCase.id, summary: decisionSummary }),
-                        "审核已拒绝"
+                        copy("admin:auto.reviewWorkspace.reviewRejected")
                       )}
                     >
                       <XCircle className="mr-2 h-4 w-4" />
-                      驳回
+                      {copy("admin:auto.reviewWorkspace.turnDown")}
                     </Button>
                   </>
                 )}
@@ -736,7 +737,7 @@ export default function ReviewWorkspace() {
                 <Textarea
                   value={decisionSummary}
                   onChange={(event) => setDecisionSummary(event.target.value)}
-                  placeholder="审核结论摘要..."
+                  placeholder={copy("admin:auto.reviewWorkspace.summaryOfAuditConclusions")}
                   rows={3}
                 />
               )}
@@ -746,13 +747,13 @@ export default function ReviewWorkspace() {
 
         <aside className="flex min-h-0 flex-col rounded-lg border bg-card">
           <div className="border-b p-4">
-            <h3 className="font-semibold">人工审核意见</h3>
-            <p className="text-sm text-muted-foreground">按严重程度标记问题，resolve 后解除阻塞。</p>
+            <h3 className="font-semibold">{copy("admin:auto.reviewWorkspace.manualReviewComments")}</h3>
+            <p className="text-sm text-muted-foreground">{copy("admin:auto.reviewWorkspace.markIssuesBySeverityAndUnblockThemAfter")}</p>
           </div>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
             {!displayedCase && (
               <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                接手人工审核后可以添加评论
+                {copy("admin:auto.reviewWorkspace.youCanAddCommentsAfterTakingOverManual")}
               </div>
             )}
             {comments.map((comment) => (
@@ -763,7 +764,7 @@ export default function ReviewWorkspace() {
                       {comment.severity}
                     </Badge>
                     <Badge variant={comment.is_resolved ? "secondary" : "outline"}>
-                      {comment.is_resolved ? "已解决" : "未解决"}
+                      {comment.is_resolved ? copy("admin:auto.reviewWorkspace.resolved") : copy("admin:auto.reviewWorkspace.unresolved")}
                     </Badge>
                   </div>
                   <div className="text-xs text-muted-foreground">
@@ -781,11 +782,11 @@ export default function ReviewWorkspace() {
                         () => comment.is_resolved
                           ? mutations.reopenComment.mutateAsync(comment.id)
                           : mutations.resolveComment.mutateAsync(comment.id),
-                        comment.is_resolved ? "评论已重新打开" : "评论已解决"
+                        comment.is_resolved ? copy("admin:auto.reviewWorkspace.commentsHaveBeenReopened") : copy("admin:auto.reviewWorkspace.commentResolved")
                       )}
                     >
                       <CircleDot className="mr-2 h-4 w-4" />
-                      {comment.is_resolved ? "重新打开" : "标记解决"}
+                      {comment.is_resolved ? copy("admin:auto.reviewWorkspace.reopen") : copy("admin:auto.reviewWorkspace.markResolved")}
                     </Button>
                   )}
                 </CardContent>
@@ -817,17 +818,17 @@ export default function ReviewWorkspace() {
               <Input
                 value={commentForm.target_ref ?? ""}
                 onChange={(event) => setCommentForm((current) => ({ ...current, target_ref: event.target.value }))}
-                placeholder="目标文件/字段，如 plugin.toml"
+                placeholder={copy("admin:auto.reviewWorkspace.targetFileFieldSuchAsPluginToml")}
               />
               <Textarea
                 value={commentForm.body}
                 onChange={(event) => setCommentForm((current) => ({ ...current, body: event.target.value }))}
-                placeholder="添加审核意见..."
+                placeholder={copy("admin:auto.reviewWorkspace.addReviewComment")}
                 rows={4}
               />
               <Button className="w-full" disabled={isBusy || !commentForm.body.trim()} onClick={submitComment}>
                 <MessageSquarePlus className="mr-2 h-4 w-4" />
-                添加评论
+                {copy("admin:auto.reviewWorkspace.addComment")}
               </Button>
             </div>
           )}

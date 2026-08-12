@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -73,7 +74,7 @@ export function AdminSidebar({ onNavigate, onLogout, onPreloadRoute }: AdminSide
       <div className="flex h-16 items-center border-b px-6">
         <Link to="/admin" className="flex items-center gap-2 font-bold text-xl" onClick={onNavigate}>
           <span className="text-primary">N.E.K.O</span>
-          <span className="text-muted-foreground text-sm">管理后台</span>
+          <span className="text-muted-foreground text-sm">{copy("admin:auto.adminSidebar.managementBackground")}</span>
         </Link>
       </div>
 
@@ -235,13 +236,13 @@ export function AdminSidebar({ onNavigate, onLogout, onPreloadRoute }: AdminSide
             </span>
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">{user?.username || "管理员"}</p>
+            <p className="truncate text-sm font-medium">{user?.username || copy("admin:auto.adminSidebar.administrator")}</p>
             <p className="truncate text-xs text-muted-foreground">{user?.email || ""}</p>
           </div>
         </div>
         <Button variant="outline" className="w-full justify-start gap-2" onClick={onLogout}>
           <LogOut className="h-4 w-4" />
-          退出登录
+          {copy("admin:auto.adminSidebar.logOut")}
         </Button>
       </div>
     </div>

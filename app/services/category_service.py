@@ -1,3 +1,4 @@
+from app.i18n import tr
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_
 from typing import Optional, List
@@ -71,7 +72,7 @@ class CategoryService:
         # 检查slug是否已存在
         existing = await CategoryService.get_category_by_slug(db, category_data.slug)
         if existing:
-            raise ValueError(f"分类slug '{category_data.slug}' 已存在")
+            raise ValueError(tr('api.auto.category_service.categorySlugValueAlreadyExists', value1=category_data.slug))
         
         category = Category(
             name=category_data.name,

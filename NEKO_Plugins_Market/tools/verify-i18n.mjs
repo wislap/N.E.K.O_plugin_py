@@ -5,6 +5,8 @@ import { pathToFileURL } from "node:url";
 const SOURCE_LOCALE = "zh-CN";
 const TARGET_LOCALE = "en-US";
 const INTERPOLATION_PATTERN = /{{\s*([\w.]+)\s*(?:,[^}]*)?}}/g;
+const CHINESE_COPY_PATTERN = /\p{Script=Han}/u;
+const ENGLISH_ENDONYM_KEYS = new Set(["common:language.zhCN"]);
 
 async function readJson(file) {
   return JSON.parse(await readFile(file, "utf8"));
@@ -71,6 +73,10 @@ export async function verifyCatalogParity(localesRoot) {
 
     for (const [key, sourceMessage] of source) {
       const targetMessage = target.get(key);
+      const qualifiedKey = `${namespace}:${key}`;
+      if (CHINESE_COPY_PATTERN.test(targetMessage) && !ENGLISH_ENDONYM_KEYS.has(qualifiedKey)) {
+        throw new Error(`${qualifiedKey} contains Chinese copy in ${TARGET_LOCALE}`);
+      }
       requireSameList(
         interpolationVariables(targetMessage),
         interpolationVariables(sourceMessage),

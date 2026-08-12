@@ -1,3 +1,4 @@
+from app.i18n import tr
 from datetime import datetime
 from typing import Optional
 
@@ -58,7 +59,7 @@ async def cleanup_logs(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"清理失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=tr('api.auto.logs.cleanupFailedValue2', value1=str(e)))
 
 
 @router.post("/cleanup/by-date")
@@ -82,7 +83,7 @@ async def cleanup_logs_by_date(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"清理失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=tr('api.auto.logs.cleanupFailedValue2', value1=str(e)))
 
 
 @router.get("/retention-settings")
