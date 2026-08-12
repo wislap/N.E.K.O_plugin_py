@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -40,23 +41,23 @@ export function YankDialog({
     event.preventDefault();
     const trimmed = reason.trim();
     if (trimmed.length < 1 || trimmed.length > 500) {
-      toast.error("撤回原因必须为 1-500 字符");
+      toast.error(copy("submission:auto.yankDialog.retractionReasonMustBe1500Characters"));
       return;
     }
     setSubmitting(true);
     try {
       const resp = await versionsApi.yank(pluginId, version.id, { reason: trimmed });
-      toast.success(`已撤回 v${resp.yanked.version}`);
+      toast.success(copy("submission:auto.yankDialog.withdrawnVValue", { value1: resp.yanked.version }));
       if (resp.promoted) {
-        toast.info(`已自动晋级 v${resp.promoted.version} 为 ${resp.promoted.channel} 最新版`);
+        toast.info(copy("submission:auto.yankDialog.automaticallyPromotedVValueToTheLatestVersion", { value1: resp.promoted.version, value2: resp.promoted.channel }));
       }
       setReason("");
       onSuccess();
     } catch (err) {
-      const message = getVersionErrorMessage(err, "撤回失败");
+      const message = getVersionErrorMessage(err, copy("submission:auto.yankDialog.undoFailed"));
       toast.error(message);
       reportError(err, {
-        title: "撤回版本失败",
+        title: copy("submission:auto.yankDialog.failedToWithdrawVersion"),
         severity: "warn",
         context: {
           module: "yankDialog",
@@ -71,8 +72,8 @@ export function YankDialog({
   }
 
   const title = adminAction
-    ? `管理员撤回 v${version.version}`
-    : `撤回 v${version.version}`;
+    ? copy("submission:auto.yankDialog.adminWithdrawVValue", { value1: version.version })
+    : copy("submission:auto.yankDialog.withdrawVValue", { value1: version.version });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -80,20 +81,19 @@ export function YankDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="text-slate-400">
-            撤回是单向操作，不可恢复。如果该版本是当前 latest，系统会自动晋级
-            该 channel 中次新的非已撤回版本（若不存在则该 channel 暂无 latest）。
+            {copy("submission:auto.yankDialog.withdrawalIsAOneWayOperationAndCannot")}
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={onSubmit}>
           <div className="space-y-1.5">
-            <Label htmlFor="yank_reason">撤回原因（1-500 字）</Label>
+            <Label htmlFor="yank_reason">{copy("submission:auto.yankDialog.reasonForWithdrawal1500Words")}</Label>
             <Textarea
               id="yank_reason"
               required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               maxLength={500}
-              placeholder="例如：发现严重安全漏洞 / 包文件损坏 / 误发版"
+              placeholder={copy("submission:auto.yankDialog.forExampleSeriousSecurityVulnerabilitiesAreDiscoveredPackage")}
               className="bg-[#0F0F1A] border-slate-700 text-slate-200 min-h-[100px]"
             />
             <p className="text-xs text-slate-500">{reason.trim().length} / 500</p>
@@ -106,14 +106,14 @@ export function YankDialog({
               disabled={submitting}
               className="border-slate-700 text-slate-300 hover:bg-slate-800"
             >
-              取消
+              {copy("submission:auto.publishFromReleaseDialog.cancel")}
             </Button>
             <Button
               type="submit"
               disabled={submitting}
               className="bg-red-500 text-white hover:bg-red-500/90"
             >
-              {submitting ? "撤回中..." : "确认撤回"}
+              {submitting ? copy("submission:auto.yankDialog.withdrawing") : copy("submission:auto.submissionDetailWorkspace.confirmWithdrawal")}
             </Button>
           </div>
         </form>

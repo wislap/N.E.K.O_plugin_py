@@ -481,19 +481,21 @@ class VersionService:
 
             # 仅在 latest 发生变化时通知作者（避免对非 latest 的撤回也吵作者）
             if latest_changed:
-                actor_label = (
-                    "管理员"
+                actor_key = (
+                    "notifications.version_yanked_by_admin.title"
                     if actor_can_manage_all and actor_id != plugin_author_id
-                    else "作者本人"
+                    else "notifications.version_yanked_by_author.title"
                 )
                 NotificationService.add(
                     db,
                     user_id=plugin_author_id,
                     type="version.yanked",
-                    title=(
-                        f"插件「{plugin_name}」的 v{yanked_version.version} "
-                        f"({yanked_version.channel}) 已被{actor_label}撤回"
-                    ),
+                    title_key=actor_key,
+                    title_params={
+                        "plugin": plugin_name,
+                        "version": yanked_version.version,
+                        "channel": yanked_version.channel,
+                    },
                     content=reason,
                     target_url=f"/plugin/{plugin_id}?tab=versions",
                 )

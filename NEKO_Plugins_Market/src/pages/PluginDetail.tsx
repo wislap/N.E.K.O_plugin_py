@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { useState, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate, useParams, Link, useSearchParams } from 'react-router-dom';
 import {
@@ -32,6 +33,7 @@ import type { Plugin, Review } from '@/types';
 import type { CurrentUser as ApiUser, PluginVersion } from '@/services/types';
 import { getErrorMessage, logError, notifySuccess, reportError } from '@/lib/error-reporting';
 import { VersionList } from '@/components/versions/VersionList';
+import { localizedTag, localizedZone } from '@/i18n/taxonomy';
 
 const ratingColors: Record<string, string> = {
   S: '#FFD700',
@@ -64,7 +66,8 @@ export function PluginDetail() {
   const [installStatus, setInstallStatus] = useState<'idle' | 'installing' | 'success' | 'error'>('idle');
   const [installMessage, setInstallMessage] = useState('');
   const [latestVersion, setLatestVersion] = useState<PluginVersion | null>(null);
-  const zone = plugin ? getZoneById(plugin.zone) : undefined;
+  const rawZone = plugin ? getZoneById(plugin.zone) : undefined;
+  const zone = rawZone ? localizedZone(rawZone) : undefined;
   const installablePackageUrl = latestVersion?.package_url?.trim() || '';
   const installablePackageSha256 = latestVersion?.package_sha256?.trim() || '';
   const canInstallVerifiedPackage = Boolean(
@@ -137,10 +140,10 @@ export function PluginDetail() {
       } catch (error) {
         if (isMounted) {
           setPlugin(null);
-          setErrorMessage(getErrorMessage(error, '插件详情加载失败'));
+          setErrorMessage(getErrorMessage(error, copy("catalog:auto.pluginDetail.pluginDetailsLoadingFailed")));
         }
         reportError(error, {
-          title: '插件详情加载失败',
+          title: copy("catalog:auto.pluginDetail.pluginDetailsLoadingFailed"),
           context: {
             module: 'pluginDetail',
             action: 'load',
@@ -182,9 +185,9 @@ export function PluginDetail() {
       });
     } catch (error) {
       reportError(error, {
-        title: '下载计数记录失败',
+        title: copy("catalog:auto.pluginDetail.downloadCountRecordFailed"),
         severity: 'warn',
-        userMessage: '暂时无法开始下载，请稍后重试。',
+        userMessage: copy("catalog:auto.pluginDetail.theDownloadCannotBeStartedAtTheMoment"),
         context: {
           module: 'pluginDetail',
           action: 'recordDownload',
@@ -219,7 +222,7 @@ export function PluginDetail() {
       });
     } catch (error) {
       logError(error, {
-        title: '安装记录同步失败',
+        title: copy("catalog:auto.pluginDetail.installationRecordSynchronizationFailed"),
         severity: 'warn',
         context: {
           module: 'pluginDetail',
@@ -251,7 +254,7 @@ export function PluginDetail() {
       setPluginReviews((items) => [review, ...items]);
       setReviewTitle('');
       setReviewContent('');
-      notifySuccess('评论已提交', {
+      notifySuccess(copy("catalog:auto.pluginDetail.commentSubmitted"), {
         context: {
           module: 'pluginDetail',
           action: 'createReview',
@@ -259,10 +262,10 @@ export function PluginDetail() {
         }
       });
     } catch (error) {
-      const message = getErrorMessage(error, '评论提交失败');
+      const message = getErrorMessage(error, copy("catalog:auto.pluginDetail.commentSubmissionFailed"));
       setReviewError(message);
       reportError(error, {
-        title: '评论提交失败',
+        title: copy("catalog:auto.pluginDetail.commentSubmissionFailed"),
         context: {
           module: 'pluginDetail',
           action: 'createReview',
@@ -296,8 +299,8 @@ export function PluginDetail() {
       });
     } catch (error) {
       reportError(error, {
-        title: nextLiked ? '点赞失败' : '取消点赞失败',
-        userMessage: '操作失败，请稍后重试。',
+        title: nextLiked ? copy("catalog:auto.pluginDetail.failedToLike") : copy("catalog:auto.pluginDetail.failedToCancelLike"),
+        userMessage: copy("catalog:auto.pluginDetail.theOperationFailedPleaseTryAgainLater"),
         context: {
           module: 'pluginDetail',
           action: 'toggleLike',
@@ -314,7 +317,7 @@ export function PluginDetail() {
     return (
       <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <p className="text-slate-400 text-lg">正在加载插件详情...</p>
+          <p className="text-slate-400 text-lg">{copy("catalog:auto.pluginDetail.loadingPluginDetails")}</p>
         </div>
       </main>
     );
@@ -324,12 +327,12 @@ export function PluginDetail() {
     return (
       <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <h1 className="text-2xl font-bold text-white mb-4">插件未找到</h1>
-          <p className="text-slate-400 mb-6">{errorMessage || '该插件不存在或已被删除'}</p>
+          <h1 className="text-2xl font-bold text-white mb-4">{copy("catalog:auto.pluginDetail.pluginNotFound")}</h1>
+          <p className="text-slate-400 mb-6">{errorMessage || copy("catalog:auto.pluginDetail.thePluginDoesNotExistOrHasBeen")}</p>
           <Link to="/plugins">
             <Button className="bg-primary hover:bg-primary/90 text-primary-foreground">
               <ChevronLeft className="w-4 h-4 mr-2" />
-              返回插件列表
+              {copy("catalog:auto.authorProfile.returnToPluginList")}
             </Button>
           </Link>
         </div>
@@ -350,7 +353,7 @@ export function PluginDetail() {
           className="inline-flex items-center text-slate-400 hover:text-white mb-6 transition-colors"
         >
           <ChevronLeft className="w-4 h-4 mr-1" />
-          返回插件列表
+          {copy("catalog:auto.authorProfile.returnToPluginList")}
         </Link>
 
         {/* Header */}
@@ -362,7 +365,7 @@ export function PluginDetail() {
                 {plugin.isRecommended && (
                   <Badge className="bg-gradient-to-r from-amber-500 to-orange-500 text-white">
                     <Sparkles className="w-3 h-3 mr-1" />
-                    推荐
+                    {copy("catalog:auto.pluginCard.recommend")}
                   </Badge>
                 )}
                 <Badge
@@ -375,7 +378,7 @@ export function PluginDetail() {
                   {zone?.name}
                 </Badge>
                 <span className="text-slate-500 text-sm font-mono">
-                  {plugin.version ? `v${plugin.version}` : '尚未发布版本'}
+                  {plugin.version ? `v${plugin.version}` : copy("catalog:auto.pluginDetail.notYetReleasedVersion")}
                 </span>
               </div>
 
@@ -422,7 +425,7 @@ export function PluginDetail() {
                   <div className="flex items-center gap-3 text-sm text-slate-500">
                     <span className="flex items-center gap-1">
                       <Calendar className="w-3 h-3" />
-                      更新于 {formatDate(plugin.updatedAt)}
+                      {copy("catalog:auto.pluginDetail.updatedOn")} {formatDate(plugin.updatedAt)}
                     </span>
                   </div>
                 </div>
@@ -436,7 +439,7 @@ export function PluginDetail() {
                     variant="secondary"
                     className="bg-slate-800/50 text-slate-400"
                   >
-                    {tag}
+                    {localizedTag(tag)}
                   </Badge>
                 ))}
               </div>
@@ -453,7 +456,7 @@ export function PluginDetail() {
                         {formatNumber(plugin.likes)}
                       </span>
                     </div>
-                    <span className="text-slate-500 text-sm">点赞</span>
+                    <span className="text-slate-500 text-sm">{copy("catalog:auto.pluginDetail.like")}</span>
                   </div>
                   <div className="text-center">
                     <div className="flex items-center justify-center gap-1 text-primary mb-1">
@@ -462,7 +465,7 @@ export function PluginDetail() {
                         {formatNumber(plugin.downloads)}
                       </span>
                     </div>
-                    <span className="text-slate-500 text-sm">次下载</span>
+                    <span className="text-slate-500 text-sm">{copy("catalog:auto.pluginDetail.downloads")}</span>
                   </div>
                 </div>
               </div>
@@ -478,7 +481,7 @@ export function PluginDetail() {
                 disabled={isTogglingLike}
               >
                 <Heart className={`w-5 h-5 mr-2 ${plugin.likedByCurrentUser ? 'fill-current' : ''}`} />
-                {plugin.likedByCurrentUser ? '已点赞' : '点赞'}
+                {plugin.likedByCurrentUser ? copy("catalog:auto.pluginDetail.liked") : copy("catalog:auto.pluginDetail.like")}
               </Button>
 
               <Button
@@ -489,7 +492,7 @@ export function PluginDetail() {
                   if (nekoOnline && nekoBridge.hasToken && canInstallVerifiedPackage) {
                     // 一键安装到本地 N.E.K.O
                     setInstallStatus('installing');
-                    setInstallMessage('正在安装...');
+                    setInstallMessage(copy("catalog:auto.pluginDetail.installing"));
                     const taskId = await nekoBridge.install(
                       {
                         package_url: installablePackageUrl,
@@ -508,12 +511,12 @@ export function PluginDetail() {
                         if (task.status === 'completed') {
                           setInstallStatus('success');
                           void recordInstall();
-                          notifySuccess('插件已安装到 N.E.K.O', {
+                          notifySuccess(copy("catalog:auto.pluginDetail.pluginInstalledToNeko"), {
                             context: { module: 'pluginDetail', action: 'nekoInstall' }
                           });
                         } else if (task.status === 'failed') {
                           setInstallStatus('error');
-                          setInstallMessage(task.error || '安装失败');
+                          setInstallMessage(task.error || copy("catalog:auto.installButton.installationFailed"));
                         }
                       },
                     );
@@ -524,7 +527,7 @@ export function PluginDetail() {
                     }
                   } else if (!canInstallVerifiedPackage) {
                     setInstallStatus('error');
-                    setInstallMessage('暂无可验证的安装包版本，请前往源码页查看。');
+                    setInstallMessage(copy("catalog:auto.pluginDetail.thereIsCurrentlyNoVerifiedInstallationPackageVersion"));
                   } else {
                     // 没有连接 N.E.K.O，走原有下载逻辑
                     handleDownload();
@@ -535,27 +538,27 @@ export function PluginDetail() {
                 {installStatus === 'installing' ? (
                   <>
                     <Plug className="w-5 h-5 mr-2 animate-pulse" />
-                    {installMessage || '安装中...'}
+                    {installMessage || copy("catalog:auto.pluginDetail.installing2")}
                   </>
                 ) : installStatus === 'success' ? (
                   <>
                     <Plug className="w-5 h-5 mr-2" />
-                    ✓ 已安装
+                    {copy("catalog:auto.installButton.installed")}
                   </>
                 ) : !canInstallVerifiedPackage ? (
                   <>
                     <Download className="w-5 h-5 mr-2" />
-                    暂无可安装版本
+                    {copy("catalog:auto.pluginDetail.thereIsCurrentlyNoInstallationVersion")}
                   </>
                 ) : nekoOnline ? (
                   <>
                     <Plug className="w-5 h-5 mr-2" />
-                    安装到 N.E.K.O
+                    {copy("catalog:auto.installButton.installIntoNeko")}
                   </>
                 ) : (
                   <>
                     <Download className="w-5 h-5 mr-2" />
-                    {isDownloading ? '正在记录...' : '安装插件'}
+                    {isDownloading ? copy("catalog:auto.pluginDetail.recording") : copy("catalog:auto.pluginDetail.installPlugin")}
                   </>
                 )}
               </Button>
@@ -563,7 +566,7 @@ export function PluginDetail() {
               {nekoOnline !== null && (
                 <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
                   <span className={`w-2 h-2 rounded-full ${nekoOnline ? 'bg-green-500' : 'bg-slate-600'}`} />
-                  {nekoOnline ? 'N.E.K.O 客户端已连接' : 'N.E.K.O 未检测到（将下载安装包）'}
+                  {nekoOnline ? copy("catalog:auto.pluginDetail.nekoClientConnected") : copy("catalog:auto.pluginDetail.nekoNotDetectedInstallationPackageWillBeDownloaded")}
                 </div>
               )}
 
@@ -577,7 +580,7 @@ export function PluginDetail() {
                   className="w-full border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white py-6"
                 >
                   <Github className="w-5 h-5 mr-2" />
-                  查看源码
+                  {copy("catalog:auto.pluginDetail.viewSourceCode")}
                   <ExternalLink className="w-4 h-4 ml-2" />
                 </Button>
               </a>
@@ -598,19 +601,19 @@ export function PluginDetail() {
               value="versions"
               className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
             >
-              版本
+              {copy("catalog:auto.pluginDetail.version")}
             </TabsTrigger>
             <TabsTrigger
               value="ratings"
               className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
             >
-              评级
+              {copy("catalog:auto.pluginDetail.rating")}
             </TabsTrigger>
             <TabsTrigger
               value="reviews"
               className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
             >
-              评论 ({pluginReviews.length})
+              {copy("catalog:auto.pluginDetail.comment")}{pluginReviews.length})
             </TabsTrigger>
           </TabsList>
 
@@ -650,10 +653,10 @@ export function PluginDetail() {
                   </div>
                   <div>
                     <h3 className="text-lg font-semibold text-white">
-                      AI 智能评级
+                      {copy("catalog:auto.pluginDetail.aiIntelligentRating")}
                     </h3>
                     <p className="text-sm text-slate-500">
-                      基于代码分析和功能评估
+                      {copy("catalog:auto.pluginDetail.basedOnCodeAnalysisAndFunctionalEvaluation")}
                     </p>
                   </div>
                 </div>
@@ -661,9 +664,9 @@ export function PluginDetail() {
                   <>
                     <div className="space-y-3">
                       {[
-                        ['功能性', aiRating.functionality],
-                        ['安全性', aiRating.security],
-                        ['文档完善度', aiRating.documentation],
+                        [copy("catalog:auto.ratingBadge.functional"), aiRating.functionality],
+                        [copy("catalog:auto.ratingBadge.security"), aiRating.security],
+                        [copy("catalog:auto.ratingBadge.documentationCompleteness"), aiRating.documentation],
                       ].map(([label, grade]) => (
                         <div key={label} className="flex items-center justify-between p-3 bg-[#0F0F1A] rounded-lg">
                           <span className="text-slate-400">{label}</span>
@@ -680,12 +683,12 @@ export function PluginDetail() {
                       ))}
                     </div>
                     <p className="text-sm text-slate-500 mt-4">
-                      评级时间: {aiRating.ratedAt ? formatDate(aiRating.ratedAt) : '未知'}
+                      {copy("catalog:auto.pluginDetail.ratingTime")} {aiRating.ratedAt ? formatDate(aiRating.ratedAt) : copy("catalog:auto.pluginDetail.unknown")}
                     </p>
                   </>
                 ) : (
                   <div className="rounded-lg bg-[#0F0F1A] p-4 text-sm text-slate-500">
-                    暂无 AI 评级
+                    {copy("catalog:auto.pluginDetail.noAiRatingYet")}
                   </div>
                 )}
               </div>
@@ -698,10 +701,10 @@ export function PluginDetail() {
                   </div>
                   <div>
                     <h3 className="text-lg font-semibold text-white">
-                      官方评级
+                      {copy("catalog:auto.pluginDetail.officialRating")}
                     </h3>
                     <p className="text-sm text-slate-500">
-                      管理员人工审核评级
+                      {copy("catalog:auto.pluginDetail.administratorManualReviewAndRating")}
                     </p>
                   </div>
                 </div>
@@ -709,9 +712,9 @@ export function PluginDetail() {
                   <>
                     <div className="space-y-3">
                       {[
-                        ['功能性', adminRating.functionality],
-                        ['安全性', adminRating.security],
-                        ['文档完善度', adminRating.documentation],
+                        [copy("catalog:auto.ratingBadge.functional"), adminRating.functionality],
+                        [copy("catalog:auto.ratingBadge.security"), adminRating.security],
+                        [copy("catalog:auto.ratingBadge.documentationCompleteness"), adminRating.documentation],
                       ].map(([label, grade]) => (
                         <div key={label} className="flex items-center justify-between p-3 bg-[#0F0F1A] rounded-lg">
                           <span className="text-slate-400">{label}</span>
@@ -728,12 +731,12 @@ export function PluginDetail() {
                       ))}
                     </div>
                     <p className="text-sm text-slate-500 mt-4">
-                      评级时间: {adminRating.ratedAt ? formatDate(adminRating.ratedAt) : '未知'}
+                      {copy("catalog:auto.pluginDetail.ratingTime")} {adminRating.ratedAt ? formatDate(adminRating.ratedAt) : copy("catalog:auto.pluginDetail.unknown")}
                     </p>
                   </>
                 ) : (
                   <div className="rounded-lg bg-[#0F0F1A] p-4 text-sm text-slate-500">
-                    暂无官方评级
+                    {copy("catalog:auto.pluginDetail.noOfficialRatingYet")}
                   </div>
                 )}
               </div>
@@ -745,28 +748,28 @@ export function PluginDetail() {
               {/* Write Review */}
               <div className="bg-[#1A1A2E] border border-slate-800/50 rounded-2xl p-6">
                 <h3 className="text-lg font-semibold text-white mb-4">
-                  发表评论
+                  {copy("catalog:auto.pluginDetail.leaveAComment")}
                 </h3>
                 <div className="space-y-4">
                   <div>
                     <label className="text-sm text-slate-400 mb-2 block">
-                      标题
+                      {copy("catalog:auto.pluginDetail.title")}
                     </label>
                     <input
                       value={reviewTitle}
                       onChange={(e) => setReviewTitle(e.target.value)}
-                      placeholder="一句话总结体验"
+                      placeholder={copy("catalog:auto.pluginDetail.sumUpTheExperienceInOneSentence")}
                       className="w-full rounded-md border border-slate-700 bg-[#0F0F1A] px-3 py-2 text-sm text-slate-200 placeholder:text-slate-600 focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
                     />
                   </div>
                   <div>
                     <label className="text-sm text-slate-400 mb-2 block">
-                      评论内容
+                      {copy("catalog:auto.pluginDetail.commentContent")}
                     </label>
                     <Textarea
                       value={reviewContent}
                       onChange={(e) => setReviewContent(e.target.value)}
-                      placeholder="分享你对这个插件的使用体验..."
+                      placeholder={copy("catalog:auto.pluginDetail.shareYourExperienceWithThisPlugin")}
                       className="bg-[#0F0F1A] border-slate-700 text-slate-200 placeholder:text-slate-600 min-h-[100px]"
                     />
                   </div>
@@ -779,7 +782,7 @@ export function PluginDetail() {
                     disabled={isSubmittingReview || (!reviewTitle.trim() && !reviewContent.trim())}
                   >
                     <MessageSquare className="w-4 h-4 mr-2" />
-                    {isSubmittingReview ? '提交中...' : '发表评论'}
+                    {isSubmittingReview ? copy("catalog:auto.pluginDetail.submitting") : copy("catalog:auto.pluginDetail.leaveAComment")}
                   </Button>
                 </div>
               </div>
@@ -815,10 +818,10 @@ export function PluginDetail() {
                     {review.title && (
                       <h4 className="mb-2 font-medium text-white">{review.title}</h4>
                     )}
-                    <p className="text-slate-300 mb-4">{review.content || '未填写评论内容'}</p>
+                    <p className="text-slate-300 mb-4">{review.content || copy("catalog:auto.pluginDetail.commentContentNotFilledIn")}</p>
                     <div className="flex items-center gap-4">
                       <span className="rounded-full bg-primary/10 px-2 py-1 text-xs text-primary">
-                        用户评论
+                        {copy("catalog:auto.pluginDetail.userComments")}
                       </span>
                     </div>
                   </div>
@@ -826,7 +829,7 @@ export function PluginDetail() {
               ) : (
                 <div className="text-center py-12 bg-[#1A1A2E] border border-slate-800/50 rounded-2xl">
                   <MessageSquare className="w-12 h-12 text-slate-600 mx-auto mb-4" />
-                  <p className="text-slate-400">暂无评论，来发表第一条评论吧！</p>
+                  <p className="text-slate-400">{copy("catalog:auto.pluginDetail.thereAreNoCommentsYetBeTheFirst")}</p>
                 </div>
               )}
             </div>

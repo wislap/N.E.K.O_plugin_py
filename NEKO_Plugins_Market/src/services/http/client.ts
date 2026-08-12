@@ -2,7 +2,8 @@ import { logError } from "@/lib/error-reporting";
 import { getStoredAccessToken } from "@/services/auth-session";
 import { refreshOryAccessToken } from "@/services/oauth";
 import type { RequestBody } from "@/services/types";
-import { ApiError, parseErrorResponse } from "./errors";
+import { ApiError, createNetworkApiError, parseErrorResponse } from "./errors";
+import { copy, currentLocale } from "@/i18n";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
 const REQUEST_ID_HEADER = "X-Request-ID";
@@ -41,6 +42,9 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   const method = options.method ?? "GET";
   const requestId = headers.get(REQUEST_ID_HEADER) ?? createRequestId();
   headers.set(REQUEST_ID_HEADER, requestId);
+  if (!headers.has("Accept-Language")) {
+    headers.set("Accept-Language", currentLocale());
+  }
 
   if (!headers.has("Content-Type") && options.body) {
     headers.set("Content-Type", "application/json");
@@ -57,19 +61,10 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
       headers
     });
   } catch (error) {
-    const networkError = new ApiError(
-      error instanceof Error ? error.message : "网络请求失败，请检查后端服务是否已启动。",
-      {
-        status: 0,
-        path,
-        method,
-        requestId,
-        detail: error
-      }
-    );
+    const networkError = createNetworkApiError(error, { path, method, requestId });
     logError(networkError, {
       severity: "error",
-      title: "网络请求失败",
+      title: copy("common:errors.networkRequestFailed"),
       context: { method, path, apiBaseUrl: API_BASE_URL, requestId }
     });
     throw networkError;
@@ -101,7 +96,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     });
     logError(error, {
       severity: response.status >= 500 ? "error" : "warn",
-      title: "API 请求失败",
+      title: copy("common:errors.apiRequestFailed"),
       context: {
         method,
         path,

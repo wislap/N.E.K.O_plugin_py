@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import {
   Archive,
   BarChart3,
@@ -13,7 +14,7 @@ import {
   Shield,
   Users
 } from "lucide-react";
-import { adminModules, type AdminModule } from "@/lib/adminModules";
+import { getAdminModules, type AdminModule } from "@/lib/adminModules";
 
 const menuIcons = {
   dashboard: LayoutDashboard,
@@ -50,9 +51,14 @@ export function flattenAdminMenu(items: AdminMenuItem[]): AdminMenuItem[] {
   return items.flatMap((item) => [item, ...(item.children ? flattenAdminMenu(item.children) : [])]);
 }
 
-export const adminMenuItems = withMenuIcons(adminModules);
-export const flatAdminMenuItems = flattenAdminMenu(adminMenuItems);
+export function getAdminMenuItems() {
+  return withMenuIcons(getAdminModules());
+}
+
+export function getFlatAdminMenuItems() {
+  return flattenAdminMenu(getAdminMenuItems());
+}
 
 export function getAdminTitle(pathname: string) {
-  return flatAdminMenuItems.find((item) => item.path === pathname)?.label ?? "管理后台";
+  return getFlatAdminMenuItems().find((item) => item.path === pathname)?.label ?? copy("admin:auto.adminSidebar.managementBackground");
 }

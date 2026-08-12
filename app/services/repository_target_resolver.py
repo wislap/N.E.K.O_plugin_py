@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import tr
 
 from dataclasses import dataclass
 from urllib.parse import quote
@@ -43,7 +44,7 @@ class GitHubRepositoryTargetResolver:
         owner, repository = self.parse_repository(repo_url)
         claimed = (claimed_commit or "").strip().lower()
         if claimed and not GITHUB_SHA1_COMMIT.fullmatch(claimed):
-            raise ValueError("resolved_commit 必须是完整的 40 位 Git commit")
+            raise ValueError(tr('api.auto.repository_target_resolver.resolvedCommitMustBeTheFull40Bit'))
 
         headers = {
             "Accept": "application/vnd.github+json",
@@ -66,7 +67,7 @@ class GitHubRepositoryTargetResolver:
                     repository_response.raise_for_status()
                     ref = str(repository_response.json().get("default_branch") or "").strip()
                     if not ref:
-                        raise ValueError("GitHub 仓库缺少默认分支")
+                        raise ValueError(tr('api.auto.repository_target_resolver.githubRepositoryMissingDefaultBranch'))
 
                 selector = ref or claimed
                 commit_response = await client.get(
@@ -78,18 +79,18 @@ class GitHubRepositoryTargetResolver:
             raise
         except httpx.HTTPStatusError as error:
             if error.response.status_code == 404:
-                raise ValueError("GitHub 仓库、分支或 commit 不存在或不可访问") from error
+                raise ValueError(tr('api.auto.repository_target_resolver.theGithubRepositoryBranchOrCommitDoesNot')) from error
             if error.response.status_code == 429:
-                raise ValueError("GitHub API 请求额度已用尽，请稍后重试") from error
-            raise ValueError("GitHub commit 解析暂时失败") from error
+                raise ValueError(tr('api.auto.repository_target_resolver.githubApiRequestQuotaHasBeenExhaustedPlease')) from error
+            raise ValueError(tr('api.auto.repository_target_resolver.githubCommitParsingTemporarilyFailed2')) from error
         except httpx.HTTPError as error:
-            raise ValueError("GitHub commit 解析暂时失败") from error
+            raise ValueError(tr('api.auto.repository_target_resolver.githubCommitParsingTemporarilyFailed2')) from error
 
         commit_sha = str(payload.get("sha") or "").strip().lower()
         if not GITHUB_SHA1_COMMIT.fullmatch(commit_sha):
-            raise ValueError("GitHub 返回了无效的 commit")
+            raise ValueError(tr('api.auto.repository_target_resolver.githubReturnedAnInvalidCommit'))
         if claimed and commit_sha != claimed:
-            raise ValueError("GitHub 返回的 commit 与提交值不一致")
+            raise ValueError(tr('api.auto.repository_target_resolver.theCommitReturnedByGithubIsInconsistentWith'))
 
         canonical_ref = ref or commit_sha
         return VerifiedRepositoryTarget(

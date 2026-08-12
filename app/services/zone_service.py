@@ -1,3 +1,4 @@
+from app.i18n import tr
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
 from typing import Optional, List
@@ -73,7 +74,7 @@ class ZoneService:
         # 检查slug是否已存在
         existing = await ZoneService.get_zone_by_slug(db, slug)
         if existing:
-            raise ValueError(f"区域slug '{slug}' 已存在")
+            raise ValueError(tr('api.auto.zone_service.areaSlugValueAlreadyExists', value1=slug))
         
         zone = Zone(
             name=name,

@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import type { ReviewDecision, ReviewTerminalKind } from "./reviewTerminalState.js";
 
 export type { ReviewTerminalKind } from "./reviewTerminalState.js";
@@ -19,23 +20,23 @@ export function reviewTerminalPresentation(
 ) {
   const kind = resolvedReviewTerminalKind(terminalKind, decision);
   if (kind === "approved") {
-    return { label: "已通过", description: "审核通过并结束归档", tone: "success" as const };
+    return { label: copy("admin:auto.reviewArchivePresentation.passed"), description: copy("admin:auto.reviewArchivePresentation.approvedAndArchived"), tone: "success" as const };
   }
   if (kind === "rejected") {
-    return { label: "已拒绝", description: "审核拒绝并结束归档", tone: "danger" as const };
+    return { label: copy("admin:auto.reviewArchivePresentation.rejected"), description: copy("admin:auto.reviewArchivePresentation.reviewRejectionAndCloseArchiving"), tone: "danger" as const };
   }
   if (kind === "author_withdrawn") {
-    return { label: "开发者撤回", description: "开发者主动结束了这次申请", tone: "neutral" as const };
+    return { label: copy("admin:auto.reviewArchivePresentation.developerWithdraws"), description: copy("admin:auto.reviewArchivePresentation.theDeveloperTookTheInitiativeToEndThe"), tone: "neutral" as const };
   }
   if (kind === "reviewer_closed") {
     return {
-      label: "审核员关闭",
-      description: "审核员未作通过或拒绝结论并关闭了申请",
+      label: copy("admin:auto.reviewArchivePresentation.auditorClosed"),
+      description: copy("admin:auto.reviewArchivePresentation.theReviewerDidNotMakeAPassOr"),
       tone: "warning" as const,
     };
   }
   if (kind === "superseded") {
-    return { label: "已被新申请替代", description: "后续申请取代了这次审核", tone: "neutral" as const };
+    return { label: copy("admin:auto.reviewArchivePresentation.hasBeenReplacedByANewApplication"), description: copy("admin:auto.reviewArchivePresentation.subsequentApplicationsSupersedeThisReview"), tone: "neutral" as const };
   }
-  return { label: "关闭来源未知", description: "旧记录未保存明确的关闭来源", tone: "warning" as const };
+  return { label: copy("admin:auto.reviewArchivePresentation.closeSourceUnknown"), description: copy("admin:auto.reviewArchivePresentation.oldRecordsDidNotSaveClearSourceOf"), tone: "warning" as const };
 }

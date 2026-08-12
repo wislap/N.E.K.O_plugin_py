@@ -1,3 +1,4 @@
+import { copy, currentLocale } from "../i18n/index.js";
 import type { ReviewWorkerHealth } from "./reviewWorkerState.js";
 
 type ReviewOperationsAlertInput = {
@@ -21,8 +22,8 @@ export function reviewInfrastructureAlert(
   if (reviewOperationsDataIsStale(operations.generated_at, now)) {
     return {
       tone: "warning",
-      title: "审核运维状态已过期",
-      description: "无法确认 Worker 的当前状态，请到审核总览检查基础设施。",
+      title: copy("admin:auto.reviewOperationsPresentation.reviewOperationAndMaintenanceStatusHasExpired"),
+      description: copy("admin:auto.reviewOperationsPresentation.unableToConfirmTheCurrentStatusOfThe"),
     };
   }
   const healthyWorkers = operations.workers.filter((worker) => (
@@ -31,17 +32,17 @@ export function reviewInfrastructureAlert(
   if (healthyWorkers.length === 0) {
     return {
       tone: "danger",
-      title: "审核 Worker 不可用",
-      description: "当前没有健康的审核 Worker，自动验证可能无法继续。",
+      title: copy("admin:auto.reviewOperationsPresentation.auditWorkerIsUnavailable"),
+      description: copy("admin:auto.reviewOperationsPresentation.thereAreCurrentlyNoHealthyAuditWorkersAnd"),
     };
   }
   return null;
 }
 
 export function reviewWorkerHealthLabel(health: ReviewWorkerHealth) {
-  if (health === "healthy") return "健康";
-  if (health === "stale") return "心跳超时";
-  return "已离线";
+  if (health === "healthy") return copy("admin:auto.reviewOperationsPresentation.healthy");
+  if (health === "stale") return copy("admin:auto.reviewOperationsPresentation.heartbeatTimeout");
+  return copy("admin:auto.reviewOperationsPresentation.offline");
 }
 
 export function reviewWorkerHealthClass(health: ReviewWorkerHealth) {
@@ -75,13 +76,13 @@ type ReviewQueueActivity = {
 
 export function reviewQueueActivityLabel(queue: ReviewQueueActivity) {
   const retrySuffix = queue.retry_scheduled
-    ? `（自动重试 ${queue.retry_scheduled}）`
+    ? copy("admin:auto.reviewOperationsPresentation.autoRetryValue", { value1: queue.retry_scheduled })
     : "";
   const nextRetry = queue.retry_scheduled && queue.next_retry_at
-    ? ` · 下次 ${new Date(queue.next_retry_at).toLocaleTimeString([], {
+    ? copy("admin:auto.reviewOperationsPresentation.nextTimeValue", { value1: new Date(queue.next_retry_at).toLocaleTimeString(currentLocale(), {
         hour: "2-digit",
         minute: "2-digit"
-      })}`
+      }) })
     : "";
   return `${queue.queued}${retrySuffix} / ${queue.running}${nextRetry}`;
 }

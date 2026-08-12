@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { useCallback, useEffect, useState } from "react";
 import { Edit, Layers3, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -48,8 +49,8 @@ export default function AdminZones() {
       setZones(data);
     } catch (error) {
       reportError(error, {
-        title: "获取分区列表失败",
-        userMessage: "无法加载分区列表，请稍后重试。",
+        title: copy("admin:auto.zones.failedToGetPartitionList"),
+        userMessage: copy("admin:auto.zones.unableToLoadPartitionListPleaseTryAgain"),
         context: { module: "admin.zones", action: "fetchZones" }
       });
       setZones([]);
@@ -106,11 +107,11 @@ export default function AdminZones() {
       }
       setIsEditorOpen(false);
       await fetchZones();
-      notifySuccess(selectedZone ? "分区已更新" : "分区已创建");
+      notifySuccess(selectedZone ? copy("admin:auto.zones.partitionUpdated") : copy("admin:auto.zones.partitionCreated"));
     } catch (error) {
       reportError(error, {
-        title: "保存分区失败",
-        userMessage: "分区保存失败，请检查名称、Slug 或权限。",
+        title: copy("admin:auto.zones.failedToSavePartition"),
+        userMessage: copy("admin:auto.zones.partitionSaveFailedPleaseCheckNameSlugOr"),
         context: { module: "admin.zones", action: "saveZone", zoneId: selectedZone?.id }
       });
     }
@@ -122,11 +123,11 @@ export default function AdminZones() {
       await adminApi.deleteZone(selectedZone.id);
       setIsDeleteOpen(false);
       await fetchZones();
-      notifySuccess("分区已删除");
+      notifySuccess(copy("admin:auto.zones.partitionDeleted"));
     } catch (error) {
       reportError(error, {
-        title: "删除分区失败",
-        userMessage: "分区删除失败，请检查权限或关联数据。",
+        title: copy("admin:auto.zones.failedToDeletePartition"),
+        userMessage: copy("admin:auto.zones.partitionDeletionFailedPleaseCheckPermissionsOrAssociated"),
         context: { module: "admin.zones", action: "deleteZone", zoneId: selectedZone.id }
       });
     }
@@ -136,35 +137,35 @@ export default function AdminZones() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold">分区管理</h2>
-          <p className="text-muted-foreground">维护首页分区、配色和展示顺序</p>
+          <h2 className="text-2xl font-bold">{copy("admin:auto.adminModules.partitionManagement")}</h2>
+          <p className="text-muted-foreground">{copy("admin:auto.zones.maintainHomepagePartitionsColorMatchingAndDisplayOrder")}</p>
         </div>
         <Button onClick={openCreate}>
           <Plus className="mr-2 h-4 w-4" />
-          新建分区
+          {copy("admin:auto.zones.createNewPartition")}
         </Button>
       </div>
 
       <Card>
         <CardContent className="pt-6">
           {isLoading ? (
-            <div className="py-8 text-center">加载中...</div>
+            <div className="py-8 text-center">{copy("admin:auto.categories.loading")}</div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>分区</TableHead>
+                  <TableHead>{copy("admin:auto.zones.partition")}</TableHead>
                   <TableHead>Slug</TableHead>
-                  <TableHead>颜色</TableHead>
-                  <TableHead>排序</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
+                  <TableHead>{copy("admin:auto.zones.color")}</TableHead>
+                  <TableHead>{copy("admin:auto.categories.sort")}</TableHead>
+                  <TableHead className="text-right">{copy("admin:auto.categories.operate")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {zones.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className="py-8 text-center">
-                      暂无分区
+                      {copy("admin:auto.zones.noPartitionYet")}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -178,7 +179,7 @@ export default function AdminZones() {
                           <div>
                             <div className="font-medium">{zone.name}</div>
                             <div className="max-w-md truncate text-sm text-muted-foreground">
-                              {zone.description || "无描述"}
+                              {zone.description || copy("admin:auto.categories.noDescription")}
                             </div>
                           </div>
                         </div>
@@ -224,13 +225,13 @@ export default function AdminZones() {
       <Dialog open={isEditorOpen} onOpenChange={setIsEditorOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{selectedZone ? "编辑分区" : "新建分区"}</DialogTitle>
-            <DialogDescription>分区会影响首页入口和插件分区列表。</DialogDescription>
+            <DialogTitle>{selectedZone ? copy("admin:auto.zones.editPartition") : copy("admin:auto.zones.createNewPartition")}</DialogTitle>
+            <DialogDescription>{copy("admin:auto.zones.partitionsWillAffectTheHomePageEntranceAnd")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>名称</Label>
+                <Label>{copy("admin:auto.categories.name")}</Label>
                 <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </div>
               <div className="space-y-2">
@@ -243,20 +244,20 @@ export default function AdminZones() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label>描述</Label>
+              <Label>{copy("admin:auto.categories.describe")}</Label>
               <Textarea value={form.description ?? ""} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-2">
-                <Label>图标</Label>
+                <Label>{copy("admin:auto.categories.icon")}</Label>
                 <Input value={form.icon ?? ""} onChange={(e) => setForm({ ...form, icon: e.target.value })} />
               </div>
               <div className="space-y-2">
-                <Label>颜色</Label>
+                <Label>{copy("admin:auto.zones.color")}</Label>
                 <Input value={form.color ?? ""} onChange={(e) => setForm({ ...form, color: e.target.value })} />
               </div>
               <div className="space-y-2">
-                <Label>排序</Label>
+                <Label>{copy("admin:auto.categories.sort")}</Label>
                 <Input
                   type="number"
                   value={form.sort_order}
@@ -266,8 +267,8 @@ export default function AdminZones() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditorOpen(false)}>取消</Button>
-            <Button onClick={saveZone} disabled={!form.name.trim() || !form.slug.trim()}>保存</Button>
+            <Button variant="outline" onClick={() => setIsEditorOpen(false)}>{copy("admin:auto.reviewApprovalGatePanel.cancel")}</Button>
+            <Button onClick={saveZone} disabled={!form.name.trim() || !form.slug.trim()}>{copy("admin:auto.categories.save")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -275,12 +276,12 @@ export default function AdminZones() {
       <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>删除分区</DialogTitle>
-            <DialogDescription>确定删除“{selectedZone?.name}”吗？</DialogDescription>
+            <DialogTitle>{copy("admin:auto.zones.deletePartition")}</DialogTitle>
+            <DialogDescription>{copy("admin:auto.categories.okToDelete")}{selectedZone?.name}{copy("admin:auto.categories.message")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDeleteOpen(false)}>取消</Button>
-            <Button variant="destructive" onClick={deleteZone}>删除</Button>
+            <Button variant="outline" onClick={() => setIsDeleteOpen(false)}>{copy("admin:auto.reviewApprovalGatePanel.cancel")}</Button>
+            <Button variant="destructive" onClick={deleteZone}>{copy("admin:auto.categories.delete")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

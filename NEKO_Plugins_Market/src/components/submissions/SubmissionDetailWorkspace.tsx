@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../../i18n/index.js";
+import { formatDateTime as formatLocalizedDateTime } from "../../i18n/format.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -90,94 +92,94 @@ interface SubmissionDetailWorkspaceProps {
   onSubmissionChanged: () => void;
 }
 
-const severityMeta: Record<
+function severityMeta(): Record<
   SubmissionWorkspaceFeedbackItem["severity"],
   { label: string; className: string }
-> = {
+> {
+  return {
   critical: {
-    label: "必须修复",
+    label: copy("submission:auto.submissionDetailWorkspace.mustBeRepaired"),
     className: "border-rose-500/30 bg-rose-500/10 text-rose-300",
   },
   major: {
-    label: "重要问题",
+    label: copy("submission:auto.submissionDetailWorkspace.importantQuestions"),
     className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
   },
   minor: {
-    label: "一般建议",
+    label: copy("submission:auto.submissionDetailWorkspace.generalAdvice"),
     className: "border-blue-500/30 bg-blue-500/10 text-blue-300",
   },
   nitpick: {
-    label: "细节建议",
+    label: copy("submission:auto.submissionDetailWorkspace.detailedSuggestions"),
     className: "border-slate-500/30 bg-slate-500/10 text-slate-300",
   },
-};
+  };
+}
 
-const targetAreaLabels: Record<
+function targetAreaLabels(): Record<
   SubmissionWorkspaceFeedbackItem["target_area"],
   string
-> = {
-  ownership: "所有权",
-  metadata: "元数据",
-  code: "代码",
-  security: "安全",
-  packaging: "打包",
-  license: "协议",
-  docs: "文档",
-  release: "发布",
-  other: "其他",
-};
+> {
+  return {
+  ownership: copy("submission:auto.submissionDetailWorkspace.ownership"),
+  metadata: copy("submission:auto.submissionDetailWorkspace.metadata"),
+  code: copy("submission:auto.submissionDetailWorkspace.code"),
+  security: copy("submission:auto.submissionDetailWorkspace.safety"),
+  packaging: copy("submission:auto.submissionDetailWorkspace.pack"),
+  license: copy("submission:auto.submissionDetailWorkspace.protocol"),
+  docs: copy("submission:auto.submissionDetailWorkspace.document"),
+  release: copy("submission:auto.submissionDetailWorkspace.release"),
+  other: copy("submission:auto.submissionDetailWorkspace.other"),
+  };
+}
 
-const feedbackDispositionMeta: Record<
+function feedbackDispositionMeta(): Record<
   SubmissionWorkspaceFeedbackItem["disposition"],
   { label: string; className: string }
-> = {
+> {
+  return {
   current_action: {
-    label: "当前待处理",
+    label: copy("submission:auto.submissionDetailWorkspace.currentlyPending"),
     className: "border-rose-500/30 bg-rose-500/10 text-rose-300",
   },
   awaiting_recheck: {
-    label: "已提交，待复核",
+    label: copy("submission:auto.submissionDetailWorkspace.submittedPendingReview"),
     className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
   },
   resolved: {
-    label: "已解决",
+    label: copy("submission:auto.submissionDetailWorkspace.resolved"),
     className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
   },
   historical: {
-    label: "历史记录",
+    label: copy("submission:auto.submissionDetailWorkspace.history"),
     className: "border-slate-500/30 bg-slate-500/10 text-slate-300",
   },
-};
+  };
+}
 
 function formatDateTime(value?: string | null) {
   if (!value) return "-";
-  return new Date(value).toLocaleString("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatLocalizedDateTime(value, currentLocale(), { second: undefined });
 }
 
 function statusLabel(submission?: PluginSubmission | null) {
-  if (!submission) return "载入中";
+  if (!submission) return copy("submission:auto.submissionDetailWorkspace.loading");
   if (submission.status === "closed") {
-    if (submission.decision === "approved") return "已通过";
-    if (submission.decision === "rejected") return "未通过";
-    return "已关闭";
+    if (submission.decision === "approved") return copy("submission:auto.submissionDetailWorkspace.passed");
+    if (submission.decision === "rejected") return copy("submission:auto.submissionDetailWorkspace.failed");
+    return copy("submission:auto.submissionDetailWorkspace.closed");
   }
-  if (submission.status === "in_review") return "审核流程中";
-  if (submission.status === "draft") return "草稿";
-  return "已提交";
+  if (submission.status === "in_review") return copy("submission:auto.submissionDetailWorkspace.inReviewProcess");
+  if (submission.status === "draft") return copy("submission:auto.submissionDetailWorkspace.draft");
+  return copy("submission:auto.submissionDetailWorkspace.submitted");
 }
 
 function decisionLabel(value?: PluginSubmission["decision"] | null) {
-  if (value === "approved") return "已通过";
-  if (value === "rejected") return "未通过";
-  if (value === "canceled") return "已撤回";
-  if (value === "superseded") return "已被新申请替代";
-  return "尚无结论";
+  if (value === "approved") return copy("submission:auto.submissionDetailWorkspace.passed");
+  if (value === "rejected") return copy("submission:auto.submissionDetailWorkspace.failed");
+  if (value === "canceled") return copy("submission:auto.submissionDetailWorkspace.withdrawn");
+  if (value === "superseded") return copy("submission:auto.submissionDetailWorkspace.hasBeenReplacedByANewApplication");
+  return copy("submission:auto.submissionDetailWorkspace.noConclusionYet");
 }
 
 function checkTone(check: SubmissionReviewCheck) {
@@ -195,7 +197,7 @@ async function copyText(value: string, successMessage: string) {
     notifySuccess(successMessage);
   } catch (error) {
     reportError(error, {
-      title: "复制修复上下文失败",
+      title: copy("submission:auto.submissionDetailWorkspace.copyingRepairContextFailed"),
       severity: "warn",
       context: {
         module: "submissionDetailWorkspace",
@@ -221,23 +223,23 @@ function codingAgentContext(
         right.id - left.id,
     )[0];
   return [
-    `插件：${workspace.submission.current_snapshot?.plugin_name ?? "-"}`,
-    `仓库：${workspace.submission.current_snapshot?.repo_url ?? "-"}`,
+    copy("submission:auto.submissionDetailWorkspace.pluginValue", { value1: workspace.submission.current_snapshot?.plugin_name ?? "-" }),
+    copy("submission:auto.submissionDetailWorkspace.warehouseValue", { value1: workspace.submission.current_snapshot?.repo_url ?? "-" }),
     `Commit：${workspace.submission.current_snapshot?.resolved_commit ?? "-"}`,
-    `检查：${check.label}`,
-    `诊断：${check.diagnostic_message ?? "请查看结构化问题"}`,
+    copy("submission:auto.submissionDetailWorkspace.checkValue", { value1: check.label }),
+    copy("submission:auto.submissionDetailWorkspace.diagnosisValue", { value1: check.diagnostic_message ?? copy("submission:auto.submissionDetailWorkspace.viewStructuredIssue") }),
     ...presentation.actionSteps.map(
-      (step, index) => `处理步骤 ${index + 1}：${step}`,
+      (step, index) => copy("submission:auto.submissionDetailWorkspace.processingStepsValueValue", { value1: index + 1, value2: step }),
     ),
     ...(presentation.workflowTemplate
-      ? ["标准 Verify Workflow 模板：", presentation.workflowTemplate]
+      ? [copy("submission:auto.submissionDetailWorkspace.standardVerifyWorkflowTemplate"), presentation.workflowTemplate]
       : []),
     ...(run?.findings ?? []).map(
       (finding) =>
         `${finding.target_path ?? "-"}${finding.start_line ? `:${finding.start_line}` : ""} ` +
         `${finding.tool}/${finding.rule_id ?? "-"} ${finding.message}`,
     ),
-    "目标：修复后运行本地检查，push 新 commit，并在原申请中提交 Revision。",
+    copy("submission:auto.submissionDetailWorkspace.goalRunLocalCheckAfterRepairPushNew"),
   ].join("\n");
 }
 
@@ -264,10 +266,10 @@ function WorkspaceFact({
         {copyable && value && (
           <button
             type="button"
-            onClick={() => void copyText(value, `已复制${label}`)}
+            onClick={() => void copyText(value, copy("submission:auto.submissionDetailWorkspace.copiedValue", { value1: label }))}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-800 hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60"
-            aria-label={`复制${label}`}
-            title={`复制${label}`}
+            aria-label={copy("submission:auto.submissionDetailWorkspace.copyValue", { value1: label })}
+            title={copy("submission:auto.submissionDetailWorkspace.copyValue", { value1: label })}
           >
             <Copy className="h-3.5 w-3.5" />
           </button>
@@ -307,9 +309,9 @@ export function SubmissionDetailWorkspace({
       setWorkspace(result);
     } catch (loadError) {
       if (requestGeneration.current !== generation) return;
-      setError(getErrorMessage(loadError, "申请工作台加载失败"));
+      setError(getErrorMessage(loadError, copy("submission:auto.submissionDetailWorkspace.applicationWorkbenchFailedToLoad")));
       reportError(loadError, {
-        title: "申请工作台加载失败",
+        title: copy("submission:auto.submissionDetailWorkspace.applicationWorkbenchFailedToLoad"),
         context: {
           module: "submissionDetailWorkspace",
           action: "load",
@@ -382,7 +384,7 @@ export function SubmissionDetailWorkspace({
       });
     } catch (loadError) {
       reportError(loadError, {
-        title: "更早活动记录加载失败",
+        title: copy("submission:auto.submissionDetailWorkspace.failedToLoadEarlierActivityRecords"),
         context: {
           module: "submissionDetailWorkspace",
           action: "loadOlderActivity",
@@ -432,7 +434,7 @@ export function SubmissionDetailWorkspace({
         }
       } catch (pollError) {
         reportError(pollError, {
-          title: "自动检查状态刷新失败",
+          title: copy("submission:auto.submissionDetailWorkspace.automaticCheckStatusRefreshFailed"),
           severity: "warn",
           context: {
             module: "submissionDetailWorkspace",
@@ -473,28 +475,28 @@ export function SubmissionDetailWorkspace({
     (check) => check.conclusion === "failed",
   ).length;
   const nav = [
-    { key: "overview" as const, label: "概览", icon: CircleDot },
+    { key: "overview" as const, label: copy("submission:auto.submissionDetailWorkspace.overview"), icon: CircleDot },
     {
       key: "checks" as const,
-      label: "自动检查",
+      label: copy("submission:auto.submissionDetailWorkspace.automaticCheck"),
       icon: ListChecks,
-      badge: automaticFailed || (checks.length ? "通过" : "-"),
+      badge: automaticFailed || (checks.length ? copy("submission:auto.submissionDetailWorkspace.pass") : "-"),
     },
     {
       key: "feedback" as const,
-      label: "审核意见",
+      label: copy("submission:auto.submissionDetailWorkspace.reviewComments"),
       icon: MessageSquareText,
       badge: workspace?.overview.current_feedback_action_count ?? 0,
     },
     {
       key: "revisions" as const,
-      label: "版本更新",
+      label: copy("submission:auto.submissionDetailWorkspace.versionUpdate"),
       icon: GitBranch,
       badge: workspace?.revisions.length ?? 0,
     },
     {
       key: "activity" as const,
-      label: "活动记录",
+      label: copy("submission:auto.submissionDetailWorkspace.activityRecord"),
       icon: History,
       badge:
         workspace?.activity.groups.filter(
@@ -513,11 +515,11 @@ export function SubmissionDetailWorkspace({
         check.check_id,
       );
       await loadWorkspace(submissionId, true);
-      notifySuccess("已请求重新读取验证状态");
+      notifySuccess(copy("submission:auto.submissionDetailWorkspace.requestedToRereadVerificationStatus"));
     } catch (requestError) {
-      setError(getErrorMessage(requestError, "读取 GitHub 验证状态失败"));
+      setError(getErrorMessage(requestError, copy("submission:auto.submissionDetailWorkspace.failedToReadGithubVerificationStatus")));
       reportError(requestError, {
-        title: "读取 GitHub 验证状态失败",
+        title: copy("submission:auto.submissionDetailWorkspace.failedToReadGithubVerificationStatus"),
         context: {
           module: "submissionDetailWorkspace",
           action: "readVerification",
@@ -533,15 +535,15 @@ export function SubmissionDetailWorkspace({
     if (!submissionId) return;
     setWithdrawing(true);
     try {
-      await submissionsApi.withdraw(submissionId, "投稿者从申请工作台撤回");
+      await submissionsApi.withdraw(submissionId, copy("submission:auto.submissionDetailWorkspace.contributorWithdrawsFromApplicationWorkbench"));
       await loadWorkspace(submissionId, true);
       onSubmissionChanged();
       setWithdrawOpen(false);
-      notifySuccess("申请已撤回");
+      notifySuccess(copy("submission:auto.submissionDetailWorkspace.applicationHasBeenWithdrawn"));
     } catch (withdrawError) {
-      setError(getErrorMessage(withdrawError, "撤回申请失败"));
+      setError(getErrorMessage(withdrawError, copy("submission:auto.submissionDetailWorkspace.failedToWithdrawApplication")));
       reportError(withdrawError, {
-        title: "撤回插件申请失败",
+        title: copy("submission:auto.submissionDetailWorkspace.failedToWithdrawPlugInApplication"),
         context: {
           module: "submissionDetailWorkspace",
           action: "withdraw",
@@ -561,11 +563,11 @@ export function SubmissionDetailWorkspace({
       await submissionsApi.submit(submissionId);
       await loadWorkspace(submissionId, true);
       onSubmissionChanged();
-      notifySuccess("草稿已提交审核");
+      notifySuccess(copy("submission:auto.submissionDetailWorkspace.draftSubmittedForReview"));
     } catch (submitError) {
-      setError(getErrorMessage(submitError, "草稿提交失败"));
+      setError(getErrorMessage(submitError, copy("submission:auto.submissionDetailWorkspace.draftSubmissionFailed")));
       reportError(submitError, {
-        title: "草稿提交失败",
+        title: copy("submission:auto.submissionDetailWorkspace.draftSubmissionFailed"),
         context: {
           module: "submissionDetailWorkspace",
           action: "submitDraft",
@@ -582,8 +584,8 @@ export function SubmissionDetailWorkspace({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="h-[90vh] max-h-[900px] w-[96vw] overflow-hidden border-slate-800 bg-[#10101b] p-0 text-slate-100 sm:max-w-[1480px] [&>button]:right-3 [&>button]:top-3 [&>button]:flex [&>button]:size-9 [&>button]:items-center [&>button]:justify-center">
           <DialogHeader className="sr-only">
-            <DialogTitle>{snapshot?.plugin_name ?? "申请详情"}</DialogTitle>
-            <DialogDescription>插件投稿审核工作台</DialogDescription>
+            <DialogTitle>{snapshot?.plugin_name ?? copy("submission:auto.submissionDetailWorkspace.applicationDetails")}</DialogTitle>
+            <DialogDescription>{copy("submission:auto.submissionDetailWorkspace.plugInSubmissionReviewWorkbench")}</DialogDescription>
           </DialogHeader>
           <div className="flex h-full min-h-0 min-w-0 overflow-hidden">
             <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-800 bg-[#151524] md:flex">
@@ -592,10 +594,10 @@ export function SubmissionDetailWorkspace({
                   <GitBranch className="h-5 w-5" />
                 </div>
                 <div className="mt-4 truncate text-lg font-semibold text-white">
-                  {snapshot?.plugin_name ?? "申请详情"}
+                  {snapshot?.plugin_name ?? copy("submission:auto.submissionDetailWorkspace.applicationDetails")}
                 </div>
                 <div className="mt-1 font-mono text-xs text-slate-500">
-                  申请 #{submissionId} · Revision{" "}
+                  {copy("submission:auto.submissionDetailWorkspace.apply")}{submissionId} · Revision{" "}
                   {workspace?.overview.current_revision ?? "-"}
                 </div>
               </div>
@@ -632,7 +634,7 @@ export function SubmissionDetailWorkspace({
                   <RefreshCw
                     className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
                   />
-                  刷新当前状态
+                  {copy("submission:auto.submissionDetailWorkspace.refreshCurrentStatus")}
                 </Button>
               </div>
             </aside>
@@ -648,7 +650,7 @@ export function SubmissionDetailWorkspace({
                         {statusLabel(submission)}
                       </Badge>
                       <span className="text-xs text-slate-500">
-                        申请 #{submissionId}
+                        {copy("submission:auto.submissionDetailWorkspace.apply")}{submissionId}
                       </span>
                       <Badge
                         variant="outline"
@@ -660,7 +662,7 @@ export function SubmissionDetailWorkspace({
                     <h2 className="mt-2 break-words text-lg font-semibold text-white [overflow-wrap:anywhere]">
                       {snapshot?.plugin_name ??
                         fallbackSubmission?.current_snapshot?.plugin_name ??
-                        "申请详情"}
+                        copy("submission:auto.submissionDetailWorkspace.applicationDetails")}
                     </h2>
                   </div>
                   <div className="flex max-w-full flex-wrap items-center gap-2">
@@ -671,7 +673,7 @@ export function SubmissionDetailWorkspace({
                         onClick={() => void submitDraft()}
                       >
                         <CheckCircle2 className="mr-2 h-4 w-4" />
-                        {submittingDraft ? "正在提交草稿" : "继续提交草稿"}
+                        {submittingDraft ? copy("submission:auto.submissionDetailWorkspace.submittingDraft") : copy("submission:auto.submissionDetailWorkspace.continueToSubmitADraft")}
                       </Button>
                     )}
                     {workspace?.submission.plugin_id &&
@@ -685,7 +687,7 @@ export function SubmissionDetailWorkspace({
                           <Link
                             to={`/plugin/${workspace.submission.plugin_id}`}
                           >
-                            查看已发布插件
+                            {copy("submission:auto.submissionDetailWorkspace.viewPublishedPlugins")}
                           </Link>
                         </Button>
                       )}
@@ -697,7 +699,7 @@ export function SubmissionDetailWorkspace({
                         onClick={() => setWithdrawOpen(true)}
                       >
                         <Trash2 className="mr-2 h-4 w-4" />
-                        撤回
+                        {copy("submission:auto.submissionDetailWorkspace.withdraw")}
                       </Button>
                     )}
                     {snapshot?.repo_url && (
@@ -713,7 +715,7 @@ export function SubmissionDetailWorkspace({
                           rel="noreferrer"
                         >
                           <Github className="mr-2 h-4 w-4" />
-                          仓库
+                          {copy("submission:auto.submissionDetailWorkspace.storehouse")}
                           <ExternalLink className="ml-1 h-3 w-3" />
                         </a>
                       </Button>
@@ -750,7 +752,7 @@ export function SubmissionDetailWorkspace({
                     className="h-3 w-3 rotate-180"
                     aria-hidden="true"
                   />
-                  左右滑动查看全部板块
+                  {copy("submission:auto.submissionDetailWorkspace.swipeLeftOrRightToViewAllSections")}
                   <ChevronRight className="h-3 w-3" aria-hidden="true" />
                 </div>
               </div>
@@ -763,19 +765,19 @@ export function SubmissionDetailWorkspace({
                 {loading && !workspace ? (
                   <div className="flex h-full min-h-80 items-center justify-center text-slate-500">
                     <RefreshCw className="mr-3 h-5 w-5 animate-spin" />
-                    正在加载申请工作台
+                    {copy("submission:auto.submissionDetailWorkspace.loadingApplicationWorkbench")}
                   </div>
                 ) : !workspace ? (
                   <div className="flex h-full min-h-80 flex-col items-center justify-center text-center">
                     <AlertTriangle className="h-8 w-8 text-rose-300" />
-                    <p className="mt-3 text-slate-300">申请详情暂时无法加载</p>
+                    <p className="mt-3 text-slate-300">{copy("submission:auto.submissionDetailWorkspace.applicationDetailsCannotBeLoadedAtTheMoment")}</p>
                     {submissionId && (
                       <Button
                         variant="outline"
                         className="mt-4"
                         onClick={() => void loadWorkspace(submissionId)}
                       >
-                        重试
+                        {copy("submission:auto.submissionDetailWorkspace.tryAgain")}
                       </Button>
                     )}
                   </div>
@@ -829,14 +831,14 @@ export function SubmissionDetailWorkspace({
       <AlertDialog open={withdrawOpen} onOpenChange={setWithdrawOpen}>
         <AlertDialogContent className="border-slate-800 bg-[#11111d] text-slate-100">
           <AlertDialogHeader>
-            <AlertDialogTitle>确认撤回这条申请？</AlertDialogTitle>
+            <AlertDialogTitle>{copy("submission:auto.submissionDetailWorkspace.areYouSureYouWantToWithdrawThis")}</AlertDialogTitle>
             <AlertDialogDescription className="text-slate-400">
-              撤回后申请会关闭，已有快照、验证证据和审核记录仍会保留。
+              {copy("submission:auto.submissionDetailWorkspace.afterWithdrawalTheApplicationWillBeClosedAnd")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={withdrawing}>
-              继续保留
+              {copy("submission:auto.submissionDetailWorkspace.keepIt")}
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={withdrawing}
@@ -846,7 +848,7 @@ export function SubmissionDetailWorkspace({
               }}
               className="bg-rose-600 hover:bg-rose-500"
             >
-              {withdrawing ? "撤回中…" : "确认撤回"}
+              {withdrawing ? copy("submission:auto.submissionDetailWorkspace.withdrawing") : copy("submission:auto.submissionDetailWorkspace.confirmWithdrawal")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -883,13 +885,13 @@ function WorkspaceOverview({
           <div
             className={`text-xs font-medium uppercase tracking-[0.2em] ${actionRequired ? "text-amber-300" : "text-blue-300"}`}
           >
-            当前状态
+            {copy("submission:auto.submissionDetailWorkspace.currentStatus")}
           </div>
           <h2 className="mt-2 text-2xl font-semibold text-white sm:text-3xl">
-            {progress?.title ?? "正在读取审核状态"}
+            {progress?.title ?? copy("submission:auto.submissionDetailWorkspace.readingReviewStatus")}
           </h2>
           <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-300">
-            {progress?.guidance ?? "状态载入后会给出下一步。"}
+            {progress?.guidance ?? copy("submission:auto.submissionDetailWorkspace.theNextStepWillBeGivenAfterThe")}
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             {progress?.action === "submit_revision" ? (
@@ -904,7 +906,7 @@ function WorkspaceOverview({
                 }
               >
                 <AlertTriangle className="mr-2 h-4 w-4" />
-                查看需要处理的内容
+                {copy("submission:auto.submissionDetailWorkspace.seeWhatNeedsToBeDone")}
               </Button>
             ) : (
               <Badge
@@ -912,7 +914,7 @@ function WorkspaceOverview({
                 className="border-blue-400/30 bg-blue-400/10 px-3 py-2 text-blue-200"
               >
                 <Clock3 className="mr-2 h-4 w-4" />
-                {progress?.actorLabel ?? "等待状态更新"}
+                {progress?.actorLabel ?? copy("submission:auto.submissionDetailWorkspace.waitingForStatusUpdate")}
               </Badge>
             )}
             <Button
@@ -921,19 +923,19 @@ function WorkspaceOverview({
               onClick={() => onNavigate("revisions")}
             >
               <GitCommitHorizontal className="mr-2 h-4 w-4" />
-              查看当前提交
+              {copy("submission:auto.submissionDetailWorkspace.viewCurrentCommits")}
             </Button>
           </div>
         </section>
         <div className="grid gap-3 sm:grid-cols-3">
           <SummaryButton
-            label="自动检查"
+            label={copy("submission:auto.submissionDetailWorkspace.automaticCheck")}
             value={
               workspace.overview.automatic_attention_count
-                ? `${workspace.overview.automatic_attention_count} 项需关注`
-                : "没有阻塞"
+                ? copy("submission:auto.submissionDetailWorkspace.valueItemsNeedAttention", { value1: workspace.overview.automatic_attention_count })
+                : copy("submission:auto.submissionDetailWorkspace.noBlocking")
             }
-            detail={`${workspace.automated_review.matrix?.checks.length ?? 0} 项检查`}
+            detail={copy("submission:auto.submissionDetailWorkspace.valueChecks", { value1: workspace.automated_review.matrix?.checks.length ?? 0 })}
             icon={<Bot className="h-4 w-4" />}
             onClick={() => onNavigate("checks")}
             tone={
@@ -943,25 +945,25 @@ function WorkspaceOverview({
             }
           />
           <SummaryButton
-            label="审核意见"
+            label={copy("submission:auto.submissionDetailWorkspace.reviewComments")}
             value={
               currentFeedbackCount
-                ? `${currentFeedbackCount} 条当前待处理`
-                : "暂无当前待办"
+                ? copy("submission:auto.submissionDetailWorkspace.valueItemsAreCurrentlyPending", { value1: currentFeedbackCount })
+                : copy("submission:auto.submissionDetailWorkspace.thereIsNoCurrentToDoList")
             }
             detail={
               nonCurrentFeedbackCount
-                ? `${awaitingRecheckCount ? `${awaitingRecheckCount} 条待复核 · ` : ""}${nonCurrentFeedbackCount} 条非当前意见`
-                : `共 ${workspace.feedback.length} 条审核记录`
+                ? copy("submission:auto.submissionDetailWorkspace.valueValueNonCurrentComments", { value1: awaitingRecheckCount ? copy("submission:auto.submissionDetailWorkspace.pendingRecheckPrefix", { count: awaitingRecheckCount }) : "", value2: nonCurrentFeedbackCount })
+                : copy("submission:auto.submissionDetailWorkspace.aTotalOfValueAuditRecords", { value1: workspace.feedback.length })
             }
             icon={<MessageSquareText className="h-4 w-4" />}
             onClick={() => onNavigate("feedback")}
             tone={currentFeedbackCount ? "warning" : "neutral"}
           />
           <SummaryButton
-            label="当前版本"
+            label={copy("submission:auto.submissionDetailWorkspace.currentVersion")}
             value={`Revision ${workspace.overview.current_revision}`}
-            detail={snapshot?.resolved_commit?.slice(0, 12) ?? "未锁定 commit"}
+            detail={snapshot?.resolved_commit?.slice(0, 12) ?? copy("submission:auto.submissionDetailWorkspace.unlockedCommit")}
             icon={<GitBranch className="h-4 w-4" />}
             onClick={() => onNavigate("revisions")}
             tone="neutral"
@@ -970,12 +972,12 @@ function WorkspaceOverview({
         {workspace.overview.action_count > 0 ? (
           <section className="rounded-xl border border-slate-800 bg-[#131320]">
             <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-              <h3 className="font-medium text-white">需要你处理</h3>
+              <h3 className="font-medium text-white">{copy("submission:auto.submissionDetailWorkspace.needYouToDealWith")}</h3>
               <Badge
                 variant="outline"
                 className="border-amber-400/30 text-amber-200"
               >
-                {workspace.overview.action_count} 项
+                {workspace.overview.action_count} {copy("submission:auto.submissionDetailWorkspace.item")}
               </Badge>
             </div>
             {workspace.overview.automatic_action_count > 0 && (
@@ -986,7 +988,7 @@ function WorkspaceOverview({
               >
                 <FileCode2 className="h-5 w-5 text-rose-300" />
                 <span className="flex-1 text-sm text-slate-200">
-                  处理自动检查问题
+                  {copy("submission:auto.submissionDetailWorkspace.handleAutomaticCheckIssues")}
                 </span>
                 <ChevronRight className="h-4 w-4 text-slate-600" />
               </button>
@@ -999,7 +1001,7 @@ function WorkspaceOverview({
               >
                 <MessageSquareText className="h-5 w-5 text-amber-200" />
                 <span className="flex-1 text-sm text-slate-200">
-                  处理人工审核意见
+                  {copy("submission:auto.submissionDetailWorkspace.handleManualReviewComments")}
                 </span>
                 <ChevronRight className="h-4 w-4 text-slate-600" />
               </button>
@@ -1009,17 +1011,17 @@ function WorkspaceOverview({
           <section className="rounded-xl border border-dashed border-slate-800 p-7 text-center">
             <CheckCircle2 className="mx-auto h-7 w-7 text-emerald-300" />
             <h3 className="mt-3 font-medium text-white">
-              当前没有需要你处理的内容
+              {copy("submission:auto.submissionDetailWorkspace.thereIsCurrentlyNoContentForYouTo")}
             </h3>
             <p className="mt-2 text-sm text-slate-500">
-              状态变化后，概览会自动聚合新的检查问题或审核意见。
+              {copy("submission:auto.submissionDetailWorkspace.afterTheStatusChangesTheOverviewWillAutomatically")}
             </p>
           </section>
         )}
       </div>
       <aside className="space-y-4">
         <section className="rounded-xl border border-slate-800 bg-[#151524] p-4">
-          <div className="text-xs text-slate-500">当前由谁处理</div>
+          <div className="text-xs text-slate-500">{copy("submission:auto.submissionDetailWorkspace.whoIsCurrentlyHandlingIt")}</div>
           <div className="mt-3 flex items-center gap-2 text-sm font-medium text-slate-100">
             {actionRequired ? (
               <UserRound className="h-4 w-4 text-amber-300" />
@@ -1027,26 +1029,26 @@ function WorkspaceOverview({
               <Clock3 className="h-4 w-4 text-blue-300" />
             )}
             {actionRequired
-              ? "轮到你处理"
-              : (progress?.actorLabel ?? "等待更新")}
+              ? copy("submission:auto.submissionDetailWorkspace.itSYourTurn")
+              : (progress?.actorLabel ?? copy("submission:auto.submissionDetailWorkspace.waitingForUpdate"))}
           </div>
           <p className="mt-2 text-xs leading-5 text-slate-500">
-            最后有效变化：
+            {copy("submission:auto.submissionDetailWorkspace.lastValidChanges")}
             {formatDateTime(workspace.overview.last_meaningful_at)}
           </p>
         </section>
         <section className="rounded-xl border border-slate-800 bg-[#151524] p-4">
-          <h3 className="mb-4 text-sm font-medium text-white">本次审核目标</h3>
+          <h3 className="mb-4 text-sm font-medium text-white">{copy("submission:auto.submissionDetailWorkspace.objectivesOfThisReview")}</h3>
           <div className="space-y-4">
-            <WorkspaceFact label="仓库" value={snapshot?.repo_url} copyable />
+            <WorkspaceFact label={copy("submission:auto.submissionDetailWorkspace.storehouse")} value={snapshot?.repo_url} copyable />
             <WorkspaceFact
-              label="分支或标签"
+              label={copy("submission:auto.submissionDetailWorkspace.branchOrTag")}
               value={snapshot?.submitted_ref}
               mono
               copyable
             />
             <WorkspaceFact
-              label="锁定 commit"
+              label={copy("submission:auto.submissionDetailWorkspace.lockCommit")}
               value={snapshot?.resolved_commit}
               mono
               copyable
@@ -1059,7 +1061,7 @@ function WorkspaceOverview({
               rel="noreferrer"
               className="mt-4 inline-flex items-center gap-1 text-sm text-blue-300"
             >
-              打开当前 commit
+              {copy("submission:auto.submissionDetailWorkspace.openTheCurrentCommit")}
               <ExternalLink className="h-3 w-3" />
             </a>
           )}
@@ -1167,11 +1169,11 @@ function WorkspaceChecks({
       <section className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="text-xs font-medium uppercase tracking-[0.18em] text-blue-300">
-            机器提供证据，不替代人工决定
+            {copy("submission:auto.submissionDetailWorkspace.machinesProvideEvidenceAndDoNotReplaceHuman")}
           </div>
-          <h2 className="mt-2 text-2xl font-semibold text-white">自动检查</h2>
+          <h2 className="mt-2 text-2xl font-semibold text-white">{copy("submission:auto.submissionDetailWorkspace.automaticCheck")}</h2>
           <p className="mt-2 text-sm text-slate-500">
-            当前 Revision {workspace.overview.current_revision} · commit{" "}
+            {copy("submission:auto.submissionDetailWorkspace.currentRevision")} {workspace.overview.current_revision} · commit{" "}
             {workspace.submission.current_snapshot?.resolved_commit?.slice(
               0,
               12,
@@ -1190,7 +1192,7 @@ function WorkspaceChecks({
                   check.conclusion === "waived",
               ).length
             }{" "}
-            通过
+            {copy("submission:auto.submissionDetailWorkspace.pass")}
           </Badge>
           {checks.some((check) => check.conclusion === "failed") && (
             <Badge
@@ -1198,21 +1200,21 @@ function WorkspaceChecks({
               className="border-rose-400/30 text-rose-300"
             >
               {checks.filter((check) => check.conclusion === "failed").length}{" "}
-              未通过
+              {copy("submission:auto.submissionDetailWorkspace.failed")}
             </Badge>
           )}
         </div>
       </section>
       {inheritsMetadataEvidence && (
         <div className="rounded-xl border border-blue-400/20 bg-blue-400/[0.05] px-4 py-3 text-sm leading-6 text-blue-100/80">
-          当前 Revision 只修改了投稿信息，代码目标未变；这里沿用
+          {copy("submission:auto.submissionDetailWorkspace.theCurrentRevisionOnlyModifiesTheSubmissionInformation")}
           {evidenceSourceRevision
             ? ` Revision ${evidenceSourceRevision}`
-            : "前一代码快照"}
-          的同一 commit 验证证据。
+            : copy("submission:auto.submissionDetailWorkspace.previousCodeSnapshot")}
+          {copy("submission:auto.submissionDetailWorkspace.verificationEvidenceOfTheSameCommit")}
           {isReadingEvidence
-            ? " 当前已有新的证据读取任务进行中，完成后会更新结果。"
-            : " 本次元数据更新没有重复运行检查。"}
+            ? copy("submission:auto.submissionDetailWorkspace.thereIsCurrentlyANewEvidenceReadingTask")
+            : copy("submission:auto.submissionDetailWorkspace.thereAreNoRepeatedChecksForThisMetadata")}
         </div>
       )}
       <div className="flex flex-wrap gap-2 rounded-xl border border-slate-800 bg-[#151524] p-3">
@@ -1221,7 +1223,7 @@ function WorkspaceChecks({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索检查或诊断"
+            placeholder={copy("submission:auto.submissionDetailWorkspace.searchForATestOrDiagnosis")}
             className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-600"
           />
         </label>
@@ -1231,20 +1233,20 @@ function WorkspaceChecks({
             onClick={() => setMode("attention")}
             className={`rounded-md px-3 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60 ${mode === "attention" ? "bg-slate-700 text-white" : "text-slate-500"}`}
           >
-            需要关注
+            {copy("submission:auto.submissionDetailWorkspace.needAttention")}
           </button>
           <button
             type="button"
             onClick={() => setMode("all")}
             className={`rounded-md px-3 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60 ${mode === "all" ? "bg-slate-700 text-white" : "text-slate-500"}`}
           >
-            全部
+            {copy("submission:auto.submissionDetailWorkspace.all")}
           </button>
         </div>
       </div>
       {checks.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-800 p-9 text-center text-sm text-slate-500">
-          当前还没有自动检查状态
+          {copy("submission:auto.submissionDetailWorkspace.thereIsCurrentlyNoAutomaticStatusCheck")}
         </div>
       ) : (
         <div className="grid min-h-[420px] min-w-0 gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
@@ -1274,14 +1276,14 @@ function WorkspaceChecks({
                   </p>
                   <p className="mt-2 text-[11px] text-slate-600">
                     {checkPresentation.findingSummary} ·{" "}
-                    {check.required ? "审核必要项" : "可选增强"}
+                    {check.required ? copy("submission:auto.submissionDetailWorkspace.reviewNecessaryItems") : copy("submission:auto.submissionDetailWorkspace.optionalEnhancements")}
                   </p>
                 </button>
               );
             })}
             {visible.length === 0 && (
               <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">
-                没有符合条件的检查
+                {copy("submission:auto.submissionDetailWorkspace.thereAreNoQualifyingChecks")}
               </div>
             )}
           </div>
@@ -1305,7 +1307,7 @@ function WorkspaceChecks({
                       : "border-slate-700 text-slate-400"
                   }
                 >
-                  {selected.required ? "审核必要项" : "可选增强"}
+                  {selected.required ? copy("submission:auto.submissionDetailWorkspace.reviewNecessaryItems") : copy("submission:auto.submissionDetailWorkspace.optionalEnhancements")}
                 </Badge>
               </div>
               <h3 className="mt-4 text-xl font-semibold text-white">
@@ -1336,8 +1338,8 @@ function WorkspaceChecks({
               ) : (
                 <div className="mt-5 rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-sm text-slate-500">
                   {presentation.refreshRequiresRevision
-                    ? "这是验证契约问题，不是代码扫描失败，因此没有结构化代码问题明细。"
-                    : "当前结果没有结构化问题明细。"}
+                    ? copy("submission:auto.submissionDetailWorkspace.thisIsAValidationContractIssueNotA")
+                    : copy("submission:auto.submissionDetailWorkspace.theCurrentResultsDoNotHaveAStructured")}
                 </div>
               )}
               <VerificationDiagnosticGuide
@@ -1349,12 +1351,12 @@ function WorkspaceChecks({
                   onClick={() =>
                     void copyText(
                       codingAgentContext(workspace, selected),
-                      "已复制 Coding Agent 修复上下文",
+                      copy("submission:auto.submissionDetailWorkspace.copiedCodingAgentRepairContext"),
                     )
                   }
                 >
                   <Copy className="mr-2 h-4 w-4" />
-                  复制给 Coding Agent
+                  {copy("submission:auto.submissionDetailWorkspace.copyToCodingAgent")}
                 </Button>
                 <Button
                   variant="outline"
@@ -1374,14 +1376,14 @@ function WorkspaceChecks({
                       rel="noreferrer"
                     >
                       <ExternalLink className="mr-2 h-4 w-4" />
-                      打开 Actions
+                      {copy("submission:auto.submissionDetailWorkspace.openActions")}
                     </a>
                   </Button>
                 )}
               </div>
               <details className="mt-6 border-t border-slate-800 pt-4">
                 <summary className="cursor-pointer text-xs text-slate-500">
-                  技术证据与原始结果
+                  {copy("submission:auto.submissionDetailWorkspace.technicalEvidenceAndOriginalResults")}
                 </summary>
                 <div className="mt-3 grid gap-3 sm:grid-cols-3">
                   <WorkspaceFact
@@ -1390,11 +1392,11 @@ function WorkspaceChecks({
                     mono
                   />
                   <WorkspaceFact
-                    label="最后读取"
+                    label={copy("submission:auto.submissionDetailWorkspace.lastRead")}
                     value={formatDateTime(selected.last_checked_at)}
                   />
                   <WorkspaceFact
-                    label="运行次数"
+                    label={copy("submission:auto.submissionDetailWorkspace.numberOfRuns")}
                     value={`${selected.attempt_count ?? 0}/${selected.max_attempts ?? 1}`}
                   />
                 </div>
@@ -1406,7 +1408,7 @@ function WorkspaceChecks({
       {workspace.automated_review.finding_diff && (
         <details className="rounded-xl border border-slate-800 p-4">
           <summary className="cursor-pointer text-sm text-slate-400">
-            查看相对上一 Revision 的检查变化
+            {copy("submission:auto.submissionDetailWorkspace.viewInspectionChangesFromThePreviousRevision")}
           </summary>
           <div className="mt-4">
             <ReviewFindingDiffPanel
@@ -1427,6 +1429,9 @@ function WorkspaceFeedback({
   workspace: SubmissionWorkspace;
   onSubmitRevision: () => void;
 }) {
+  const localizedSeverityMeta = severityMeta();
+  const localizedTargetAreaLabels = targetAreaLabels();
+  const localizedFeedbackDispositionMeta = feedbackDispositionMeta();
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<SubmissionFeedbackMode>("current");
   const [selectedId, setSelectedId] = useState(
@@ -1440,9 +1445,9 @@ function WorkspaceFeedback({
       is_current_action: item.actionable,
       search_text: [
         `Revision ${item.revision_number}`,
-        severityMeta[item.severity].label,
-        targetAreaLabels[item.target_area],
-        feedbackDispositionMeta[item.disposition].label,
+        localizedSeverityMeta[item.severity].label,
+        localizedTargetAreaLabels[item.target_area],
+        localizedFeedbackDispositionMeta[item.disposition].label,
       ].join(" "),
     };
   });
@@ -1472,11 +1477,11 @@ function WorkspaceFeedback({
     <div className="space-y-5">
       <section>
         <div className="text-xs font-medium uppercase tracking-[0.18em] text-violet-300">
-          结构化审核意见，不与系统日志混排
+          {copy("submission:auto.submissionDetailWorkspace.structuredReviewCommentsNotMixedWithSystemLogs")}
         </div>
-        <h2 className="mt-2 text-2xl font-semibold text-white">审核意见</h2>
+        <h2 className="mt-2 text-2xl font-semibold text-white">{copy("submission:auto.submissionDetailWorkspace.reviewComments")}</h2>
         <p className="mt-2 text-sm text-slate-500">
-          意见会关联到提出时的 Revision，并保留解决状态。
+          {copy("submission:auto.submissionDetailWorkspace.commentsAreLinkedToTheRevisionInWhich")}
         </p>
       </section>
       <div className="flex flex-wrap gap-2 rounded-xl border border-slate-800 bg-[#151524] p-3">
@@ -1485,18 +1490,18 @@ function WorkspaceFeedback({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索意见、文件或内容"
+            placeholder={copy("submission:auto.submissionDetailWorkspace.searchForCommentsDocumentsOrContent")}
             className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-600"
           />
         </label>
         <div className="flex max-w-full overflow-x-auto rounded-lg bg-slate-950/50 p-1">
           {(
             [
-              ["current", `待处理 ${feedbackCounts.current}`],
-              ["awaiting_recheck", `待复核 ${feedbackCounts.awaiting_recheck}`],
-              ["resolved", `已解决 ${feedbackCounts.resolved}`],
-              ["historical", `历史 ${feedbackCounts.historical}`],
-              ["all", `全部 ${workspace.feedback.length}`],
+              ["current", copy("submission:auto.submissionDetailWorkspace.pendingValue", { value1: feedbackCounts.current })],
+              ["awaiting_recheck", copy("submission:auto.submissionDetailWorkspace.pendingReviewValue", { value1: feedbackCounts.awaiting_recheck })],
+              ["resolved", copy("submission:auto.submissionDetailWorkspace.resolvedValue", { value1: feedbackCounts.resolved })],
+              ["historical", copy("submission:auto.submissionDetailWorkspace.historyValue", { value1: feedbackCounts.historical })],
+              ["all", copy("submission:auto.submissionDetailWorkspace.allValue", { value1: workspace.feedback.length })],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -1513,7 +1518,7 @@ function WorkspaceFeedback({
       {workspace.feedback.length === 0 ? (
         <section className="rounded-2xl border border-dashed border-slate-800 p-9 text-center">
           <MessageSquareText className="mx-auto h-8 w-8 text-slate-600" />
-          <h3 className="mt-4 font-medium text-white">审核员尚未提出意见</h3>
+          <h3 className="mt-4 font-medium text-white">{copy("submission:auto.submissionDetailWorkspace.theAuditorHasNotCommentedYet")}</h3>
         </section>
       ) : (
         <div className="grid min-h-[430px] gap-4 lg:grid-cols-[350px_minmax(0,1fr)]">
@@ -1528,28 +1533,28 @@ function WorkspaceFeedback({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-slate-500">
                     Revision {item.revision_number} ·{" "}
-                    {targetAreaLabels[item.target_area]}
+                    {localizedTargetAreaLabels[item.target_area]}
                   </span>
                   <Badge
                     variant="outline"
                     className={
-                      feedbackDispositionMeta[item.disposition].className
+                      localizedFeedbackDispositionMeta[item.disposition].className
                     }
                   >
-                    {feedbackDispositionMeta[item.disposition].label}
+                    {localizedFeedbackDispositionMeta[item.disposition].label}
                   </Badge>
                 </div>
                 <p className="mt-3 line-clamp-3 text-sm leading-6 text-slate-200">
                   {item.body}
                 </p>
                 <p className="mt-2 font-mono text-[11px] text-slate-600">
-                  {item.target_ref ?? "未指定文件"}
+                  {item.target_ref ?? copy("submission:auto.submissionDetailWorkspace.noFileSpecified")}
                 </p>
               </button>
             ))}
             {visible.length === 0 && (
               <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-500">
-                没有符合条件的意见
+                {copy("submission:auto.submissionDetailWorkspace.noCommentsMatchingTheCriteria")}
               </div>
             )}
           </div>
@@ -1558,7 +1563,7 @@ function WorkspaceFeedback({
               <div className="flex flex-wrap items-center gap-2">
                 <UserRound className="h-4 w-4 text-violet-300" />
                 <span className="text-xs text-slate-500">
-                  Market 审核员 · {formatDateTime(selected.created_at)} ·
+                  {copy("submission:auto.submissionDetailWorkspace.marketAuditor")} {formatDateTime(selected.created_at)} ·
                   Revision {selected.revision_number}
                 </span>
               </div>
@@ -1566,19 +1571,19 @@ function WorkspaceFeedback({
                 <Badge
                   variant="outline"
                   className={
-                    feedbackDispositionMeta[selected.disposition].className
+                    localizedFeedbackDispositionMeta[selected.disposition].className
                   }
                 >
-                  {feedbackDispositionMeta[selected.disposition].label}
+                  {localizedFeedbackDispositionMeta[selected.disposition].label}
                 </Badge>
                 <Badge
                   variant="outline"
-                  className={severityMeta[selected.severity].className}
+                  className={localizedSeverityMeta[selected.severity].className}
                 >
-                  {severityMeta[selected.severity].label}
+                  {localizedSeverityMeta[selected.severity].label}
                 </Badge>
                 <Badge variant="outline">
-                  {targetAreaLabels[selected.target_area]}
+                  {localizedTargetAreaLabels[selected.target_area]}
                 </Badge>
                 {selected.target_ref && (
                   <Badge variant="outline" className="font-mono">
@@ -1597,23 +1602,22 @@ function WorkspaceFeedback({
                       className="bg-violet-500 text-white hover:bg-violet-400"
                     >
                       <GitCommitHorizontal className="mr-2 h-4 w-4" />
-                      提交修复说明和新 Revision
+                      {copy("submission:auto.submissionDetailWorkspace.submitFixNotesAndNewRevision")}
                     </Button>
                     <p className="mt-2 text-xs text-slate-600">
-                      直接回复审核员的对话能力暂未开放；更新说明会随 Revision
-                      保留。
+                      {copy("submission:auto.submissionDetailWorkspace.theAbilityToDirectlyReplyToTheReviewer")}
                     </p>
                   </div>
                 )}
               {!selected.is_resolved && !selectedIsCurrentAction && (
                 <div className="mt-6 rounded-lg border border-slate-800 bg-slate-950/40 p-3 text-xs leading-5 text-slate-500">
                   {selected.disposition === "awaiting_recheck"
-                    ? `你已通过 Revision ${selected.superseded_by_revision ?? workspace.overview.current_revision} 提交修复；该意见正在等待后续复核，不再计入当前待办。`
+                    ? copy("submission:auto.submissionDetailWorkspace.youHaveSubmittedAFixThroughRevisionValue", { value1: selected.superseded_by_revision ?? workspace.overview.current_revision })
                     : !selectedIsCurrentReviewTarget
-                      ? "这是历史 Revision 或历史审核轮次的未解决记录，继续保留供追溯；当前不要求你再次提交版本。"
+                      ? copy("submission:auto.submissionDetailWorkspace.thisIsAnUnresolvedRecordOfHistoricalRevision")
                       : workspace.submission.status === "closed"
-                        ? "这是当前版本审核结论中保留的意见。该申请已经关闭，不能在这里继续提交 Revision；如需继续修改，请按最终结论准备后续申请。"
-                        : "这是当前审核轮次的记录，但现在没有要求你提交新版本；请等待审核员确认或更新处理状态。"}
+                        ? copy("submission:auto.submissionDetailWorkspace.thisIsAnOpinionRetainedInTheReview")
+                        : copy("submission:auto.submissionDetailWorkspace.thisIsARecordForTheCurrentReview")}
                 </div>
               )}
             </section>
@@ -1664,7 +1668,7 @@ function WorkspaceRevisions({
   });
   async function submitRevision() {
     if (!revisionValidation.canSubmit) {
-      setError(revisionValidation.issues[0] ?? "请检查 Revision 信息");
+      setError(revisionValidation.issues[0] ?? copy("submission:auto.submissionDetailWorkspace.pleaseCheckRevisionInformation"));
       return;
     }
     setSubmitting(true);
@@ -1690,14 +1694,14 @@ function WorkspaceRevisions({
       await onUpdated();
       setFormOpen(false);
       setForm((value) => ({ ...value, note: "" }));
-      notifySuccess("新 Revision 已提交");
+      notifySuccess(copy("submission:auto.submissionDetailWorkspace.newRevisionSubmitted"));
     } catch (submitError) {
       refreshAfterConflict = normalizeError(submitError).status === 409;
-      setError(getErrorMessage(submitError, "提交更新失败"));
+      setError(getErrorMessage(submitError, copy("submission:auto.submissionDetailWorkspace.failedToSubmitUpdate")));
       reportError(submitError, {
-        title: refreshAfterConflict ? "申请状态已变化" : "提交申请更新失败",
+        title: refreshAfterConflict ? copy("submission:auto.submissionDetailWorkspace.applicationStatusHasChanged") : copy("submission:auto.submissionDetailWorkspace.failedToSubmitApplicationForUpdate"),
         userMessage: refreshAfterConflict
-          ? "已为你刷新到最新 Revision，请确认后重新提交。"
+          ? copy("submission:auto.submissionDetailWorkspace.itHasBeenRefreshedToTheLatestRevision")
           : undefined,
         context: {
           module: "submissionDetailWorkspace",
@@ -1717,16 +1721,16 @@ function WorkspaceRevisions({
       <section className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="text-xs font-medium uppercase tracking-[0.18em] text-blue-300">
-            修复过程留在同一个申请中
+            {copy("submission:auto.submissionDetailWorkspace.theRepairProcessRemainsInTheSameApplication")}
           </div>
-          <h2 className="mt-2 text-2xl font-semibold text-white">版本更新</h2>
+          <h2 className="mt-2 text-2xl font-semibold text-white">{copy("submission:auto.submissionDetailWorkspace.versionUpdate")}</h2>
           <p className="mt-2 text-sm text-slate-500">
-            每个 Revision 锁定一个 commit，审核意见和处理结果继续保留。
+            {copy("submission:auto.submissionDetailWorkspace.eachRevisionLocksOneCommitAndReviewComments")}
           </p>
         </div>
         {workspace.submission.status !== "closed" && (
           <Button onClick={() => setFormOpen((value) => !value)}>
-            {formOpen ? "收起提交表单" : "提交新 Revision"}
+            {formOpen ? copy("submission:auto.submissionDetailWorkspace.closeSubmissionForm") : copy("submission:auto.submissionDetailWorkspace.submitNewRevision")}
           </Button>
         )}
       </section>
@@ -1741,38 +1745,37 @@ function WorkspaceRevisions({
             <ol className="mb-5 grid gap-2 text-xs text-slate-400 sm:grid-cols-3">
               <li className="rounded-lg border border-slate-800 bg-slate-950/30 p-3">
                 <span className="mr-2 text-blue-300">1</span>
-                本地修复并运行项目检查
+                {copy("submission:auto.submissionDetailWorkspace.repairLocallyAndRunProjectCheck")}
               </li>
               <li className="rounded-lg border border-slate-800 bg-slate-950/30 p-3">
                 <span className="mr-2 text-blue-300">2</span>
-                commit 并 push 到远端仓库
+                {copy("submission:auto.submissionDetailWorkspace.commitAndPushToTheRemoteRepository")}
               </li>
               <li className="rounded-lg border border-slate-800 bg-slate-950/30 p-3">
                 <span className="mr-2 text-blue-300">3</span>
-                填入新的完整 SHA 并提交
+                {copy("submission:auto.submissionDetailWorkspace.fillInTheNewCompleteShaAndSubmit")}
               </li>
             </ol>
           ) : (
             <div className="mb-5 rounded-lg border border-slate-800 bg-slate-950/30 p-3 text-xs leading-5 text-slate-400">
-              可以只更新简介或开源协议；纯投稿信息更新会沿用当前
-              commit，且不会重新触发自动检查。
+              {copy("submission:auto.submissionDetailWorkspace.youCanOnlyUpdateTheIntroductionOrOpen")}
             </div>
           )}
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="workspace-revision-note">修复说明</Label>
+              <Label htmlFor="workspace-revision-note">{copy("submission:auto.submissionDetailWorkspace.repairInstructions")}</Label>
               <Textarea
                 id="workspace-revision-note"
                 value={form.note}
                 onChange={(event) =>
                   setForm((value) => ({ ...value, note: event.target.value }))
                 }
-                placeholder="说明处理了哪些检查问题和审核意见"
+                placeholder={copy("submission:auto.submissionDetailWorkspace.explainWhichInspectionIssuesAndAuditCommentsWere")}
                 className="min-h-20 border-slate-700 bg-slate-950/50"
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="workspace-revision-ref">分支或标签</Label>
+              <Label htmlFor="workspace-revision-ref">{copy("submission:auto.submissionDetailWorkspace.branchOrTag")}</Label>
               <Input
                 id="workspace-revision-ref"
                 value={form.submitted_ref}
@@ -1787,7 +1790,7 @@ function WorkspaceRevisions({
             </div>
             <div className="space-y-2">
               <Label htmlFor="workspace-revision-commit">
-                commit（代码更新时填写新 SHA）
+                {copy("submission:auto.submissionDetailWorkspace.commitFillInTheNewShaWhenThe")}
               </Label>
               <Input
                 id="workspace-revision-commit"
@@ -1804,11 +1807,11 @@ function WorkspaceRevisions({
           </div>
           <details className="mt-4 rounded-lg border border-slate-800 bg-slate-950/30 p-4">
             <summary className="cursor-pointer text-sm text-slate-400">
-              同时更新简介或开源协议
+              {copy("submission:auto.submissionDetailWorkspace.alsoUpdateTheIntroductionOrOpenSourceAgreement")}
             </summary>
             <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_220px]">
               <div className="space-y-2">
-                <Label htmlFor="workspace-revision-description">插件简介</Label>
+                <Label htmlFor="workspace-revision-description">{copy("submission:auto.submissionDetailWorkspace.plugInIntroduction")}</Label>
                 <Textarea
                   id="workspace-revision-description"
                   value={form.description}
@@ -1822,7 +1825,7 @@ function WorkspaceRevisions({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="workspace-revision-license">开源协议</Label>
+                <Label htmlFor="workspace-revision-license">{copy("submission:auto.submissionDetailWorkspace.openSourceAgreement")}</Label>
                 <Input
                   id="workspace-revision-license"
                   value={form.license_name}
@@ -1832,7 +1835,7 @@ function WorkspaceRevisions({
                       license_name: event.target.value,
                     }))
                   }
-                  placeholder="例如 MIT"
+                  placeholder={copy("submission:auto.submissionDetailWorkspace.forExampleMit")}
                   className="border-slate-700 bg-slate-950/50"
                 />
               </div>
@@ -1850,7 +1853,7 @@ function WorkspaceRevisions({
               disabled={submitting || !revisionValidation.canSubmit}
               onClick={() => void submitRevision()}
             >
-              {submitting ? "提交中…" : "确认提交新 Revision"}
+              {submitting ? copy("submission:auto.submissionDetailWorkspace.submitting") : copy("submission:auto.submissionDetailWorkspace.confirmSubmissionOfNewRevision")}
             </Button>
           </div>
         </section>
@@ -1869,11 +1872,11 @@ function WorkspaceRevisions({
                 <div className="min-w-0">
                   <h3 className="font-medium text-white">
                     Revision {revision.snapshot.revision_number}
-                    {index === 0 ? " · 当前审核版本" : ""}
+                    {index === 0 ? copy("submission:auto.submissionDetailWorkspace.currentReviewVersion") : ""}
                   </h3>
                   <div className="mt-1 flex min-w-0 items-center gap-1">
                     <p className="min-w-0 break-all font-mono text-xs text-slate-500">
-                      {revision.snapshot.resolved_commit ?? "未锁定 commit"}
+                      {revision.snapshot.resolved_commit ?? copy("submission:auto.submissionDetailWorkspace.unlockedCommit")}
                     </p>
                     {revision.snapshot.resolved_commit && (
                       <button
@@ -1881,12 +1884,12 @@ function WorkspaceRevisions({
                         onClick={() =>
                           void copyText(
                             revision.snapshot.resolved_commit ?? "",
-                            `已复制 Revision ${revision.snapshot.revision_number} commit`,
+                            copy("submission:auto.submissionDetailWorkspace.copiedRevisionValueCommit", { value1: revision.snapshot.revision_number }),
                           )
                         }
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-800 hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60"
-                        aria-label={`复制 Revision ${revision.snapshot.revision_number} commit`}
-                        title="复制 commit"
+                        aria-label={copy("submission:auto.submissionDetailWorkspace.copyRevisionValueCommit", { value1: revision.snapshot.revision_number })}
+                        title={copy("submission:auto.submissionDetailWorkspace.copyCommit")}
                       >
                         <Copy className="h-3.5 w-3.5" />
                       </button>
@@ -1902,8 +1905,8 @@ function WorkspaceRevisions({
                           href={revision.snapshot.commit_url}
                           target="_blank"
                           rel="noreferrer"
-                          aria-label={`打开 Revision ${revision.snapshot.revision_number} commit`}
-                          title="打开 commit"
+                          aria-label={copy("submission:auto.submissionDetailWorkspace.openRevisionValueCommit", { value1: revision.snapshot.revision_number })}
+                          title={copy("submission:auto.submissionDetailWorkspace.openCommit")}
                         >
                           <ExternalLink className="h-3.5 w-3.5" />
                         </a>
@@ -1915,7 +1918,7 @@ function WorkspaceRevisions({
               <div className="flex gap-2">
                 {revision.review_status && (
                   <Badge variant="outline">
-                    {revision.review_status === "open" ? "审核中" : "已结束"}
+                    {revision.review_status === "open" ? copy("submission:auto.submissionDetailWorkspace.underReview") : copy("submission:auto.submissionDetailWorkspace.ended")}
                   </Badge>
                 )}
                 {revision.unresolved_feedback_count > 0 && (
@@ -1923,23 +1926,23 @@ function WorkspaceRevisions({
                     variant="outline"
                     className="border-amber-400/30 text-amber-200"
                   >
-                    {revision.unresolved_feedback_count} 项未解决
+                    {revision.unresolved_feedback_count} {copy("submission:auto.submissionDetailWorkspace.itemUnresolved")}
                   </Badge>
                 )}
               </div>
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <WorkspaceFact
-                label="提交 ref"
+                label={copy("submission:auto.submissionDetailWorkspace.submitRef")}
                 value={revision.snapshot.submitted_ref}
                 mono
               />
               <WorkspaceFact
-                label="提交时间"
+                label={copy("submission:auto.submissionDetailWorkspace.submissionTime")}
                 value={formatDateTime(revision.snapshot.created_at)}
               />
               <WorkspaceFact
-                label="审核结论"
+                label={copy("submission:auto.submissionDetailWorkspace.auditConclusion")}
                 value={decisionLabel(revision.decision)}
               />
             </div>
@@ -1978,13 +1981,13 @@ function WorkspaceActivity({
     <div className="space-y-5">
       <section>
         <div className="text-xs font-medium uppercase tracking-[0.18em] text-slate-500">
-          用于追溯和排障，不冒充开发任务
+          {copy("submission:auto.submissionDetailWorkspace.usedForTracingAndTroubleshootingWithoutPretendingTo")}
         </div>
-        <h2 className="mt-2 text-2xl font-semibold text-white">活动记录</h2>
+        <h2 className="mt-2 text-2xl font-semibold text-white">{copy("submission:auto.submissionDetailWorkspace.activityRecord")}</h2>
         <p className="mt-2 text-sm text-slate-500">
-          原始事件由 Market 完整保留；重复且结果未变化的事件按规则合并。
+          {copy("submission:auto.submissionDetailWorkspace.theOriginalEventsAreKeptIntactByThe")}
           {workspace.activity.has_more &&
-            ` 当前展示最近 ${workspace.activity.raw_count} 条。`}
+            copy("submission:auto.submissionDetailWorkspace.currentlyShowingTheLatestValueItems", { value1: workspace.activity.raw_count })}
         </p>
       </section>
       <div className="space-y-3 rounded-xl border border-slate-800 bg-[#151524] p-3">
@@ -1993,17 +1996,17 @@ function WorkspaceActivity({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索描述、commit、Revision 或操作人"
+            placeholder={copy("submission:auto.submissionDetailWorkspace.searchForDescriptionCommitRevisionOrOperator")}
             className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-600"
           />
         </label>
         <div className="flex flex-wrap gap-1">
           {(
             [
-              ["important", "重要变化"],
-              ["mine", "与我有关"],
-              ["system", "系统排障"],
-              ["all", workspace.activity.has_more ? "本页全部" : "全部记录"],
+              ["important", copy("submission:auto.submissionDetailWorkspace.importantChanges")],
+              ["mine", copy("submission:auto.submissionDetailWorkspace.relatedToMe")],
+              ["system", copy("submission:auto.submissionDetailWorkspace.systemTroubleshooting")],
+              ["all", workspace.activity.has_more ? copy("submission:auto.submissionDetailWorkspace.allOnThisPage") : copy("submission:auto.submissionDetailWorkspace.allRecords")],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -2019,17 +2022,17 @@ function WorkspaceActivity({
       </div>
       <div className="rounded-xl border border-slate-800 bg-[#131320]">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3 text-xs text-slate-500">
-          <span>显示 {groups.length} 组记录</span>
+          <span>{copy("submission:auto.submissionDetailWorkspace.show")} {groups.length} {copy("submission:auto.submissionDetailWorkspace.groupRecord")}</span>
           <span>
-            底层原始事件 {workspace.activity.raw_count} /{" "}
-            {workspace.activity.total_raw_count} 条
+            {copy("submission:auto.submissionDetailWorkspace.underlyingRawEvent")} {workspace.activity.raw_count} /{" "}
+            {workspace.activity.total_raw_count} {copy("submission:auto.submissionDetailWorkspace.strip")}
           </span>
         </div>
         {workspace.activity.has_more && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/20 bg-amber-500/[0.04] px-4 py-3 text-xs leading-5 text-amber-200/80">
             <span>
-              更早记录尚未载入，因此当前搜索和过滤只覆盖已加载的{" "}
-              {workspace.activity.raw_count} 条；完整历史仍保存在 Market。
+              {copy("submission:auto.submissionDetailWorkspace.olderRecordsHaveNotYetBeenLoadedSo")}{" "}
+              {workspace.activity.raw_count} {copy("submission:auto.submissionDetailWorkspace.articleTheCompleteHistoryRemainsInMarket")}
             </span>
             <button
               type="button"
@@ -2037,7 +2040,7 @@ function WorkspaceActivity({
               onClick={onLoadOlder}
               className="shrink-0 rounded-lg border border-amber-400/20 px-3 py-1.5 font-medium text-amber-100 transition hover:bg-amber-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60 disabled:cursor-wait disabled:opacity-60"
             >
-              {loadingOlder ? "正在加载…" : "加载更早记录"}
+              {loadingOlder ? copy("submission:auto.submissionDetailWorkspace.loading2") : copy("submission:auto.submissionDetailWorkspace.loadOlderRecords")}
             </button>
           </div>
         )}
@@ -2049,12 +2052,12 @@ function WorkspaceActivity({
           >
             <span>
               <span className="text-blue-300">
-                {foldedCount} 条技术活动已弱化
+                {foldedCount} {copy("submission:auto.submissionDetailWorkspace.technicalActivitiesHaveWeakened")}
               </span>
-              ，它们没有单独形成开发任务
+              {copy("submission:auto.submissionDetailWorkspace.theyDoNotFormSeparateDevelopmentTasks")}
             </span>
             <span className="flex items-center gap-1 text-blue-300">
-              查看
+              {copy("submission:auto.submissionDetailWorkspace.check")}
               <ChevronRight className="h-3.5 w-3.5" />
             </span>
           </button>
@@ -2085,12 +2088,12 @@ function WorkspaceActivity({
                     <div>
                       <h3 className="text-sm font-medium text-slate-100">
                         {presentation.title}
-                        {group.raw_count > 1 ? `（${group.raw_count} 次）` : ""}
+                        {group.raw_count > 1 ? copy("submission:auto.submissionDetailWorkspace.valueTimes", { value1: group.raw_count }) : ""}
                       </h3>
                       <p className="mt-1 text-xs leading-5 text-slate-500">
                         {presentation.description ??
                           presentation.nextActorLabel ??
-                          "状态已记录"}
+                          copy("submission:auto.submissionDetailWorkspace.statusHasBeenRecorded")}
                       </p>
                     </div>
                     <time className="font-mono text-[11px] text-slate-600">
@@ -2115,8 +2118,8 @@ function WorkspaceActivity({
                         <ChevronDown className="h-3.5 w-3.5" />
                       )}
                       {isExpanded
-                        ? "收起原始事件"
-                        : `展开 ${group.raw_count} 条原始事件`}
+                        ? copy("submission:auto.submissionDetailWorkspace.collapseOriginalEvent")
+                        : copy("submission:auto.submissionDetailWorkspace.expandValueRawEvents", { value1: group.raw_count })}
                     </button>
                   )}
                   {isExpanded && (
@@ -2141,17 +2144,17 @@ function WorkspaceActivity({
                             <p className="mt-1 leading-5">
                               {raw.detail ??
                                 rawPresentation.description ??
-                                "状态已记录"}
+                                copy("submission:auto.submissionDetailWorkspace.statusHasBeenRecorded")}
                             </p>
                             <div className="mt-1 flex flex-wrap gap-x-3 font-mono text-slate-600">
                               <span>{raw.id}</span>
                               {raw.check_id && <span>{raw.check_id}</span>}
-                              {raw.outcome && <span>结果 {raw.outcome}</span>}
+                              {raw.outcome && <span>{copy("submission:auto.submissionDetailWorkspace.result")} {raw.outcome}</span>}
                               {raw.finding_count != null && (
-                                <span>{raw.finding_count} 项发现</span>
+                                <span>{raw.finding_count} {copy("submission:auto.submissionDetailWorkspace.discoveries")}</span>
                               )}
                               {raw.next_actor && (
-                                <span>下一方 {raw.next_actor}</span>
+                                <span>{copy("submission:auto.submissionDetailWorkspace.nextParty")} {raw.next_actor}</span>
                               )}
                             </div>
                             {Object.keys(raw.metadata).length > 0 && (
@@ -2171,7 +2174,7 @@ function WorkspaceActivity({
         })}
         {groups.length === 0 && (
           <div className="p-10 text-center text-sm text-slate-500">
-            没有符合当前过滤条件的记录
+            {copy("submission:auto.submissionDetailWorkspace.thereAreNoRecordsMatchingTheCurrentFilter")}
           </div>
         )}
       </div>

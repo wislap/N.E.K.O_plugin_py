@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ZoneCard } from '@/components/ZoneCard';
@@ -24,7 +25,7 @@ export function ZonesSection() {
       })
       .catch((error) => {
         logError(error, {
-          title: '首页分区加载失败',
+          title: copy("catalog:auto.zonesSection.homePagePartitionLoadingFailed"),
           severity: 'warn',
           context: {
             module: 'home',
@@ -47,10 +48,10 @@ export function ZonesSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center mb-12">
           <h2 className="text-3xl font-bold text-white mb-4">
-            浏览分区
+            {copy("catalog:auto.zonesSection.browsePartitions")}
           </h2>
           <p className="text-slate-400 max-w-2xl mx-auto">
-            按功能分区浏览插件，快速找到你需要的功能
+            {copy("catalog:auto.zonesSection.browsePlugInsByFunctionalAreaToQuickly")}
           </p>
         </div>
 

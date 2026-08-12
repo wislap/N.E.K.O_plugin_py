@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -81,21 +82,21 @@ def _bad_request(error: ValueError) -> HTTPException:
 async def _require_submission(db: AsyncSession, submission_id: int):
     submission = await service.get_submission(db, submission_id)
     if not submission:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.submissions.submitApplicationDoesNotExist3'))
     return submission
 
 
 async def _require_case(db: AsyncSession, case_id: int):
     review_case = await service.get_case(db, case_id)
     if not review_case:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="审核案件不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.submission_review_service.theReviewCaseDoesNotExist2'))
     return review_case
 
 
 async def _require_comment(db: AsyncSession, comment_id: int):
     comment = await service.get_comment(db, comment_id)
     if not comment:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="审核评论不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review.moderationCommentDoesNotExist'))
     return comment
 
 
@@ -125,12 +126,12 @@ async def list_review_submissions(
     if responsibility is not None and scope != ReviewSubmissionScope.OPEN:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="responsibility 仅适用于开放审核队列",
+            detail=tr('api.auto.review.responsibilityOnlyAppliesToOpenReviewQueues'),
         )
     if terminal_kind is not None and scope != ReviewSubmissionScope.ARCHIVE:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="terminal_kind 仅适用于审核归档",
+            detail=tr('api.auto.review.terminalKindOnlyAppliesToAuditArchives'),
         )
     result = await service.list_submissions(
         db,
@@ -160,7 +161,7 @@ async def get_admin_submission_detail(
 ):
     submission, events = await service.get_submission_with_events(db, submission_id)
     if not submission:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="提交申请不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.submissions.submitApplicationDoesNotExist3'))
     setattr(submission, "events", events)
     return (await service.enrich_submissions_with_progress(db, [submission]))[0]
 
@@ -259,7 +260,7 @@ async def get_snapshot_review_evidence(
         snapshot_id=snapshot_id,
     )
     if snapshot is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
     runs = await review_evidence_service.list_for_snapshot(db, snapshot.id)
     return ReviewEvidenceCollection(
         snapshot_id=snapshot.id,
@@ -284,7 +285,7 @@ async def get_snapshot_review_finding_diff(
         snapshot_id=snapshot_id,
     )
     if comparison is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
     return comparison
 
 
@@ -305,7 +306,7 @@ async def enqueue_snapshot_review_job(
         snapshot_id=snapshot_id,
     )
     if snapshot is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
     try:
         return await review_job_service.enqueue(
             db,
@@ -332,7 +333,7 @@ async def get_snapshot_review_check_matrix(
         snapshot_id=snapshot_id,
     )
     if snapshot is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
     return await review_check_matrix_service.evaluate(db, snapshot=snapshot)
 
 
@@ -354,7 +355,7 @@ async def enqueue_snapshot_check_job(
         snapshot_id=snapshot_id,
     )
     if snapshot is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
     try:
         return await review_job_service.enqueue(
             db,
@@ -382,7 +383,7 @@ async def list_snapshot_review_jobs(
         snapshot_id=snapshot_id,
     )
     if snapshot is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="投稿快照不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.review_approval_policy.contributionSnapshotDoesNotExist'))
     return await review_job_service.list_for_snapshot(db, snapshot.id)
 
 

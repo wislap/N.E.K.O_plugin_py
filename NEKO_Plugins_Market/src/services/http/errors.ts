@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 export class ApiError extends Error {
   status: number;
   path: string;
@@ -25,8 +26,19 @@ export class ApiError extends Error {
   }
 }
 
+export function createNetworkApiError(
+  cause: unknown,
+  options: { path: string; method: string; requestId: string },
+) {
+  return new ApiError(copy("common:errors.networkUnavailable"), {
+    ...options,
+    status: 0,
+    detail: cause,
+  });
+}
+
 export async function parseErrorResponse(response: Response) {
-  let message = `请求失败：${response.status}`;
+  let message = copy("catalog:auto.errors.requestFailedValue", { value1: response.status });
   let responseBody: unknown;
   let detail: unknown;
 

@@ -1,4 +1,4 @@
-import { adminModules } from "@/lib/adminModules";
+import { getAdminModules } from "@/lib/adminModules";
 import type { AdminModule } from "@/lib/adminModules";
 import { request } from "@/services/http/client";
 import type { UserPermissions } from "./types";
@@ -25,7 +25,7 @@ export function hasAnyAdminAccess(permissionState: UserPermissions | null) {
   if (!permissionState) {
     return false;
   }
-  return flattenModules(adminModules).some((module) => (
+  return flattenModules(getAdminModules()).some((module) => (
     typeof module.permission === "string"
       && canAccessAdminPermission(permissionState, module.permission)
   ));

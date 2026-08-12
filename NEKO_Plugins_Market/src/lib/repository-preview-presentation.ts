@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 export interface RepositoryPreviewFields {
   plugin_name?: string | null;
   description?: string | null;
@@ -49,26 +50,26 @@ export function repositoryWorkflowPresentation(
     case "available":
       return {
         tone: "success" as const,
-        title: "已检测到标准 Verify CI",
-        description: "审核时会读取当前 commit 的 GitHub Actions 结果作为增强证据。",
+        title: copy("review:auto.repositoryPreviewPresentation.standardVerifyCiDetected"),
+        description: copy("review:auto.repositoryPreviewPresentation.duringTheReviewTheGithubActionsResultsOf"),
       };
     case "missing":
       return {
         tone: "neutral" as const,
-        title: "未检测到标准 Verify CI",
-        description: "这不影响投稿；审核流程会自动降级为人工审核。",
+        title: copy("review:auto.repositoryPreviewPresentation.standardVerifyCiNotDetected"),
+        description: copy("review:auto.repositoryPreviewPresentation.thisDoesNotAffectSubmissionsTheReviewProcess"),
       };
     case "disabled":
       return {
         tone: "warning" as const,
-        title: "标准 Verify CI 当前未启用",
-        description: "这不影响投稿；启用前会按人工审核流程处理。",
+        title: copy("review:auto.repositoryPreviewPresentation.standardVerifyCiIsNotCurrentlyEnabled"),
+        description: copy("review:auto.repositoryPreviewPresentation.thisDoesNotAffectSubmissionsTheyWillBe"),
       };
     default:
       return {
         tone: "warning" as const,
-        title: "暂时无法确认 Verify CI 状态",
-        description: "可以继续手动填写和投稿，审核时会再次读取。",
+        title: copy("review:auto.repositoryPreviewPresentation.unableToConfirmVerifyCiStatusAtThe"),
+        description: copy("review:auto.repositoryPreviewPresentation.youCanContinueToFillInAndSubmit"),
       };
   }
 }

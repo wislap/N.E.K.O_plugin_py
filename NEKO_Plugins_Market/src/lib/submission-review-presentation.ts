@@ -1,3 +1,4 @@
+import { copy, currentLocale } from "../i18n/index.js";
 import { ApiError } from "../services/http/errors.js";
 import type { SubmissionReviewProgress } from "./review-progress.js";
 
@@ -32,12 +33,14 @@ export interface VerificationCheckPresentationInput {
   diagnostic_message?: string | null;
 }
 
-const actorLabels: Record<SubmissionReviewProgress["next_actor"], string> = {
-  author: "需要你处理",
-  system: "系统处理中",
-  reviewer: "等待审核员",
-  none: "无需处理",
-};
+function actorLabel(actor: SubmissionReviewProgress["next_actor"]) {
+  return {
+    author: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
+    system: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
+    reviewer: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
+    none: copy("review:auto.submissionReviewPresentation.noProcessingRequired"),
+  }[actor];
+}
 
 const degradedVerificationDiagnostics = new Set([
   "workflow_missing",
@@ -48,11 +51,11 @@ const degradedVerificationDiagnostics = new Set([
 function verificationConclusionLabel(
   conclusion: VerificationCheckPresentationInput["conclusion"],
 ) {
-  if (conclusion === "passed") return "通过";
-  if (conclusion === "failed") return "未通过";
-  if (conclusion === "error") return "运行异常";
-  if (conclusion === "waived") return "已豁免";
-  if (conclusion === "stale") return "结果已过期";
+  if (conclusion === "passed") return copy("review:auto.submissionReviewPresentation.pass");
+  if (conclusion === "failed") return copy("review:auto.submissionReviewPresentation.failed");
+  if (conclusion === "error") return copy("review:auto.submissionReviewPresentation.abnormalOperation");
+  if (conclusion === "waived") return copy("review:auto.submissionReviewPresentation.exempted");
+  if (conclusion === "stale") return copy("review:auto.submissionReviewPresentation.resultsHaveExpired");
   return null;
 }
 
@@ -100,30 +103,30 @@ export function presentSubmissionReviewProgress(
   const guidance = (() => {
     if (diagnostic) return diagnostic.guidance;
     if (awaitsInitialVerificationRead) {
-      return "标准 Verify CI 是可选增强。请在下方读取当前 commit 的验证状态；若仓库未接入或没有运行结果，申请会降级为人工审核。";
+      return copy("review:auto.submissionReviewPresentation.standardVerifyCiIsAnOptionalEnhancementPlease");
     }
     if (progress.phase === "author_action") {
-      return "请按下方检查项修复代码并 push 新 commit，然后在本申请中提交更新；不要重新创建申请。";
+      return copy("review:auto.submissionReviewPresentation.pleaseClickTheCheckboxBelowToFixThe");
     }
     if (progress.phase === "system_attention") {
-      return "验证状态异常时无需盲目修改代码；请按下方 GitHub Actions 验证卡片标注的责任归属处理。";
+      return copy("review:auto.submissionReviewPresentation.thereIsNoNeedToBlindlyModifyThe");
     }
     if (isRechecking) {
-      return `Market 正在重新读取当前 commit 的 GitHub Actions 验证状态；上次结果为${previousConclusion}，读取完成前会继续保留。你无需重复点击。`;
+      return copy("review:auto.submissionReviewPresentation.marketIsReReadingTheGithubActionsVerification", { value1: previousConclusion });
     }
     if (progress.phase === "checking") {
-      return "Market 正在读取当前 commit 的 GitHub Actions 验证状态，你暂时无需操作。";
+      return copy("review:auto.submissionReviewPresentation.theMarketIsReadingTheGithubActionsVerification");
     }
     if (progress.phase === "awaiting_human") {
-      return "GitHub Actions 验证已通过，正在等待审核员接手人工审核。";
+      return copy("review:auto.submissionReviewPresentation.githubActionsVerificationHasPassedAndIsWaiting");
     }
     if (progress.phase === "degraded_review") {
-      return "当前申请没有标准 GitHub Actions 验证背书，将由审核员继续人工核对。";
+      return copy("review:auto.submissionReviewPresentation.theCurrentApplicationDoesNotHaveTheStandard");
     }
     if (progress.phase === "human_review") {
       return progress.next_actor === "author"
-        ? "请处理人工审核意见，完成后在本申请中提交更新。"
-        : "审核员正在处理当前申请，请留意后续意见。";
+        ? copy("review:auto.submissionReviewPresentation.pleaseProcessManualReviewCommentsAndSubmitAn")
+        : copy("review:auto.submissionReviewPresentation.theAuditorIsProcessingTheCurrentApplicationPlease");
     }
     return progress.description;
   })();
@@ -131,22 +134,22 @@ export function presentSubmissionReviewProgress(
   return {
     title: diagnostic?.reviewTitle
       ?? (awaitsInitialVerificationRead
-        ? "等待读取仓库验证状态"
+        ? copy("review:auto.submissionReviewPresentation.waitingToReadWarehouseVerificationStatus")
         : isRechecking
-          ? "正在重新读取 GitHub 验证状态"
+          ? copy("review:auto.submissionReviewPresentation.rereadingGithubVerificationStatus")
           : progress.title),
     description: diagnostic?.guidance
       ?? (awaitsInitialVerificationRead
-        ? "当前 commit 尚未读取验证状态；标准 GitHub Actions 不是投稿前提。"
+        ? copy("review:auto.submissionReviewPresentation.theCurrentCommitHasNotYetReadThe")
         : isRechecking
-          ? `Market 正在重新读取当前 commit；上次${previousConclusion}结果暂时保留。`
+          ? copy("review:auto.submissionReviewPresentation.marketIsReReadingTheCurrentCommitThe", { value1: previousConclusion })
           : progress.description),
     actorLabel: diagnostic?.progressActorLabel
       ?? (awaitsInitialVerificationRead
-        ? "等待状态读取"
+        ? copy("review:auto.submissionReviewPresentation.waitingForStatusRead")
         : progress.phase === "system_attention"
-          ? "需要平台处理"
-          : actorLabels[progress.next_actor]),
+          ? copy("review:auto.submissionReviewPresentation.requiresPlatformProcessing")
+          : actorLabel(progress.next_actor)),
     action: progress.phase === "author_action" || (
       progress.phase === "human_review" && progress.next_actor === "author"
     ) ? "submit_revision" as const : "none" as const,
@@ -195,8 +198,8 @@ export function githubActionsUrl(repositoryUrl: string) {
 
 function retryTimeLabel(value: string) {
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "稍后";
-  return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (Number.isNaN(parsed.getTime())) return copy("review:auto.submissionReviewPresentation.later");
+  return parsed.toLocaleTimeString(currentLocale(), { hour: "2-digit", minute: "2-digit" });
 }
 
 type VerificationGuidance = {
@@ -247,141 +250,154 @@ jobs:
       neko-ref: main`;
 }
 
-const diagnosticGuidance: Record<string, VerificationGuidance> = {
+let diagnosticGuidanceCache: {
+  locale: ReturnType<typeof currentLocale>;
+  value: Record<string, VerificationGuidance>;
+} | null = null;
+
+function diagnosticGuidance(): Record<string, VerificationGuidance> {
+  const locale = currentLocale();
+  if (diagnosticGuidanceCache?.locale === locale) {
+    return diagnosticGuidanceCache.value;
+  }
+  const value: Record<string, VerificationGuidance> = {
   workflow_missing: {
-      reviewTitle: "未接入标准 GitHub Actions",
-      nextActorLabel: "下一步：审核员人工审核",
-      progressActorLabel: "等待审核员",
-      guidance: "标准 Verify CI 不是强制要求；当前申请将降级为人工审核，不具备 GitHub Actions 验证背书。作者后续仍可选择接入标准 Workflow。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.notConnectedToStandardGithubActions"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepManualReviewByAuditors"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
+      guidance: copy("review:auto.submissionReviewPresentation.standardVerifyCiIsNotMandatoryCurrentApplications"),
       diagnosticTone: "warning",
   },
   workflow_disabled: {
-      reviewTitle: "标准 GitHub Actions 未启用",
-      nextActorLabel: "下一步：审核员人工审核",
-      progressActorLabel: "等待审核员",
-      guidance: "标准 Verify CI 不是强制要求；当前申请将降级为人工审核，不具备 GitHub Actions 验证背书。作者后续仍可选择启用标准 Workflow。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.standardGithubActionsAreNotEnabled"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepManualReviewByAuditors"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
+      guidance: copy("review:auto.submissionReviewPresentation.standardVerifyCiIsNotMandatoryCurrentApplications2"),
       diagnosticTone: "warning",
   },
   workflow_not_run: {
-      reviewTitle: "当前 commit 未运行标准 GitHub Actions",
-      nextActorLabel: "下一步：审核员人工审核",
-      progressActorLabel: "等待审核员",
-      guidance: "标准 Verify CI 不是强制要求；读取等待结束后，当前申请将降级为人工审核，不具备 GitHub Actions 验证背书。作者仍可选择运行 Workflow 获得增强验证。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.theCurrentCommitIsNotRunningStandardGithub"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepManualReviewByAuditors"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
+      guidance: copy("review:auto.submissionReviewPresentation.standardVerifyCiIsNotMandatoryAfterThe"),
       diagnosticTone: "warning",
   },
   workflow_running: {
-      reviewTitle: "插件仓库 Verify CI 运行中",
-      nextActorLabel: "下一步：等待插件仓库 Verify CI",
-      progressActorLabel: "验证运行中",
-      guidance: "验证实际运行在插件仓库中，Market 会等待并读取可信结果。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.plugInRepositoryVerifyCiIsRunning"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepWaitingForThePluginRepositoryVerify"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.verificationRunning"),
+      guidance: copy("review:auto.submissionReviewPresentation.theVerificationActuallyRunsInThePlugIn"),
       diagnosticTone: "info",
   },
   workflow_failed: {
-      reviewTitle: "GitHub Actions 验证未通过",
-      nextActorLabel: "下一步：作者查看日志并修复",
-      progressActorLabel: "需要你处理",
-      guidance: "请打开 GitHub Actions 运行日志定位问题，修复后提交新的 commit 并更新本申请。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.githubActionsVerificationFailed"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepTheAuthorChecksTheLogAnd"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
+      guidance: copy("review:auto.submissionReviewPresentation.pleaseOpenTheGithubActionsRunLogTo"),
       diagnosticTone: "warning",
       actionSteps: [
-        "打开本次 Actions 运行，找到第一个失败步骤",
-        "修复 Ruff、依赖同步或 Release check 报告的问题",
-        "push 新 commit，并在本申请提交绑定新 commit 的 Revision",
+        copy("review:auto.submissionReviewPresentation.openThisActionsRunAndFindTheFirst"),
+        copy("review:auto.submissionReviewPresentation.fixIssuesReportedByRuffDependencySyncOr"),
+        copy("review:auto.submissionReviewPresentation.pushTheNewCommitAndSubmitTheRevision"),
       ],
   },
   workflow_not_standard: {
-      reviewTitle: "Actions 已运行，但不是 Market 标准验证",
-      nextActorLabel: "下一步：作者接入标准验证 job",
-      progressActorLabel: "需要你处理",
-      guidance: "当前 Actions 已运行，但它没有调用 N.E.K.O 标准验证器，因此没有可供 Market 校验的可信证据。请保留项目已有的自定义 jobs，并新增下方标准调用；如果某个 job 只是复制了标准验证器内部步骤，只替换那个 job。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.actionsRunButNotMarketStandardValidation"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepAuthorAccessStandardVerificationJob"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
+      guidance: copy("review:auto.submissionReviewPresentation.theCurrentActionsHaveBeenRunButIt"),
       diagnosticTone: "warning",
       actionSteps: [
-        "在现有 verify.yml 中新增或替换 market_verify job；保留已有自定义 jobs",
-        "push 新 commit，并等待 Verify N.E.K.O Plugin 运行完成",
-        "回到原申请提交绑定新 commit 的 Revision，再重新读取验证状态",
+        copy("review:auto.submissionReviewPresentation.addOrReplaceMarketVerifyJobInExisting"),
+        copy("review:auto.submissionReviewPresentation.pushTheNewCommitAndWaitForThe"),
+        copy("review:auto.submissionReviewPresentation.goBackToTheOriginalApplicationAndSubmit"),
       ],
       showWorkflowTemplate: true,
       refreshRequiresRevision: true,
   },
   workflow_evidence_missing: {
-      reviewTitle: "标准验证没有生成 Market 证据",
-      nextActorLabel: "下一步：作者重新接入并运行标准 Workflow",
-      progressActorLabel: "需要你处理",
-      guidance: "Actions 已结束，但运行产物中缺少 Market 所需的 evidence。请核对标准 market_verify job，同时保留项目已有的自定义 jobs，并为新 commit 重新运行。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.standardVerificationDoesNotGenerateMarketEvidence"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepTheAuthorReconnectsAndRunsThe"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
+      guidance: copy("review:auto.submissionReviewPresentation.actionsHaveBeenCompletedButTheEvidenceRequired"),
       diagnosticTone: "warning",
       actionSteps: [
-        "在现有 verify.yml 中新增或核对 market_verify job；保留已有自定义 jobs",
-        "push 新 commit，确认 Actions 中出现 Upload Market evidence 步骤",
-        "回到原申请提交绑定新 commit 的 Revision，再重新读取验证状态",
+        copy("review:auto.submissionReviewPresentation.addOrVerifyMarketVerifyJobInExisting"),
+        copy("review:auto.submissionReviewPresentation.pushTheNewCommitAndConfirmThatThe"),
+        copy("review:auto.submissionReviewPresentation.goBackToTheOriginalApplicationAndSubmit"),
       ],
       showWorkflowTemplate: true,
       refreshRequiresRevision: true,
   },
   workflow_evidence_invalid: {
-      reviewTitle: "Market 验证证据无效",
-      nextActorLabel: "下一步：作者用标准 Workflow 重新生成证据",
-      progressActorLabel: "需要你处理",
-      guidance: "Market 已找到 evidence，但文件格式或大小不符合可信证据契约。不要手工生成或修改 evidence，请让标准验证器重新生成。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.marketVerificationEvidenceIsInvalid"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepAuthorRegeneratesEvidenceUsingStandardWorkflow"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
+      guidance: copy("review:auto.submissionReviewPresentation.marketHasFoundEvidenceButTheFileFormat"),
       diagnosticTone: "warning",
       actionSteps: [
-        "用下方模板核对 market_verify job；不要删除其他自定义 jobs",
-        "push 新 commit，让标准 Workflow 重新生成 evidence",
-        "在原申请提交绑定新 commit 的 Revision，再重新读取验证状态",
+        copy("review:auto.submissionReviewPresentation.useTheTemplateBelowToVerifyTheMarket"),
+        copy("review:auto.submissionReviewPresentation.pushANewCommitAndLetTheStandard"),
+        copy("review:auto.submissionReviewPresentation.submitARevisionBoundToTheNewCommit"),
       ],
       showWorkflowTemplate: true,
       refreshRequiresRevision: true,
   },
   workflow_evidence_mismatch: {
-      reviewTitle: "验证证据不属于当前 commit",
-      nextActorLabel: "下一步：作者为当前 commit 重新运行标准 Workflow",
-      progressActorLabel: "需要你处理",
-      guidance: "Actions evidence 与本申请锁定的 commit、运行编号或标准验证器版本不一致。请不要复用旧产物，提交新 commit 后重新验证。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.theVerificationEvidenceDoesNotBelongToThe"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepTheAuthorRerunsTheStandardWorkflow"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
+      guidance: copy("review:auto.submissionReviewPresentation.actionsEvidenceIsInconsistentWithTheCommitRun"),
       diagnosticTone: "danger",
       actionSteps: [
-        "确认本申请显示的 commit 是你准备审核的版本",
-        "用标准 Workflow 为新 commit 生成新的 evidence",
-        "回到本申请重新读取仓库并提交 Revision",
+        copy("review:auto.submissionReviewPresentation.confirmThatTheCommitDisplayedInThisApplication"),
+        copy("review:auto.submissionReviewPresentation.useStandardWorkflowToGenerateNewEvidenceFor"),
+        copy("review:auto.submissionReviewPresentation.returnToThisApplicationToReReadThe"),
       ],
       showWorkflowTemplate: true,
       refreshRequiresRevision: true,
   },
   github_rate_limited: {
-      reviewTitle: "Market 正在处理 GitHub 验证状态",
-      nextActorLabel: "下一步：Market 自动重试",
-      progressActorLabel: "需要 Market 处理",
-      guidance: "这是 Market 读取 GitHub 状态时的临时问题，你无需修改插件代码。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.marketIsProcessingGithubVerificationStatus"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepMarketAutomaticallyRetries"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.thisIsATemporaryIssueWhenMarketReads"),
       diagnosticTone: "info",
       appendRetrySummary: true,
   },
   github_unavailable: {
-      reviewTitle: "Market 正在处理 GitHub 验证状态",
-      nextActorLabel: "下一步：Market 自动重试",
-      progressActorLabel: "需要 Market 处理",
-      guidance: "这是 Market 读取 GitHub 状态时的临时问题，你无需修改插件代码。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.marketIsProcessingGithubVerificationStatus"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepMarketAutomaticallyRetries"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.thisIsATemporaryIssueWhenMarketReads"),
       diagnosticTone: "info",
       appendRetrySummary: true,
   },
   github_request_rejected: {
-      reviewTitle: "GitHub 仓库访问被拒绝",
-      nextActorLabel: "下一步：确认仓库访问状态",
-      progressActorLabel: "需要确认仓库访问",
-      guidance: "请确认仓库可访问且 Actions 已启用；若设置无误，请联系 Market 管理员检查 GitHub 权限。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.githubRepositoryAccessDenied"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepConfirmWarehouseAccessStatus"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresConfirmationOfWarehouseAccess"),
+      guidance: copy("review:auto.submissionReviewPresentation.pleaseConfirmThatTheWarehouseIsAccessibleAnd"),
       diagnosticTone: "danger",
   },
   review_persistence_failed: {
-      reviewTitle: "Market 保存验证结果失败",
-      nextActorLabel: "下一步：Market 管理员处理",
-      progressActorLabel: "需要 Market 处理",
-      guidance: "GitHub 验证已经返回，但 Market 未能保存可信结果。这是平台问题，你无需修改插件代码。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.marketFailedToSaveVerificationResults"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepMarketAdministratorProcessing"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.githubVerificationHasReturnedButMarketFailedTo"),
       diagnosticTone: "danger",
   },
   verification_error: {
-      reviewTitle: "GitHub 验证状态异常",
-      nextActorLabel: "下一步：Market 管理员处理",
-      progressActorLabel: "需要 Market 处理",
-      guidance: "Market 未能读取可信验证结论，你无需盲目修改插件代码。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.githubVerificationStatusAbnormal"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepMarketAdministratorProcessing"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.theMarketFailedToReadTheCredibleVerification"),
       diagnosticTone: "danger",
   },
-};
+  };
+  diagnosticGuidanceCache = { locale, value };
+  return value;
+}
 
 function verificationGuidance(check: VerificationCheckPresentationInput): VerificationGuidance {
   if (
@@ -389,58 +405,59 @@ function verificationGuidance(check: VerificationCheckPresentationInput): Verifi
     && (check.execution_state === "queued" || check.execution_state === "running")
   ) {
     return {
-      reviewTitle: "等待仓库验证状态",
-      nextActorLabel: "下一步：等待 Market 完成状态读取",
-      progressActorLabel: "系统处理中",
-      guidance: "Market 正在等待当前 commit 的可选 Verify CI 结果；读取周期结束后如果仍无结果，将自动降级为人工审核。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.waitingForWarehouseVerificationStatus"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepWaitForMarketToFinishReading"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.theMarketIsWaitingForTheOptionalVerify"),
       diagnosticTone: "info",
     };
   }
-  if (check.diagnostic_code && diagnosticGuidance[check.diagnostic_code]) {
-    return diagnosticGuidance[check.diagnostic_code];
+  if (check.diagnostic_code) {
+    const guidance = diagnosticGuidance()[check.diagnostic_code];
+    if (guidance) return guidance;
   }
   if (check.execution_state === "queued" || check.execution_state === "running") {
     const previousConclusion = verificationConclusionLabel(check.conclusion);
     if (previousConclusion) {
       return {
-        reviewTitle: "正在重新读取 GitHub 验证状态",
-        nextActorLabel: "下一步：等待 Market 读取结果",
-        progressActorLabel: "系统处理中",
-        guidance: `Market 正在重新读取当前 commit；上次结果会保留为${previousConclusion}，直到新的可信结果写入。`,
+        reviewTitle: copy("review:auto.submissionReviewPresentation.rereadingGithubVerificationStatus"),
+        nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepWaitForMarketToReadThe"),
+        progressActorLabel: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
+        guidance: copy("review:auto.submissionReviewPresentation.marketIsReReadingTheCurrentCommitThe2", { value1: previousConclusion }),
         diagnosticTone: "info",
       };
     }
     return {
-      reviewTitle: "正在读取 GitHub 验证状态",
-      nextActorLabel: "下一步：等待 Market 读取结果",
-      progressActorLabel: "系统处理中",
-      guidance: "Market 正在读取当前 commit 的 GitHub Actions 验证状态，你暂时无需操作。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.readingGithubVerificationStatus"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepWaitForMarketToReadThe"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.theMarketIsReadingTheGithubActionsVerification"),
       diagnosticTone: "info",
     };
   }
   if (check.conclusion === "passed") {
     return {
-      reviewTitle: "GitHub Actions 验证已通过",
-      nextActorLabel: "下一步：等待审核员",
-      progressActorLabel: "等待审核员",
-      guidance: "当前 commit 的 GitHub Actions 验证证据已通过校验。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.githubActionsVerificationPassed"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepWaitForTheReviewer"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
+      guidance: copy("review:auto.submissionReviewPresentation.theGithubActionsVerificationEvidenceOfTheCurrent"),
       diagnosticTone: "info",
     };
   }
   if (check.conclusion === "failed") {
     return {
-      reviewTitle: "GitHub Actions 验证未通过",
-      nextActorLabel: "下一步：作者修复验证问题",
-      progressActorLabel: "需要你处理",
-      guidance: "请根据验证发现修复插件，提交新的 commit 后更新本申请。",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.githubActionsVerificationFailed"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepAuthorFixesValidationIssues"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
+      guidance: copy("review:auto.submissionReviewPresentation.pleaseFixThePlugInBasedOnThe"),
       diagnosticTone: "warning",
     };
   }
   return {
-    reviewTitle: "等待 GitHub Actions 验证",
-    nextActorLabel: "下一步：读取仓库验证状态",
-    progressActorLabel: "等待验证状态",
-    guidance: "Market 将读取插件仓库为当前 commit 生成的 GitHub Actions 验证证据。",
+    reviewTitle: copy("review:auto.submissionReviewPresentation.waitingForGithubActionsVerification"),
+    nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepReadTheWarehouseVerificationStatus"),
+    progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForVerificationStatus"),
+    guidance: copy("review:auto.submissionReviewPresentation.marketWillReadTheGithubActionsVerificationEvidence"),
     diagnosticTone: "info",
   };
 }
@@ -459,33 +476,33 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
     && check.execution_state === "queued"
     && check.next_retry_at
     && attemptCount
-    ? `正在等待可选 Verify CI，第 ${attemptCount}/${maxAttempts} 次读取；将在 ${retryTimeLabel(check.next_retry_at)} 再次读取，届时仍无结果会转人工审核。`
+    ? copy("review:auto.submissionReviewPresentation.waitingForOptionalVerifyCiValueValueTimes", { value1: attemptCount, value2: maxAttempts, value3: retryTimeLabel(check.next_retry_at) })
     : check.diagnostic_code === "workflow_not_run"
       && check.execution_state === "running"
       && attemptCount
-      ? `正在进行第 ${attemptCount}/${maxAttempts} 次状态读取；读取窗口结束后仍无结果会转人工审核。`
+      ? copy("review:auto.submissionReviewPresentation.theValueValueStatusReadingIsInProgress", { value1: attemptCount, value2: maxAttempts })
       : null;
   const retrySummary = check.execution_state === "queued" && check.next_retry_at && attemptCount
-    ? `平台将在 ${retryTimeLabel(check.next_retry_at)} 自动重试，已尝试 ${attemptCount}/${maxAttempts}；这属于平台运行问题，你无需修改代码。`
+    ? copy("review:auto.submissionReviewPresentation.thePlatformWillAutomaticallyRetryInValueAnd", { value1: retryTimeLabel(check.next_retry_at), value2: attemptCount, value3: maxAttempts })
     : check.execution_state === "running" && attemptCount > 1
-      ? `平台正在进行第 ${attemptCount}/${maxAttempts} 次自动重试，你暂时无需操作。`
+      ? copy("review:auto.submissionReviewPresentation.thePlatformIsUndergoingAutomaticRetryForThe", { value1: attemptCount, value2: maxAttempts })
       : null;
   const executionLabel = verificationDegraded
-    ? "状态已读取"
+    ? copy("review:auto.submissionReviewPresentation.statusRead")
     : previousConclusion && check.execution_state === "queued"
-      ? "重新读取排队中"
+      ? copy("review:auto.submissionReviewPresentation.queuedForReReading")
       : previousConclusion && check.execution_state === "running"
-        ? "重新读取中"
+        ? copy("review:auto.submissionReviewPresentation.rereading")
     : check.execution_state === "queued"
-    ? "排队中"
+    ? copy("review:auto.submissionReviewPresentation.queuing")
     : check.execution_state === "running"
-      ? "运行中"
-      : "空闲";
+      ? copy("review:auto.submissionReviewPresentation.running")
+      : copy("review:auto.submissionReviewPresentation.idle");
   const conclusionLabel = verificationDegraded
-    ? "未自动验证"
+    ? copy("review:auto.submissionReviewPresentation.notAutomaticallyVerified")
     : previousConclusion
-      ? `上次${previousConclusion}`
-      : currentConclusion ?? "尚无结论";
+      ? copy("review:auto.submissionReviewPresentation.lastTimeValue", { value1: previousConclusion })
+      : currentConclusion ?? copy("review:auto.submissionReviewPresentation.noConclusionYet");
   const tone = verificationDegraded
     ? "warning"
     : check.execution_state === "queued" || check.execution_state === "running"
@@ -499,7 +516,7 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
           : "neutral";
   const guidance = verificationGuidance(check);
   const recheckSummary = previousConclusion
-    ? `Market 正在重新读取当前 commit 的 GitHub Actions 验证状态；上次结果为${previousConclusion}。`
+    ? copy("review:auto.submissionReviewPresentation.marketIsRereadingTheGithubActionsValidationStatus", { value1: previousConclusion })
     : null;
   const diagnosticSummary = check.diagnostic_message
     ? workflowDiscoverySummary
@@ -510,7 +527,7 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
     : workflowDiscoverySummary ?? retrySummary;
 
   return {
-    label: check.check_id === "plugin.verify" ? "GitHub Actions 验证" : "自动检查",
+    label: check.check_id === "plugin.verify" ? copy("review:auto.reviewTimelinePresentation.githubActionsVerification") : copy("review:auto.submissionReviewPresentation.automaticCheck"),
     executionLabel,
     conclusionLabel,
     tone,
@@ -524,21 +541,21 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
       : null,
     refreshRequiresRevision: guidance.refreshRequiresRevision ?? false,
     findingSummary: verificationRequiresRevision(check.diagnostic_code)
-      ? "验证契约异常（不是代码扫描失败）"
-      : `${check.finding_count} 项发现`,
+      ? copy("review:auto.submissionReviewPresentation.verificationContractExceptionNotCodeScanFailure")
+      : copy("review:auto.submissionReviewPresentation.valueFound", { value1: check.finding_count }),
     diagnosticTone: guidance.diagnosticTone,
-    refreshLabel: check.conclusion == null ? "读取验证状态" : "重新读取验证状态",
+    refreshLabel: check.conclusion == null ? copy("review:auto.submissionReviewPresentation.readVerificationStatus") : copy("review:auto.submissionReviewPresentation.rereadVerificationStatus"),
     summary: diagnosticSummary ?? (isActive
-      ? recheckSummary ?? "Market 正在读取当前 commit 的 GitHub Actions 验证状态，你暂时无需操作。"
+      ? recheckSummary ?? copy("review:auto.submissionReviewPresentation.theMarketIsReadingTheGithubActionsVerification")
       : check.conclusion === "failed"
-        ? `发现 ${check.finding_count} 项问题，请查看下方明细并提交修复后的 commit。`
+        ? copy("review:auto.submissionReviewPresentation.foundValueIssuesPleaseCheckTheDetailsBelow", { value1: check.finding_count })
         : check.conclusion === "error" || check.conclusion === "stale"
-          ? "Market 未能读取可信验证结论，请按责任提示处理，无需盲目修改代码。"
+          ? copy("review:auto.submissionReviewPresentation.marketFailedToReadTheCredibleVerificationConclusion")
           : check.conclusion === "passed"
-            ? "当前 commit 已通过 GitHub Actions 验证。"
+            ? copy("review:auto.submissionReviewPresentation.theCurrentCommitHasBeenVerifiedByGithub")
             : check.conclusion === "waived"
-              ? "该结果已由审核员记录理由后豁免，原检查结果仍保留。"
-              : "尚未读取验证状态。标准 Verify CI 是可选增强；读取后若无结果，申请会降级为人工审核。"),
+              ? copy("review:auto.submissionReviewPresentation.thisResultHasBeenExemptedByTheAuditor")
+              : copy("review:auto.submissionReviewPresentation.verificationStatusHasNotBeenReadYetStandard")),
   } as const;
 }
 
@@ -562,30 +579,32 @@ export function duplicateSubmissionTarget(error: unknown) {
     : null;
 }
 
-export const submissionPreparationCopy = {
-  intro: "准备一个可以公开访问的 GitHub 插件仓库。填写地址后，我们会自动读取仓库信息并检查是否符合投稿要求。",
-  requirements: [
-    "仓库名需要符合 n.e.k.o_plugin_<plugin_id>",
-    "仓库根目录需要有 plugin.toml",
-  ],
-  localCheck: "建议提交前在 N.E.K.O 本体目录中运行 uv run neko-plugin check --release /path/to/plugin-repo。",
-  afterSubmitIntro: "系统会先自动检查，再由审核员确认。你可以随时在“我的插件”中查看进度。",
-  afterSubmit: [
-    {
-      title: "确认提交内容",
-      description: "记录你这次提交的插件代码和展示信息",
-    },
-    {
-      title: "自动检查插件",
-      description: "检查插件结构、代码规范和打包配置",
-    },
-    {
-      title: "审核员确认",
-      description: "需要修改的内容会集中显示在“我的插件”中",
-    },
-    {
-      title: "审核通过后发布",
-      description: "按照页面提示创建正式版本并发布安装包",
-    },
-  ],
-} as const;
+export function submissionPreparationCopy() {
+  return {
+    intro: copy("review:auto.submissionReviewPresentation.prepareAPubliclyAccessibleGithubPluginRepositoryAfter"),
+    requirements: [
+      copy("review:auto.submissionReviewPresentation.theWarehouseNameNeedsToMatchNekoPlugin"),
+      copy("review:auto.submissionReviewPresentation.theWarehouseRootDirectoryNeedsToHavePlugin"),
+    ],
+    localCheck: copy("review:auto.submissionReviewPresentation.itIsRecommendedToRunUvRunNeko"),
+    afterSubmitIntro: copy("review:auto.submissionReviewPresentation.theSystemWillAutomaticallyCheckFirstAndThen"),
+    afterSubmit: [
+      {
+        title: copy("review:auto.submissionReviewPresentation.confirmSubmission"),
+        description: copy("review:auto.submissionReviewPresentation.recordThePlugInCodeAndDisplayInformation"),
+      },
+      {
+        title: copy("review:auto.submissionReviewPresentation.automaticallyCheckPlugins"),
+        description: copy("review:auto.submissionReviewPresentation.checkPlugInStructureCodeSpecificationsAndPackaging"),
+      },
+      {
+        title: copy("review:auto.submissionReviewPresentation.auditorConfirms"),
+        description: copy("review:auto.submissionReviewPresentation.theContentThatNeedsToBeModifiedWill"),
+      },
+      {
+        title: copy("review:auto.submissionReviewPresentation.releaseAfterApproval"),
+        description: copy("review:auto.submissionReviewPresentation.followThePromptsOnThePageToCreate"),
+      },
+    ],
+  } as const;
+}

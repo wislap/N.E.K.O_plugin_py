@@ -5,6 +5,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     String,
     Text,
     text,
@@ -33,7 +34,11 @@ class Notification(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     type = Column(String(50), nullable=False, index=True)
     title = Column(String(120), nullable=False)
+    title_key = Column(String(160), nullable=True)
+    title_params = Column(JSON, nullable=True)
     content = Column(Text, nullable=True)
+    content_key = Column(String(160), nullable=True)
+    content_params = Column(JSON, nullable=True)
     target_url = Column(String(500), nullable=True)
     dedupe_key = Column(String(255), nullable=True)
     is_read = Column(Boolean, default=False, nullable=False, index=True)

@@ -2,6 +2,7 @@
 日志清理服务
 自动清理过期的审核日志和权限审计日志
 """
+from app.i18n import tr
 import asyncio
 import logging
 from datetime import datetime, timedelta
@@ -249,7 +250,7 @@ class LogCleanupService:
             return deleted
             
         else:
-            raise ValueError(f"未知的日志类型: {log_type}")
+            raise ValueError(tr('api.auto.log_cleanup_service.unknownLogTypeValue', value1=log_type))
 
 
 # 全局日志清理服务实例

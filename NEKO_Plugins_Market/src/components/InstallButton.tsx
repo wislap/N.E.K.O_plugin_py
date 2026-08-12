@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 /**
  * InstallButton — 一键安装插件到本地 N.E.K.O 客户端
  *
@@ -85,7 +86,7 @@ export function InstallButton({
       onInstalled?.()
     } else if (task.status === "failed") {
       setState("error")
-      setError(task.error || "安装失败")
+      setError(task.error || copy("catalog:auto.installButton.installationFailed"))
     }
   }, [onInstalled])
 
@@ -93,7 +94,7 @@ export function InstallButton({
   const handleInstall = useCallback(async () => {
     setState("installing")
     setProgress(0)
-    setMessage("正在准备...")
+    setMessage(copy("catalog:auto.installButton.preparing"))
     setError("")
 
     const taskId = await nekoBridge.install(
@@ -135,7 +136,7 @@ export function InstallButton({
         disabled
         className={`install-btn install-btn--installed ${className}`}
       >
-        ✓ 已安装
+        {copy("catalog:auto.installButton.installed")}
       </button>
     )
   }
@@ -146,7 +147,7 @@ export function InstallButton({
     case "probing":
       return (
         <button disabled className={`install-btn install-btn--loading ${className}`}>
-          检测中...
+          {copy("catalog:auto.installButton.underDetection")}
         </button>
       )
 
@@ -156,7 +157,7 @@ export function InstallButton({
           onClick={handleInstall}
           className={`install-btn install-btn--ready ${className}`}
         >
-          安装到 N.E.K.O
+          {copy("catalog:auto.installButton.installIntoNeko")}
         </button>
       )
 
@@ -165,9 +166,9 @@ export function InstallButton({
         <button
           onClick={handleInstall}
           className={`install-btn install-btn--warning ${className}`}
-          title="未配对，将尝试 URI Scheme 方式安装"
+          title={copy("catalog:auto.installButton.notPairedWillTryToInstallUsingUri")}
         >
-          安装到 N.E.K.O
+          {copy("catalog:auto.installButton.installIntoNeko")}
         </button>
       )
 
@@ -177,15 +178,15 @@ export function InstallButton({
           <button
             onClick={handleInstall}
             className={`install-btn install-btn--offline ${className}`}
-            title="客户端未检测到，将尝试唤起或下载"
+            title={copy("catalog:auto.installButton.clientNotDetectedWillAttemptToEvokeOr")}
           >
-            安装
+            {copy("catalog:auto.installButton.install")}
           </button>
           <a
             href={packageUrl}
             download
             className="install-btn install-btn--download"
-            title="直接下载 .neko-plugin 文件"
+            title={copy("catalog:auto.installButton.downloadTheNekoPluginFileDirectly")}
           >
             ↓
           </a>
@@ -205,7 +206,7 @@ export function InstallButton({
     case "success":
       return (
         <button disabled className={`install-btn install-btn--success ${className}`}>
-          ✓ 安装成功
+          {copy("catalog:auto.installButton.installationSuccessful")}
         </button>
       )
 
@@ -216,7 +217,7 @@ export function InstallButton({
           className={`install-btn install-btn--error ${className}`}
           title={error}
         >
-          安装失败，重试
+          {copy("catalog:auto.installButton.installationFailedTryAgain")}
         </button>
       )
   }

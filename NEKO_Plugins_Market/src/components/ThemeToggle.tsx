@@ -1,11 +1,14 @@
 import { Moon, Sun } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { Button } from '@/components/ui/button';
+import { copy } from '@/i18n';
 
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
-  const nextThemeLabel = isDark ? '切换到白天模式' : '切换到黑夜模式';
+  const nextThemeLabel = isDark
+    ? copy('common:theme.switchToLight')
+    : copy('common:theme.switchToDark');
 
   return (
     <Button

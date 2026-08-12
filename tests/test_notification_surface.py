@@ -54,6 +54,35 @@ async def test_in_app_notification_workflow_remains_available(
     assert all_read.status_code == 200
 
 
+async def test_notification_copy_is_rendered_for_the_request_language(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    user = await create_test_user(db_session, "localized", "localized@example.com")
+    NotificationService.add(
+        db_session,
+        user_id=user.id,
+        type="plugin_reviewed",
+        title_key="notifications.plugin_reviewed.title",
+        content_key="notifications.plugin_reviewed.content",
+        content_params={"plugin": "Keyboard Controller"},
+    )
+    await db_session.commit()
+
+    response = await client.get(
+        "/api/v1/notifications",
+        headers={
+            **authorization(user.username),
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["Content-Language"] == "en-US"
+    assert response.json()[0]["title"] == "New plugin review"
+    assert response.json()[0]["content"] == "Your plugin “Keyboard Controller” received a new review."
+
+
 async def test_user_can_dismiss_a_notification_without_deleting_its_audit_record(
     client: AsyncClient,
     db_session: AsyncSession,

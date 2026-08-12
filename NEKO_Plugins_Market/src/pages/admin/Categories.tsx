@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { useCallback, useEffect, useState } from "react";
 import { Edit, FolderTree, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -47,8 +48,8 @@ export default function AdminCategories() {
       setCategories(data);
     } catch (error) {
       reportError(error, {
-        title: "获取分类列表失败",
-        userMessage: "无法加载分类列表，请稍后重试。",
+        title: copy("admin:auto.categories.failedToGetCategoryList"),
+        userMessage: copy("admin:auto.categories.unableToLoadCategoryListPleaseTryAgain"),
         context: { module: "admin.categories", action: "fetchCategories" }
       });
       setCategories([]);
@@ -97,11 +98,11 @@ export default function AdminCategories() {
       }
       setIsEditorOpen(false);
       await fetchCategories();
-      notifySuccess(selectedCategory ? "分类已更新" : "分类已创建");
+      notifySuccess(selectedCategory ? copy("admin:auto.categories.categoriesHaveBeenUpdated") : copy("admin:auto.categories.categoryCreated"));
     } catch (error) {
       reportError(error, {
-        title: "保存分类失败",
-        userMessage: "分类保存失败，请检查名称、Slug 或权限。",
+        title: copy("admin:auto.categories.failedToSaveCategory"),
+        userMessage: copy("admin:auto.categories.categorySavingFailedPleaseCheckNameSlugOr"),
         context: { module: "admin.categories", action: "saveCategory", categoryId: selectedCategory?.id }
       });
     }
@@ -113,11 +114,11 @@ export default function AdminCategories() {
       await adminApi.deleteCategory(selectedCategory.id);
       setIsDeleteOpen(false);
       await fetchCategories();
-      notifySuccess("分类已删除");
+      notifySuccess(copy("admin:auto.categories.categoryDeleted"));
     } catch (error) {
       reportError(error, {
-        title: "删除分类失败",
-        userMessage: "分类删除失败，请检查权限或关联数据。",
+        title: copy("admin:auto.categories.failedToDeleteCategory"),
+        userMessage: copy("admin:auto.categories.categoryDeletionFailedPleaseCheckPermissionsOrAssociated"),
         context: { module: "admin.categories", action: "deleteCategory", categoryId: selectedCategory.id }
       });
     }
@@ -127,35 +128,35 @@ export default function AdminCategories() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold">分类管理</h2>
-          <p className="text-muted-foreground">维护插件分类、排序和展示图标</p>
+          <h2 className="text-2xl font-bold">{copy("admin:auto.adminModules.classificationManagement")}</h2>
+          <p className="text-muted-foreground">{copy("admin:auto.categories.maintainPlugInClassificationSortingAndDisplayIcons")}</p>
         </div>
         <Button onClick={openCreate}>
           <Plus className="mr-2 h-4 w-4" />
-          新建分类
+          {copy("admin:auto.categories.newCategory")}
         </Button>
       </div>
 
       <Card>
         <CardContent className="pt-6">
           {isLoading ? (
-            <div className="py-8 text-center">加载中...</div>
+            <div className="py-8 text-center">{copy("admin:auto.categories.loading")}</div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>分类</TableHead>
+                  <TableHead>{copy("admin:auto.categories.classification")}</TableHead>
                   <TableHead>Slug</TableHead>
-                  <TableHead>插件数</TableHead>
-                  <TableHead>排序</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
+                  <TableHead>{copy("admin:auto.categories.numberOfPlugIns")}</TableHead>
+                  <TableHead>{copy("admin:auto.categories.sort")}</TableHead>
+                  <TableHead className="text-right">{copy("admin:auto.categories.operate")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {categories.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className="py-8 text-center">
-                      暂无分类
+                      {copy("admin:auto.categories.noClassificationYet")}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -169,7 +170,7 @@ export default function AdminCategories() {
                           <div>
                             <div className="font-medium">{category.name}</div>
                             <div className="max-w-md truncate text-sm text-muted-foreground">
-                              {category.description || "无描述"}
+                              {category.description || copy("admin:auto.categories.noDescription")}
                             </div>
                           </div>
                         </div>
@@ -207,13 +208,13 @@ export default function AdminCategories() {
       <Dialog open={isEditorOpen} onOpenChange={setIsEditorOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{selectedCategory ? "编辑分类" : "新建分类"}</DialogTitle>
-            <DialogDescription>分类会用于插件列表筛选和插件详情展示。</DialogDescription>
+            <DialogTitle>{selectedCategory ? copy("admin:auto.categories.editCategory") : copy("admin:auto.categories.newCategory")}</DialogTitle>
+            <DialogDescription>{copy("admin:auto.categories.categoriesWillBeUsedToFilterThePlug")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>名称</Label>
+                <Label>{copy("admin:auto.categories.name")}</Label>
                 <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </div>
               <div className="space-y-2">
@@ -222,16 +223,16 @@ export default function AdminCategories() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label>描述</Label>
+              <Label>{copy("admin:auto.categories.describe")}</Label>
               <Textarea value={form.description ?? ""} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>图标</Label>
+                <Label>{copy("admin:auto.categories.icon")}</Label>
                 <Input value={form.icon ?? ""} onChange={(e) => setForm({ ...form, icon: e.target.value })} />
               </div>
               <div className="space-y-2">
-                <Label>排序</Label>
+                <Label>{copy("admin:auto.categories.sort")}</Label>
                 <Input
                   type="number"
                   value={form.sort_order}
@@ -241,8 +242,8 @@ export default function AdminCategories() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditorOpen(false)}>取消</Button>
-            <Button onClick={saveCategory} disabled={!form.name.trim() || !form.slug.trim()}>保存</Button>
+            <Button variant="outline" onClick={() => setIsEditorOpen(false)}>{copy("admin:auto.reviewApprovalGatePanel.cancel")}</Button>
+            <Button onClick={saveCategory} disabled={!form.name.trim() || !form.slug.trim()}>{copy("admin:auto.categories.save")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -250,12 +251,12 @@ export default function AdminCategories() {
       <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>删除分类</DialogTitle>
-            <DialogDescription>确定删除“{selectedCategory?.name}”吗？</DialogDescription>
+            <DialogTitle>{copy("admin:auto.categories.deleteCategory")}</DialogTitle>
+            <DialogDescription>{copy("admin:auto.categories.okToDelete")}{selectedCategory?.name}{copy("admin:auto.categories.message")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDeleteOpen(false)}>取消</Button>
-            <Button variant="destructive" onClick={deleteCategory}>删除</Button>
+            <Button variant="outline" onClick={() => setIsDeleteOpen(false)}>{copy("admin:auto.reviewApprovalGatePanel.cancel")}</Button>
+            <Button variant="destructive" onClick={deleteCategory}>{copy("admin:auto.categories.delete")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

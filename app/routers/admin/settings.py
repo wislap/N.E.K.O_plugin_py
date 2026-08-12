@@ -1,4 +1,5 @@
 """管理后台通用设置路由。"""
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field
@@ -29,7 +30,7 @@ async def get_all_settings(
     if not current_user.has_permission("system:settings"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="需要 system:settings 权限"
+            detail=tr('api.auto.settings.requiresSystemSettingsPermission2')
         )
     
     if group:
@@ -77,14 +78,14 @@ async def update_setting(
     if not current_user.has_permission("system:settings"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="需要 system:settings 权限"
+            detail=tr('api.auto.settings.requiresSystemSettingsPermission2')
         )
 
     setting = await system_setting_service.get_setting(db, key)
     if not setting and key not in system_setting_service.DEFAULT_SETTINGS:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="设置项不存在"
+            detail=tr('api.auto.settings.theSettingItemDoesNotExist')
         )
 
     default_config = system_setting_service.DEFAULT_SETTINGS.get(key, {})

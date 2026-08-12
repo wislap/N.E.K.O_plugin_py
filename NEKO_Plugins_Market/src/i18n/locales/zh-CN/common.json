@@ -1,0 +1,84 @@
+{
+  "app": {
+    "title": "N.E.K.O. 插件市场"
+  },
+  "language": {
+    "label": "语言",
+    "zhCN": "简体中文",
+    "enUS": "English"
+  },
+  "brand": {
+    "homeLabel": "猫娘计划首页",
+    "logoAlt": "猫娘计划"
+  },
+  "navigation": {
+    "plugins": "插件",
+    "upload": "上传",
+    "documentation": "文档",
+    "myPlugins": "我的插件",
+    "admin": "管理员面板",
+    "accountSettings": "账号设置",
+    "disconnect": "取消授权",
+    "login": "授权登录",
+    "loginInProgress": "授权登录中"
+  },
+  "header": {
+    "searchPlaceholder": "搜索插件...",
+    "appearance": "外观模式",
+    "openMenu": "打开菜单",
+    "closeMenu": "关闭菜单",
+    "openUserMenu": "打开用户菜单",
+    "notifications": "通知",
+    "openNotifications": "打开通知",
+    "markAllRead": "全部已读",
+    "emptyNotifications": "暂无通知",
+    "dismissNotification": "关闭这条通知",
+    "dismissNotificationNamed": "关闭通知：{{title}}"
+  },
+  "theme": {
+    "switchToLight": "切换到白天模式",
+    "switchToDark": "切换到黑夜模式"
+  },
+  "footer": {
+    "tagline": "扩展你的 AI 伙伴，让 N.E.K.O. 更强大。发现、分享和安装社区创作的插件。",
+    "product": "产品",
+    "resources": "资源",
+    "community": "社区",
+    "pluginMarket": "插件市场",
+    "uploadPlugin": "上传插件",
+    "popular": "热门排行",
+    "latest": "最新发布",
+    "developerDocs": "开发文档",
+    "qqGroup": "QQ群"
+  },
+  "errors": {
+    "unknown": "未知错误",
+    "operationFailed": "操作失败",
+    "operationRetry": "操作失败，请稍后重试。",
+    "frontend": "前端错误",
+    "requestNumber": "；请求编号：{{requestId}}",
+    "errorNumber": "{{description}}（错误编号：{{errorId}}{{requestIdText}}）",
+    "staleAssetsReloading": "[INFO] 检测到旧版本静态资源失效，正在刷新页面",
+    "pageRuntimeTitle": "页面运行错误",
+    "pageRuntimeMessage": "页面运行时出现异常，请查看控制台错误编号。",
+    "unhandledAsyncTitle": "未处理的异步错误",
+    "unhandledAsyncMessage": "后台请求或异步任务出现异常，请查看控制台错误编号。",
+    "renderTitle": "页面渲染失败",
+    "renderMessage": "当前页面渲染失败，请刷新后重试。",
+    "pageError": "页面出现错误",
+    "refreshInstruction": "请刷新页面后重试。错误编号：{{errorId}}",
+    "refreshPage": "刷新页面",
+    "networkRequestFailed": "网络请求失败",
+    "networkUnavailable": "网络请求失败，请检查后端服务是否已启动。",
+    "apiRequestFailed": "API 请求失败"
+  },
+  "diagnostics": {
+    "notificationLoadFailed": "通知加载失败",
+    "sessionSyncFailed": "登录状态同步失败",
+    "disconnectSyncFailed": "取消授权同步失败",
+    "markNotificationReadFailed": "通知标记已读失败",
+    "dismissNotificationFailed": "通知关闭失败",
+    "dismissNotificationRetry": "这条通知暂时无法关闭，请稍后重试。",
+    "markAllNotificationsReadFailed": "全部通知标记已读失败"
+  }
+}

@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Shield } from "lucide-react";
@@ -12,7 +13,7 @@ export default function AdminLogin() {
   const handleContinue = () => {
     setError("");
     void startOryLogin("/admin").catch((reason) => {
-      setError(reason instanceof Error ? reason.message : "无法启动 Ory 登录");
+      setError(reason instanceof Error ? reason.message : copy("admin:auto.login.unableToStartOryLogin"));
     });
   };
 
@@ -25,9 +26,9 @@ export default function AdminLogin() {
               <Shield className="h-6 w-6 text-primary" />
             </div>
           </div>
-          <CardTitle className="text-2xl font-bold">确认进入管理后台</CardTitle>
+          <CardTitle className="text-2xl font-bold">{copy("admin:auto.login.confirmToEnterTheManagementBackground")}</CardTitle>
           <CardDescription>
-            点击继续后前往 Ory 登录，登录后将按 Market 权限进入。
+            {copy("admin:auto.login.clickContinueAndGoToOryToLog")}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -37,11 +38,11 @@ export default function AdminLogin() {
             </Alert>
           )}
           <Button className="w-full" onClick={handleContinue}>
-            继续登录
+            {copy("admin:auto.login.continueToLogIn")}
           </Button>
           <div className="mt-4 text-center">
             <Link to="/" className="text-sm text-muted-foreground hover:text-foreground">
-              返回前台
+              {copy("admin:auto.adminShell.returnToFrontDesk")}
             </Link>
           </div>
         </CardContent>

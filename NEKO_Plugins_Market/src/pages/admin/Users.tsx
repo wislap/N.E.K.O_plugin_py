@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../../i18n/index.js";
+import { formatDate } from "../../i18n/format.js";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Ban, Calendar, CheckCircle, Edit, Mail, Search, ShieldCheck, User } from "lucide-react";
@@ -71,8 +73,8 @@ export default function AdminUsers() {
   useEffect(() => {
     if (usersQuery.error) {
       reportError(usersQuery.error, {
-        title: "获取成员列表失败",
-        userMessage: "无法加载 Market 成员，请稍后重试。",
+        title: copy("admin:auto.users.failedToGetMemberList"),
+        userMessage: copy("admin:auto.users.unableToLoadMarketMembersPleaseTryAgain"),
         context: { module: "admin.users", action: "fetchUsers", debouncedSearch, page, pageSize }
       });
     }
@@ -91,11 +93,11 @@ export default function AdminUsers() {
       await adminApi.updateUser(selectedUser.id, { is_active: editIsActive });
       await usersQuery.refetch();
       setIsEditOpen(false);
-      notifySuccess("Market 访问状态已更新");
+      notifySuccess(copy("admin:auto.users.marketAccessStatusUpdated"));
     } catch (error) {
       reportError(error, {
-        title: "更新成员失败",
-        userMessage: "无法更新 Market 访问状态。",
+        title: copy("admin:auto.users.failedToUpdateMembers"),
+        userMessage: copy("admin:auto.users.unableToUpdateMarketAccessStatus"),
         context: { module: "admin.users", action: "updateMarketAccess", userId: selectedUser.id }
       });
     } finally {
@@ -107,13 +109,13 @@ export default function AdminUsers() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold">Market 成员</h2>
-          <p className="text-muted-foreground">这里管理 Market 访问状态；角色和权限由 Auth 统一管理。</p>
+          <h2 className="text-2xl font-bold">{copy("admin:auto.users.marketMember")}</h2>
+          <p className="text-muted-foreground">{copy("admin:auto.users.marketAccessStatusIsManagedHereRolesAnd")}</p>
         </div>
         <Button asChild variant="outline">
           <a href={authAuthorizationUrl("market")}>
             <ShieldCheck className="mr-2 h-4 w-4" />
-            管理角色权限
+            {copy("admin:auto.users.manageRolePermissions")}
           </a>
         </Button>
       </div>
@@ -125,16 +127,16 @@ export default function AdminUsers() {
             <Input
               className="pl-10"
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="搜索用户名或邮箱..."
+              placeholder={copy("admin:auto.users.searchForUsernameOrEmail")}
               value={searchQuery}
             />
           </div>
         </CardHeader>
         <CardContent>
           <div className="mb-4 flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-            <span>共 {total} 个成员{debouncedSearch ? `，正在搜索“${debouncedSearch}”` : ""}</span>
+            <span>{copy("admin:auto.plugins.common")} {total} {copy("admin:auto.users.members")}{debouncedSearch ? copy("admin:auto.users.searchingForValue", { value1: debouncedSearch }) : ""}</span>
             <div className="flex items-center gap-2">
-              <span>每页</span>
+              <span>{copy("admin:auto.users.perPage")}</span>
               <Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value)); setPage(1); }}>
                 <SelectTrigger className="h-8 w-20"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -144,21 +146,21 @@ export default function AdminUsers() {
             </div>
           </div>
 
-          {isLoading ? <div className="py-8 text-center">加载中...</div> : (
+          {isLoading ? <div className="py-8 text-center">{copy("admin:auto.categories.loading")}</div> : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>成员</TableHead>
-                  <TableHead>邮箱</TableHead>
+                  <TableHead>{copy("admin:auto.users.member")}</TableHead>
+                  <TableHead>{copy("admin:auto.users.mail")}</TableHead>
                   <TableHead>Auth User ID</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead>加入时间</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
+                  <TableHead>{copy("admin:auto.plugins.state")}</TableHead>
+                  <TableHead>{copy("admin:auto.users.joinTime")}</TableHead>
+                  <TableHead className="text-right">{copy("admin:auto.categories.operate")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {users.length === 0 ? (
-                  <TableRow><TableCell className="py-8 text-center" colSpan={6}>暂无成员数据</TableCell></TableRow>
+                  <TableRow><TableCell className="py-8 text-center" colSpan={6}>{copy("admin:auto.users.noMemberDataYet")}</TableCell></TableRow>
                 ) : users.map((user) => {
                   const isSelf = user.id === currentUser?.id;
                   return (
@@ -170,23 +172,23 @@ export default function AdminUsers() {
                           </span>
                           <span>
                             <strong className="block font-medium">{user.display_name || user.username}</strong>
-                            <small className="text-muted-foreground">@{user.username}{isSelf ? " · 当前登录" : ""}</small>
+                            <small className="text-muted-foreground">@{user.username}{isSelf ? copy("admin:auto.users.currentLogin") : ""}</small>
                           </span>
                         </div>
                       </TableCell>
                       <TableCell><span className="flex items-center gap-1 text-muted-foreground"><Mail className="h-3 w-3" />{user.email}</span></TableCell>
-                      <TableCell><code className="line-clamp-1 max-w-52 rounded bg-muted px-1.5 py-0.5 text-xs">{user.auth_user_id || "尚未关联"}</code></TableCell>
+                      <TableCell><code className="line-clamp-1 max-w-52 rounded bg-muted px-1.5 py-0.5 text-xs">{user.auth_user_id || copy("admin:auto.users.notYetAssociated")}</code></TableCell>
                       <TableCell>
                         {user.is_active ? (
-                          <Badge className="border-green-500/20 bg-green-500/10 text-green-600" variant="outline"><CheckCircle className="mr-1 h-3 w-3" />可访问</Badge>
+                          <Badge className="border-green-500/20 bg-green-500/10 text-green-600" variant="outline"><CheckCircle className="mr-1 h-3 w-3" />{copy("admin:auto.users.accessible")}</Badge>
                         ) : (
-                          <Badge className="border-red-500/20 bg-red-500/10 text-red-600" variant="outline"><Ban className="mr-1 h-3 w-3" />已阻止</Badge>
+                          <Badge className="border-red-500/20 bg-red-500/10 text-red-600" variant="outline"><Ban className="mr-1 h-3 w-3" />{copy("admin:auto.users.blocked")}</Badge>
                         )}
                       </TableCell>
-                      <TableCell><span className="flex items-center gap-1 text-sm text-muted-foreground"><Calendar className="h-3 w-3" />{new Date(user.created_at).toLocaleDateString()}</span></TableCell>
+                      <TableCell><span className="flex items-center gap-1 text-sm text-muted-foreground"><Calendar className="h-3 w-3" />{formatDate(user.created_at, currentLocale())}</span></TableCell>
                       <TableCell className="text-right">
                         <Button disabled={isSelf} onClick={() => openAccessDialog(user)} size="sm" variant="ghost">
-                          <Edit className="mr-2 h-4 w-4" />访问状态
+                          <Edit className="mr-2 h-4 w-4" />{copy("admin:auto.users.accessStatus")}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -198,10 +200,10 @@ export default function AdminUsers() {
 
           {!isLoading && totalPages > 1 ? (
             <div className="mt-4 flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">第 {page} / {totalPages} 页</span>
+              <span className="text-sm text-muted-foreground">{copy("admin:auto.plugins.no")} {page} / {totalPages} {copy("admin:auto.plugins.page")}</span>
               <div className="flex gap-2">
-                <Button disabled={page <= 1} onClick={() => setPage((value) => value - 1)} size="sm" variant="outline">上一页</Button>
-                <Button disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)} size="sm" variant="outline">下一页</Button>
+                <Button disabled={page <= 1} onClick={() => setPage((value) => value - 1)} size="sm" variant="outline">{copy("admin:auto.plugins.previousPage")}</Button>
+                <Button disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)} size="sm" variant="outline">{copy("admin:auto.plugins.nextPage")}</Button>
               </div>
             </div>
           ) : null}
@@ -211,8 +213,8 @@ export default function AdminUsers() {
       <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Market 访问状态</DialogTitle>
-            <DialogDescription>只影响该成员能否进入 Market，不影响 Auth 账号和其他网站。</DialogDescription>
+            <DialogTitle>{copy("admin:auto.users.marketAccessStatus")}</DialogTitle>
+            <DialogDescription>{copy("admin:auto.users.itOnlyAffectsTheMemberSAbilityTo")}</DialogDescription>
           </DialogHeader>
           {selectedUser ? (
             <div className="flex items-center justify-between rounded-lg border p-4">
@@ -224,8 +226,8 @@ export default function AdminUsers() {
             </div>
           ) : null}
           <DialogFooter>
-            <Button onClick={() => setIsEditOpen(false)} variant="outline">取消</Button>
-            <Button disabled={isSaving} onClick={saveMarketAccess}>{isSaving ? "保存中..." : "保存"}</Button>
+            <Button onClick={() => setIsEditOpen(false)} variant="outline">{copy("admin:auto.reviewApprovalGatePanel.cancel")}</Button>
+            <Button disabled={isSaving} onClick={saveMarketAccess}>{isSaving ? copy("admin:auto.users.saving") : copy("admin:auto.categories.save")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

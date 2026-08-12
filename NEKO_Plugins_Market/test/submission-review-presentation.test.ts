@@ -25,11 +25,12 @@ test("degraded verification disposition matches the backend check boundary", () 
 });
 
 test("submission preparation explains the author journey without internal review jargon", () => {
-  assert.match(submissionPreparationCopy.intro, /GitHub 插件仓库/);
-  assert.match(submissionPreparationCopy.localCheck, /N\.E\.K\.O 本体目录/);
-  assert.match(submissionPreparationCopy.localCheck, /uv run neko-plugin check --release/);
-  assert.match(submissionPreparationCopy.afterSubmitIntro, /“我的插件”/);
-  assert.deepEqual(submissionPreparationCopy.afterSubmit, [
+  const preparationCopy = submissionPreparationCopy();
+  assert.match(preparationCopy.intro, /GitHub 插件仓库/);
+  assert.match(preparationCopy.localCheck, /N\.E\.K\.O 本体目录/);
+  assert.match(preparationCopy.localCheck, /uv run neko-plugin check --release/);
+  assert.match(preparationCopy.afterSubmitIntro, /“我的插件”/);
+  assert.deepEqual(preparationCopy.afterSubmit, [
     {
       title: "确认提交内容",
       description: "记录你这次提交的插件代码和展示信息",
@@ -48,10 +49,10 @@ test("submission preparation explains the author journey without internal review
     },
   ]);
 
-  const reviewJourneyCopy = JSON.stringify(submissionPreparationCopy.afterSubmit);
+  const reviewJourneyCopy = JSON.stringify(preparationCopy.afterSubmit);
   assert.doesNotMatch(reviewJourneyCopy, /commit|GitHub|降级|自动验证已启用/);
 
-  const authorFacingCopy = JSON.stringify(submissionPreparationCopy);
+  const authorFacingCopy = JSON.stringify(preparationCopy);
   assert.doesNotMatch(authorFacingCopy, /Verify CI|增强审核|降级流程|Release asset|--market-release/);
 });
 
@@ -475,11 +476,12 @@ test("duplicate submission conflict links to the existing open submission", () =
 });
 
 test("submission instructions separate pre-review verification from post-approval release", () => {
-  assert.match(submissionPreparationCopy.localCheck, /neko-plugin check --release/);
-  assert.doesNotMatch(submissionPreparationCopy.localCheck, /版本标签|GitHub Release/);
-  assert.match(submissionPreparationCopy.afterSubmit[3].title, /审核通过后发布/);
-  assert.match(submissionPreparationCopy.afterSubmit[3].description, /正式版本/);
-  assert.match(submissionPreparationCopy.afterSubmit[3].description, /安装包/);
+  const preparationCopy = submissionPreparationCopy();
+  assert.match(preparationCopy.localCheck, /neko-plugin check --release/);
+  assert.doesNotMatch(preparationCopy.localCheck, /版本标签|GitHub Release/);
+  assert.match(preparationCopy.afterSubmit[3].title, /审核通过后发布/);
+  assert.match(preparationCopy.afterSubmit[3].description, /正式版本/);
+  assert.match(preparationCopy.afterSubmit[3].description, /安装包/);
 });
 
 test("repository Actions links normalize git suffixes and trailing slashes", () => {

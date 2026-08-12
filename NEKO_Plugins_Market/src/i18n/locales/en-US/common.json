@@ -1,0 +1,84 @@
+{
+  "app": {
+    "title": "N.E.K.O. Plugin Market"
+  },
+  "language": {
+    "label": "Language",
+    "zhCN": "简体中文",
+    "enUS": "English"
+  },
+  "brand": {
+    "homeLabel": "Project N.E.K.O. home",
+    "logoAlt": "Project N.E.K.O."
+  },
+  "navigation": {
+    "plugins": "Plugins",
+    "upload": "Upload",
+    "documentation": "Documentation",
+    "myPlugins": "My plugins",
+    "admin": "Admin dashboard",
+    "accountSettings": "Account settings",
+    "disconnect": "Disconnect",
+    "login": "Authorize and sign in",
+    "loginInProgress": "Signing in"
+  },
+  "header": {
+    "searchPlaceholder": "Search plugins...",
+    "appearance": "Appearance",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
+    "openUserMenu": "Open user menu",
+    "notifications": "Notifications",
+    "openNotifications": "Open notifications",
+    "markAllRead": "Mark all as read",
+    "emptyNotifications": "No notifications",
+    "dismissNotification": "Dismiss this notification",
+    "dismissNotificationNamed": "Dismiss notification: {{title}}"
+  },
+  "theme": {
+    "switchToLight": "Switch to light mode",
+    "switchToDark": "Switch to dark mode"
+  },
+  "footer": {
+    "tagline": "Extend your AI companion and make N.E.K.O. more capable. Discover, share, and install community plugins.",
+    "product": "Product",
+    "resources": "Resources",
+    "community": "Community",
+    "pluginMarket": "Plugin Market",
+    "uploadPlugin": "Upload a plugin",
+    "popular": "Popular plugins",
+    "latest": "Latest releases",
+    "developerDocs": "Developer documentation",
+    "qqGroup": "QQ group"
+  },
+  "errors": {
+    "unknown": "Unknown error",
+    "operationFailed": "Operation failed",
+    "operationRetry": "The operation failed. Please try again later.",
+    "frontend": "Frontend error",
+    "requestNumber": "; request ID: {{requestId}}",
+    "errorNumber": "{{description}} (error ID: {{errorId}}{{requestIdText}})",
+    "staleAssetsReloading": "[INFO] Stale frontend assets detected; reloading the page",
+    "pageRuntimeTitle": "Page runtime error",
+    "pageRuntimeMessage": "The page encountered an error. Check the console for the error ID.",
+    "unhandledAsyncTitle": "Unhandled asynchronous error",
+    "unhandledAsyncMessage": "A background request or asynchronous task failed. Check the console for the error ID.",
+    "renderTitle": "Page rendering failed",
+    "renderMessage": "This page failed to render. Refresh the page and try again.",
+    "pageError": "Something went wrong",
+    "refreshInstruction": "Refresh the page and try again. Error ID: {{errorId}}",
+    "refreshPage": "Refresh page",
+    "networkRequestFailed": "Network request failed",
+    "networkUnavailable": "The network request failed. Check whether the backend service is running.",
+    "apiRequestFailed": "API request failed"
+  },
+  "diagnostics": {
+    "notificationLoadFailed": "Failed to load notifications",
+    "sessionSyncFailed": "Failed to synchronize sign-in state",
+    "disconnectSyncFailed": "Failed to synchronize authorization disconnection",
+    "markNotificationReadFailed": "Failed to mark notification as read",
+    "dismissNotificationFailed": "Failed to dismiss notification",
+    "dismissNotificationRetry": "This notification cannot be dismissed right now. Please try again later.",
+    "markAllNotificationsReadFailed": "Failed to mark all notifications as read"
+  }
+}

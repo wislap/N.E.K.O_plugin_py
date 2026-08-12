@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,7 +62,7 @@ async def delete_admin_plugin(
 ):
     plugin = await PluginService.get_plugin_by_id(db, plugin_id)
     if not plugin:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="插件不存在")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.signature_service.pluginDoesNotExist'))
 
     await PluginService.delete_plugin(db, plugin)
-    return MessageResponse(message="插件已删除")
+    return MessageResponse(message=tr('api.auto.plugins.pluginDeleted2'))

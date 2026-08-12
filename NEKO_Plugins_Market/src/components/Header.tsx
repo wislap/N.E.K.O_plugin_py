@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { authApi } from '@/services/auth';
 import {
   clearMarketSession,
@@ -41,6 +42,8 @@ import {
   updatePluginListSearchParams,
 } from '@/lib/plugin-list-state';
 import projectNekoChineseLogo from '@/assets/brand/project-neko-zh.png';
+import projectNekoEnglishLogo from '@/assets/brand/project-neko-en.png';
+import { copy, currentLocale } from '@/i18n';
 
 const AUTH_CHECK_TIMEOUT_MS = 5000;
 
@@ -133,7 +136,7 @@ export function Header() {
         }
       } catch (error) {
         logError(error, {
-          title: '通知加载失败',
+          title: copy('common:diagnostics.notificationLoadFailed'),
           severity: 'warn',
           context: {
             module: 'header',
@@ -210,7 +213,7 @@ export function Header() {
         }
       } catch (error) {
         logError(error, {
-          title: '登录状态同步失败',
+          title: copy('common:diagnostics.sessionSyncFailed'),
           severity: 'warn',
           context: {
             module: 'header',
@@ -287,12 +290,12 @@ export function Header() {
   };
 
   const navLinks = [
-    { label: '插件', href: '/plugins' },
-    { label: '上传', href: '/upload' },
-    { label: '文档', href: 'https://project-neko.online/plugins/', external: true },
+    { label: copy('common:navigation.plugins'), href: '/plugins' },
+    { label: copy('common:navigation.upload'), href: '/upload' },
+    { label: copy('common:navigation.documentation'), href: 'https://project-neko.online/plugins/', external: true },
   ];
   const authedNavLinks = currentUser
-    ? [...navLinks.slice(0, 2), { label: '我的插件', href: '/my/plugins' }, navLinks[2]]
+    ? [...navLinks.slice(0, 2), { label: copy('common:navigation.myPlugins'), href: '/my/plugins' }, navLinks[2]]
     : navLinks;
 
   const logout = async () => {
@@ -300,7 +303,7 @@ export function Header() {
       await authApi.logout();
     } catch (error) {
       logError(error, {
-        title: '取消授权同步失败',
+        title: copy('common:diagnostics.disconnectSyncFailed'),
         severity: 'warn',
         context: {
           module: 'header',
@@ -321,7 +324,7 @@ export function Header() {
         await notificationsApi.markRead(notification.id);
       } catch (error) {
         logError(error, {
-          title: '通知标记已读失败',
+          title: copy('common:diagnostics.markNotificationReadFailed'),
           severity: 'warn',
           context: {
             module: 'header',
@@ -355,8 +358,8 @@ export function Header() {
       window.dispatchEvent(new Event('notifications:changed'));
     } catch (error) {
       reportError(error, {
-        title: '通知关闭失败',
-        userMessage: '这条通知暂时无法关闭，请稍后重试。',
+        title: copy('common:diagnostics.dismissNotificationFailed'),
+        userMessage: copy('common:diagnostics.dismissNotificationRetry'),
         context: {
           module: 'header',
           action: 'dismissNotification',
@@ -373,7 +376,7 @@ export function Header() {
       setNotifications((items) => items.map((item) => ({ ...item, is_read: true })));
     } catch (error) {
       reportError(error, {
-        title: '全部通知标记已读失败',
+        title: copy('common:diagnostics.markAllNotificationsReadFailed'),
         context: {
           module: 'header',
           action: 'markAllNotificationsRead'
@@ -388,6 +391,9 @@ export function Header() {
   const closeMobileMenu = () => setIsMobileMenuOpen(false);
   const authNextPath = currentMarketPath(location);
   const loginPath = authRoute('login', authNextPath);
+  const projectNekoLogo = currentLocale() === 'en-US'
+    ? projectNekoEnglishLogo
+    : projectNekoChineseLogo;
   const drawerTransition = prefersReducedMotion
     ? { duration: 0.01 }
     : { type: 'spring' as const, stiffness: 360, damping: 36 };
@@ -429,19 +435,19 @@ export function Header() {
                   to="/"
                   onClick={closeMobileMenu}
                   className="flex min-w-0 items-center transition-opacity hover:opacity-90"
-                  aria-label="猫娘计划首页"
+                  aria-label={copy('common:brand.homeLabel')}
                 >
                   <img
                     id="mobile-navigation-title"
-                    src={projectNekoChineseLogo}
-                    alt="猫娘计划"
+                    src={projectNekoLogo}
+                    alt={copy('common:brand.logoAlt')}
                     className="h-7 w-auto max-w-[12rem]"
                   />
                 </Link>
                 <button
                   type="button"
                   autoFocus
-                  aria-label="关闭菜单"
+                  aria-label={copy('common:header.closeMenu')}
                   className="grid h-10 w-10 place-items-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:border-primary/40 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                   onClick={closeMobileMenu}
                 >
@@ -470,7 +476,7 @@ export function Header() {
                     <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <Input
                       type="text"
-                      placeholder="搜索插件..."
+                      placeholder={copy('common:header.searchPlaceholder')}
                       value={visibleSearchQuery}
                       onChange={(e) => handleSearchChange(e.target.value)}
                       className="h-12 w-full rounded-xl border-slate-700 bg-[#1A1A2E] pl-10 pr-4 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20"
@@ -479,8 +485,11 @@ export function Header() {
                 </form>
 
                 <div className="flex items-center justify-between rounded-xl border border-border bg-background/70 px-4 py-2">
-                  <span className="text-sm font-medium text-foreground">外观模式</span>
-                  <ThemeToggle />
+                  <span className="text-sm font-medium text-foreground">{copy('common:header.appearance')}</span>
+                  <div className="flex items-center gap-2">
+                    <LanguageSwitcher />
+                    <ThemeToggle />
+                  </div>
                 </div>
 
                 <nav className="flex flex-col gap-1">
@@ -529,7 +538,7 @@ export function Header() {
                           className="flex items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium text-primary transition-colors hover:bg-primary/10 hover:text-primary"
                         >
                           <ShieldCheck className="h-4 w-4" />
-                          管理员面板
+                          {copy('common:navigation.admin')}
                         </Link>
                       )}
                       <button
@@ -541,7 +550,7 @@ export function Header() {
                         className="flex w-full items-center gap-2 rounded-lg px-4 py-3 text-left text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
                       >
                         <Settings className="h-4 w-4" />
-                        账号设置
+                        {copy('common:navigation.accountSettings')}
                       </button>
                       <button
                         type="button"
@@ -552,7 +561,7 @@ export function Header() {
                         className="flex w-full items-center gap-2 rounded-lg px-4 py-3 text-left text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
                       >
                         <LogOut className="h-4 w-4" />
-                        取消授权
+                        {copy('common:navigation.disconnect')}
                       </button>
                     </div>
                   ) : showAuthChecking ? (
@@ -562,7 +571,7 @@ export function Header() {
                         disabled
                         className="cursor-not-allowed rounded-lg border border-white/10 bg-white/5 px-3 py-3 text-center text-sm font-medium text-slate-400"
                       >
-                        授权登录中
+                        {copy('common:navigation.loginInProgress')}
                       </button>
                     </div>
                   ) : (
@@ -572,7 +581,7 @@ export function Header() {
                         onClick={closeMobileMenu}
                         className="rounded-lg bg-primary px-3 py-3 text-center text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
                       >
-                        授权登录
+                        {copy('common:navigation.login')}
                       </Link>
                     </div>
                   )}
@@ -600,11 +609,11 @@ export function Header() {
             <Link
               to="/"
               className="flex items-center transition-[filter,opacity] hover:opacity-90 hover:drop-shadow-[0_0_14px_rgba(64,197,241,0.34)]"
-              aria-label="猫娘计划首页"
+              aria-label={copy('common:brand.homeLabel')}
             >
               <img
-                src={projectNekoChineseLogo}
-                alt="猫娘计划"
+                src={projectNekoLogo}
+                alt={copy('common:brand.logoAlt')}
                 className="h-8 w-auto sm:h-9"
               />
             </Link>
@@ -615,7 +624,7 @@ export function Header() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <Input
                   type="text"
-                  placeholder="搜索插件..."
+                  placeholder={copy('common:header.searchPlaceholder')}
                   value={visibleSearchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 bg-[#1A1A2E] border-slate-700 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20 rounded-full"
@@ -658,12 +667,13 @@ export function Header() {
                   <Github className="h-4 w-4" />
                 </a>
                 <ThemeToggle />
+                <LanguageSwitcher compact />
                 {currentUser ? (
                   <div className="ml-1 flex items-center gap-2 border-l border-border/70 pl-3">
                   <Link
                     to="/my/plugins"
-                    aria-label="我的插件"
-                    title="我的插件"
+                    aria-label={copy('common:navigation.myPlugins')}
+                    title={copy('common:navigation.myPlugins')}
                     className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border bg-background/70 text-foreground transition-colors hover:border-primary/40 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
                   >
                     <Package className="h-4 w-4" />
@@ -677,8 +687,8 @@ export function Header() {
                       <button
                         type="button"
                         className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border bg-background/70 p-0 text-foreground transition-colors hover:border-primary/40 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
-                        aria-label="打开通知"
-                        title="通知"
+                        aria-label={copy('common:header.openNotifications')}
+                        title={copy('common:header.notifications')}
                       >
                         <Bell className="h-4 w-4" />
                         {unreadCount > 0 && (
@@ -694,21 +704,21 @@ export function Header() {
                       className="w-80 border-slate-800 bg-[#111827]/95 p-2 text-slate-200 shadow-2xl shadow-black/40 backdrop-blur-xl"
                     >
                       <DropdownMenuLabel className="flex items-center justify-between px-3 py-2">
-                        <span>通知</span>
+                        <span>{copy('common:header.notifications')}</span>
                         {unreadCount > 0 && (
                           <button
                             type="button"
                             onClick={markAllNotificationsRead}
                             className="text-xs font-normal text-primary hover:text-primary/80"
                           >
-                            全部已读
+                            {copy('common:header.markAllRead')}
                           </button>
                         )}
                       </DropdownMenuLabel>
                       <DropdownMenuSeparator className="bg-slate-800" />
                       {notifications.length === 0 ? (
                         <div className="px-3 py-8 text-center text-sm text-slate-500">
-                          暂无通知
+                          {copy('common:header.emptyNotifications')}
                         </div>
                       ) : (
                         notifications.map((notification) => (
@@ -729,8 +739,8 @@ export function Header() {
                                 </div>
                                 <button
                                   type="button"
-                                  aria-label={`关闭通知：${notification.title}`}
-                                  title="关闭这条通知"
+                                  aria-label={copy('common:header.dismissNotificationNamed', { title: notification.title })}
+                                  title={copy('common:header.dismissNotification')}
                                   className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-500 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                                   onPointerDown={(event) => {
                                     stopNotificationDismissEvent(event);
@@ -760,7 +770,7 @@ export function Header() {
                       <button
                         type="button"
                         className="flex h-9 items-center gap-2 rounded-full border border-border bg-background/70 p-0.5 pr-3 text-sm text-foreground transition-colors hover:border-primary/40 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
-                        aria-label="打开用户菜单"
+                        aria-label={copy('common:header.openUserMenu')}
                       >
                         <Avatar className="h-8 w-8">
                           <AvatarImage src={currentUser.avatar_url ?? undefined} alt={userLabel} />
@@ -796,28 +806,28 @@ export function Header() {
                       onClick={() => navigate('/my/plugins')}
                     >
                       <Package className="h-4 w-4" />
-                      我的插件
+                      {copy('common:navigation.myPlugins')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
                       onClick={() => navigate('/upload')}
                     >
                       <Upload className="h-4 w-4" />
-                      上传插件
+                      {copy('common:footer.uploadPlugin')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
                       onClick={() => window.location.assign(authAccountUrl())}
                     >
                       <Settings className="h-4 w-4" />
-                      账号设置
+                      {copy('common:navigation.accountSettings')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
                       onClick={logout}
                     >
                       <LogOut className="h-4 w-4" />
-                      取消授权
+                      {copy('common:navigation.disconnect')}
                     </DropdownMenuItem>
                     {canAccessAdmin && (
                       <>
@@ -827,7 +837,7 @@ export function Header() {
                           onClick={() => navigate('/admin')}
                         >
                           <ShieldCheck className="h-4 w-4" />
-                          管理员面板
+                          {copy('common:navigation.admin')}
                         </DropdownMenuItem>
                       </>
                     )}
@@ -840,14 +850,14 @@ export function Header() {
                       disabled
                       className="h-9 cursor-not-allowed rounded-full border border-border bg-background/70 px-4 text-muted-foreground opacity-100 hover:bg-background/70"
                     >
-                      授权登录中
+                      {copy('common:navigation.loginInProgress')}
                     </Button>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
                     <Link to={loginPath}>
                       <Button className="h-9 rounded-full bg-primary px-4 text-primary-foreground hover:bg-primary/90">
-                        授权登录
+                        {copy('common:navigation.login')}
                       </Button>
                     </Link>
                   </div>
@@ -859,7 +869,9 @@ export function Header() {
             <button
               type="button"
               id="mobile-menu-trigger"
-              aria-label={isMobileMenuOpen ? '关闭菜单' : '打开菜单'}
+              aria-label={isMobileMenuOpen
+                ? copy('common:header.closeMenu')
+                : copy('common:header.openMenu')}
               aria-controls="mobile-navigation"
               aria-expanded={isMobileMenuOpen}
               className="relative grid h-10 w-10 place-items-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:border-primary/40 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 md:hidden"

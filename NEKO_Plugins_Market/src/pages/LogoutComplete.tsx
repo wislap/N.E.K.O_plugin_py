@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { useEffect, useMemo } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { CheckCircle2, LogIn } from "lucide-react";
@@ -37,18 +38,18 @@ export function LogoutComplete() {
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-300">
           <CheckCircle2 className="h-6 w-6" />
         </div>
-        <h1 className="text-2xl font-bold text-white">已取消 Market 授权</h1>
+        <h1 className="text-2xl font-bold text-white">{copy("catalog:auto.logoutComplete.marketAuthorizationCanceled")}</h1>
         <p className="mt-3 text-sm text-slate-400">
-          Market 本地令牌已清理，NEKO 账号中心的登录状态会保留。
+          {copy("catalog:auto.logoutComplete.theMarketLocalTokenHasBeenClearedAnd")}
         </p>
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           <Button asChild>
-            <Link to={returnTo}>返回插件市场</Link>
+            <Link to={returnTo}>{copy("catalog:auto.logoutComplete.returnToThePlugInMarket")}</Link>
           </Button>
           <Button variant="outline" asChild>
             <Link to="/login">
               <LogIn className="h-4 w-4" />
-              重新授权
+              {copy("catalog:auto.logoutComplete.reauthorize")}
             </Link>
           </Button>
         </div>

@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Cat, Loader2, LogIn } from "lucide-react";
@@ -46,7 +47,7 @@ export function Auth() {
         } catch (reason) {
           if (isMarketIdentityConflict(reason)) {
             clearOrySession();
-            setError(reason instanceof Error ? reason.message : "当前账号无法关联 Market 用户");
+            setError(reason instanceof Error ? reason.message : copy("catalog:auto.auth.theCurrentAccountCannotBeAssociatedWithMarket"));
             setRequiresAccountSwitch(true);
             isStartingLoginRef.current = false;
             setIsCheckingSession(false);
@@ -66,12 +67,12 @@ export function Auth() {
         if (window.location.href !== currentHref) {
           return;
         }
-        setError("授权跳转耗时过长，请检查网络后重试。");
+        setError(copy("catalog:auto.auth.theAuthorizationJumpTakesTooLongPleaseCheck"));
         isStartingLoginRef.current = false;
         setIsCheckingSession(false);
       }, AUTH_NAVIGATION_TIMEOUT_MS);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法启动授权登录");
+      setError(reason instanceof Error ? reason.message : copy("catalog:auto.auth.unableToStartAuthorizedLogin"));
       isStartingLoginRef.current = false;
       setIsCheckingSession(false);
     }
@@ -93,9 +94,9 @@ export function Auth() {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
             <LogIn className="h-6 w-6 text-primary" />
           </div>
-          <h1 className="text-2xl font-bold text-white">授权 N.E.K.O. Market</h1>
+          <h1 className="text-2xl font-bold text-white">{copy("catalog:auto.auth.authorizedNekoMarket")}</h1>
           <p className="mt-2 text-sm text-slate-400">
-            点击继续后会前往 NEKO 账号中心，确认当前账号信息并授权 Market 访问插件市场所需信息。
+            {copy("catalog:auto.auth.afterClickingContinueYouWillGoToThe")}
           </p>
 
           {error && (
@@ -106,12 +107,12 @@ export function Auth() {
 
           {requiresAccountSwitch ? (
             <Button className="mt-6 w-full" asChild>
-              <a href={authAccountUrl()}>前往账号中心切换账号</a>
+              <a href={authAccountUrl()}>{copy("catalog:auto.auth.goToTheAccountCenterToSwitchAccounts")}</a>
             </Button>
           ) : (
             <Button className="mt-6 w-full" onClick={handleContinue} disabled={isCheckingSession}>
               {isCheckingSession && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              继续授权
+              {copy("catalog:auto.auth.continueToAuthorize")}
             </Button>
           )}
         </div>

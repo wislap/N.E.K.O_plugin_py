@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import tr
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -36,18 +37,18 @@ class ReviewEvidenceWaiverService:
     ) -> ReviewEvidenceWaiver:
         normalized_reason = reason.strip()
         if len(normalized_reason) < 10:
-            raise ValueError("Ruff 豁免理由至少需要 10 个字符")
+            raise ValueError(tr('api.auto.review_evidence_waiver_service.ruffExemptionReasonRequiresAtLeast10Characters'))
 
         evidence = await db.get(ReviewEvidenceRun, evidence_run_id)
         if evidence is None:
-            raise ValueError("自动审核结果不存在")
+            raise ValueError(tr('api.auto.review_evidence_waiver_service.theAutomaticReviewResultDoesNotExist'))
         submission = await db.scalar(
             select(PluginSubmission).where(
                 PluginSubmission.current_snapshot_id == evidence.snapshot_id
             )
         )
         if submission is None:
-            raise ValueError("只能豁免当前投稿快照的自动审核结果")
+            raise ValueError(tr('api.auto.review_evidence_waiver_service.onlyTheAutomaticReviewResultsOfTheCurrent'))
         automated_check = await review_approval_policy.automated_check(
             db,
             snapshot_id=evidence.snapshot_id,
@@ -56,11 +57,11 @@ class ReviewEvidenceWaiverService:
             automated_check.state != AutomatedCheckState.FAILED
             or automated_check.evidence_run_id != evidence.id
         ):
-            raise ValueError("只能豁免当前已失败的 Ruff 检查结果")
+            raise ValueError(tr('api.auto.review_evidence_waiver_service.onlyCurrentFailedRuffChecksCanBeExempted'))
         if automated_check.waiver is not None:
-            raise ValueError("当前 Ruff 检查结果已经存在有效豁免")
+            raise ValueError(tr('api.auto.review_evidence_waiver_service.thereIsAlreadyAValidExemptionForThe2'))
         if not automated_check.waiver_eligible:
-            raise ValueError("仅能豁免 Ruff 检查结果，其他工具结果仍保持阻塞")
+            raise ValueError(tr('api.auto.review_evidence_waiver_service.onlyRuffCheckResultsAreExemptOtherTool'))
 
         waiver = ReviewEvidenceWaiver(
             evidence_run_id=evidence.id,
@@ -78,7 +79,7 @@ class ReviewEvidenceWaiverService:
                     evidence_run_id=evidence.id,
                 )
         except IntegrityError:
-            raise ValueError("当前 Ruff 检查结果已经存在有效豁免") from None
+            raise ValueError(tr('api.auto.review_evidence_waiver_service.thereIsAlreadyAValidExemptionForThe2')) from None
         await db.refresh(waiver)
         return waiver
 
@@ -96,7 +97,7 @@ class ReviewEvidenceWaiverService:
             )
         )
         if active_waiver is None:
-            raise ValueError("当前 Ruff 检查结果没有有效豁免")
+            raise ValueError(tr('api.auto.review_evidence_waiver_service.thereAreNoValidExemptionsForTheCurrent2'))
         evidence = await db.get(ReviewEvidenceRun, evidence_run_id)
         submission = (
             await db.scalar(
@@ -119,7 +120,7 @@ class ReviewEvidenceWaiverService:
                 .values(revoked_at=revoked_at, revoked_by=actor_id)
             )
             if result.rowcount != 1:
-                raise ValueError("当前 Ruff 检查结果没有有效豁免")
+                raise ValueError(tr('api.auto.review_evidence_waiver_service.thereAreNoValidExemptionsForTheCurrent2'))
             if submission is not None:
                 await self.notification_service.waiver_revoked(
                     db,

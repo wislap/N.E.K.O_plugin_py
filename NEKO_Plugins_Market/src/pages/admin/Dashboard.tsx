@@ -1,3 +1,4 @@
+import { copy } from "../../i18n/index.js";
 import { Link } from "react-router-dom";
 import {
   Users,
@@ -13,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   canAccessAdminPermission,
 } from "@/services/adminApi";
-import { adminModules } from "@/lib/adminModules";
+import { getAdminModules } from "@/lib/adminModules";
 import type { AdminModule } from "@/lib/adminModules";
 import { useAdminSession } from "@/admin/session";
 import { useDashboardStats } from "@/admin/dashboardQueries";
@@ -22,11 +23,10 @@ function flattenModules(modules: AdminModule[]): AdminModule[] {
   return modules.flatMap((module) => [module, ...(module.children ? flattenModules(module.children) : [])]);
 }
 
-const adminModuleByKey = Object.fromEntries(
-  flattenModules(adminModules).map((module) => [module.key, module])
-);
-
 export default function AdminDashboard() {
+  const adminModuleByKey = Object.fromEntries(
+    flattenModules(getAdminModules()).map((module) => [module.key, module])
+  );
   const { permissions } = useAdminSession();
   const { data, isLoading } = useDashboardStats();
   const stats = data ?? {
@@ -50,37 +50,37 @@ export default function AdminDashboard() {
 
   const statCards = [
     {
-      title: "总用户数",
+      title: copy("admin:auto.dashboard.totalNumberOfUsers"),
       value: stats.totalUsers,
       icon: Users,
-      trend: `+${stats.recentUsers} 本周新增`,
+      trend: copy("admin:auto.dashboard.valueNewThisWeek", { value1: stats.recentUsers }),
       color: "text-blue-500",
       bgColor: "bg-blue-500/10",
       visible: canManageUsers
     },
     {
-      title: "插件总数",
+      title: copy("admin:auto.dashboard.totalNumberOfPlugins"),
       value: stats.totalPlugins,
       icon: Puzzle,
-      trend: `+${stats.recentPlugins} 本周新增`,
+      trend: copy("admin:auto.dashboard.valueNewThisWeek", { value1: stats.recentPlugins }),
       color: "text-purple-500",
       bgColor: "bg-purple-500/10",
       visible: canReviewPlugins
     },
     {
-      title: "待审核插件",
+      title: copy("admin:auto.dashboard.plugInsToBeReviewed"),
       value: stats.pendingPlugins,
       icon: Clock,
-      trend: "需要处理",
+      trend: copy("admin:auto.dashboard.needToBeProcessed"),
       color: "text-yellow-500",
       bgColor: "bg-yellow-500/10",
       visible: canReviewPlugins
     },
     {
-      title: "已通过插件",
+      title: copy("admin:auto.dashboard.plugInPassed"),
       value: stats.approvedPlugins,
       icon: CheckCircle,
-      trend: "已上线",
+      trend: copy("admin:auto.dashboard.alreadyOnline"),
       color: "text-green-500",
       bgColor: "bg-green-500/10",
       visible: canReviewPlugins
@@ -91,7 +91,7 @@ export default function AdminDashboard() {
     {
       title: adminModuleByKey.pluginReview.label,
       href: adminModuleByKey.reviewWorkspace.path,
-      value: `${stats.pendingPlugins} 个待审`,
+      value: copy("admin:auto.dashboard.valuePending", { value1: stats.pendingPlugins }),
       icon: Clock,
       color: "text-yellow-500",
       visible: canReviewPlugins
@@ -99,7 +99,7 @@ export default function AdminDashboard() {
     {
       title: adminModuleByKey.users.label,
       href: adminModuleByKey.users.path,
-      value: `${stats.totalUsers} 个用户`,
+      value: copy("admin:auto.dashboard.valueUsers", { value1: stats.totalUsers }),
       icon: Users,
       color: "text-blue-500",
       visible: canManageUsers
@@ -107,7 +107,7 @@ export default function AdminDashboard() {
     {
       title: adminModuleByKey.permissions.label,
       href: adminModuleByKey.permissions.path,
-      value: "角色与权限",
+      value: copy("admin:auto.dashboard.rolesAndPermissions"),
       icon: Shield,
       color: "text-primary",
       visible: canManagePermissions
@@ -115,7 +115,7 @@ export default function AdminDashboard() {
     {
       title: adminModuleByKey.logs.label,
       href: adminModuleByKey.logs.path,
-      value: "实时监控",
+      value: copy("admin:auto.dashboard.realTimeMonitoring"),
       icon: AlertTriangle,
       color: "text-orange-500",
       visible: canViewLogs
@@ -123,13 +123,13 @@ export default function AdminDashboard() {
   ].filter((action) => action.visible);
 
   const statusItems = [
-    { title: "插件审核服务", visible: canReviewPlugins },
-    { title: "权限系统", visible: canManagePermissions },
-    { title: "系统配置", visible: canManageSettings },
-    { title: "日志服务", visible: canViewLogs },
-    { title: "分类配置", visible: canManageCategories },
-    { title: "分区配置", visible: canManageZones },
-    { title: "签名服务", visible: canManageSignatures }
+    { title: copy("admin:auto.dashboard.plugInReviewService"), visible: canReviewPlugins },
+    { title: copy("admin:auto.dashboard.permissionSystem"), visible: canManagePermissions },
+    { title: copy("admin:auto.dashboard.systemConfiguration"), visible: canManageSettings },
+    { title: copy("admin:auto.dashboard.logService"), visible: canViewLogs },
+    { title: copy("admin:auto.dashboard.classificationConfiguration"), visible: canManageCategories },
+    { title: copy("admin:auto.dashboard.partitionConfiguration"), visible: canManageZones },
+    { title: copy("admin:auto.dashboard.signatureService"), visible: canManageSignatures }
   ].filter((item) => item.visible);
 
   return (
@@ -170,7 +170,7 @@ export default function AdminDashboard() {
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
               <Activity className="h-5 w-5 text-primary" />
-              快捷操作
+              {copy("admin:auto.dashboard.quickOperation")}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -201,7 +201,7 @@ export default function AdminDashboard() {
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
               <Shield className="h-5 w-5 text-primary" />
-              系统状态
+              {copy("admin:auto.dashboard.systemStatus")}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -210,7 +210,7 @@ export default function AdminDashboard() {
                 <span className="text-sm">{item.title}</span>
                 <span className="flex items-center gap-1 text-sm text-green-500">
                   <span className="h-2 w-2 rounded-full bg-green-500" />
-                  可用
+                  {copy("admin:auto.dashboard.available")}
                 </span>
               </div>
             ))}
@@ -223,13 +223,13 @@ export default function AdminDashboard() {
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
               <TrendingUp className="h-5 w-5 text-primary" />
-              插件统计
+              {copy("admin:auto.dashboard.plugInStatistics")}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
               <div className="flex justify-between text-sm mb-1">
-                <span>已通过</span>
+                <span>{copy("admin:auto.reviewArchivePresentation.passed")}</span>
                 <span className="text-muted-foreground">
                   {stats.approvedPlugins}
                 </span>
@@ -245,7 +245,7 @@ export default function AdminDashboard() {
             </div>
             <div>
               <div className="flex justify-between text-sm mb-1">
-                <span>待审核</span>
+                <span>{copy("admin:auto.dashboard.pendingReview")}</span>
                 <span className="text-muted-foreground">
                   {stats.pendingPlugins}
                 </span>
@@ -261,7 +261,7 @@ export default function AdminDashboard() {
             </div>
             <div>
               <div className="flex justify-between text-sm mb-1">
-                <span>已拒绝</span>
+                <span>{copy("admin:auto.reviewArchivePresentation.rejected")}</span>
                 <span className="text-muted-foreground">
                   {stats.rejectedPlugins}
                 </span>

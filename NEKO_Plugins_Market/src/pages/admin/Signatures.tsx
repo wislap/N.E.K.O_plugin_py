@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../../i18n/index.js";
+import { formatDateTime } from "../../i18n/format.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle, Copy, KeyRound, Plus, PowerOff, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -28,7 +30,7 @@ import { adminApi, type ServerKeyPair } from "@/services/adminApi";
 import { getErrorMessage, notifySuccess, reportError } from "@/lib/error-reporting";
 
 function formatDate(value?: string | null) {
-  return value ? new Date(value).toLocaleString() : "-";
+  return value ? formatDateTime(value, currentLocale()) : "-";
 }
 
 export default function AdminSignatures() {
@@ -58,10 +60,10 @@ export default function AdminSignatures() {
     } catch (error) {
       setKeys([]);
       setDefaultKey(null);
-      const message = getErrorMessage(error, "读取签名密钥失败");
+      const message = getErrorMessage(error, copy("admin:auto.signatures.failedToReadSigningKey"));
       setMessage(message);
       reportError(error, {
-        title: "读取签名密钥失败",
+        title: copy("admin:auto.signatures.failedToReadSigningKey"),
         userMessage: message,
         context: { module: "admin.signatures", action: "fetchKeys" }
       });
@@ -83,13 +85,13 @@ export default function AdminSignatures() {
       setNewKeyName("");
       setSetAsDefault(true);
       await fetchKeys();
-      setMessage("签名密钥已创建。");
-      notifySuccess("签名密钥已创建");
+      setMessage(copy("admin:auto.signatures.signingKeyHasBeenCreated"));
+      notifySuccess(copy("admin:auto.signatures.signingKeyCreated"));
     } catch (error) {
-      const message = getErrorMessage(error, "创建签名密钥失败");
+      const message = getErrorMessage(error, copy("admin:auto.signatures.failedToCreateSigningKey"));
       setMessage(message);
       reportError(error, {
-        title: "创建签名密钥失败",
+        title: copy("admin:auto.signatures.failedToCreateSigningKey"),
         userMessage: message,
         context: { module: "admin.signatures", action: "createKey", keyName: newKeyName }
       });
@@ -105,13 +107,13 @@ export default function AdminSignatures() {
       await adminApi.deactivateSignatureKey(selectedKey.id);
       setIsDeactivateOpen(false);
       await fetchKeys();
-      setMessage("签名密钥已停用。");
-      notifySuccess("签名密钥已停用");
+      setMessage(copy("admin:auto.signatures.signingKeyHasBeenDeactivated"));
+      notifySuccess(copy("admin:auto.signatures.signingKeyIsDisabled"));
     } catch (error) {
-      const message = getErrorMessage(error, "停用签名密钥失败");
+      const message = getErrorMessage(error, copy("admin:auto.signatures.failedToDeactivateSigningKey"));
       setMessage(message);
       reportError(error, {
-        title: "停用签名密钥失败",
+        title: copy("admin:auto.signatures.failedToDeactivateSigningKey"),
         userMessage: message,
         context: { module: "admin.signatures", action: "deactivateKey", keyId: selectedKey.id }
       });
@@ -123,14 +125,14 @@ export default function AdminSignatures() {
   const copyPublicKey = async (publicKey: string) => {
     try {
       await navigator.clipboard.writeText(publicKey);
-      setMessage("公钥已复制。");
-      notifySuccess("公钥已复制");
+      setMessage(copy("admin:auto.signatures.thePublicKeyHasBeenCopied"));
+      notifySuccess(copy("admin:auto.signatures.publicKeyCopied"));
     } catch (error) {
-      setMessage("复制失败，请手动选择公钥内容。");
+      setMessage(copy("admin:auto.signatures.copyingFailedPleaseSelectThePublicKeyContent"));
       reportError(error, {
         severity: "warn",
-        title: "复制公钥失败",
-        userMessage: "复制失败，请手动选择公钥内容。",
+        title: copy("admin:auto.signatures.failedToCopyPublicKey"),
+        userMessage: copy("admin:auto.signatures.copyingFailedPleaseSelectThePublicKeyContent"),
         context: { module: "admin.signatures", action: "copyPublicKey" }
       });
     }
@@ -140,12 +142,12 @@ export default function AdminSignatures() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold">签名管理</h2>
-          <p className="text-muted-foreground">管理插件代码签名使用的服务端密钥</p>
+          <h2 className="text-2xl font-bold">{copy("admin:auto.adminModules.signatureManagement")}</h2>
+          <p className="text-muted-foreground">{copy("admin:auto.signatures.manageServerSideKeysUsedForPlugIn")}</p>
         </div>
         <Button onClick={() => setIsCreateOpen(true)}>
           <Plus className="mr-2 h-4 w-4" />
-          新建密钥
+          {copy("admin:auto.signatures.createNewKey")}
         </Button>
       </div>
 
@@ -160,28 +162,28 @@ export default function AdminSignatures() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <KeyRound className="h-5 w-5" />
-              服务端密钥
+              {copy("admin:auto.signatures.serverKey")}
             </CardTitle>
-            <CardDescription>停用密钥不会删除历史签名记录</CardDescription>
+            <CardDescription>{copy("admin:auto.signatures.deactivatingAKeyWillNotDeleteHistoricalSignature")}</CardDescription>
           </CardHeader>
           <CardContent>
             {isLoading ? (
-              <div className="py-8 text-center">加载中...</div>
+              <div className="py-8 text-center">{copy("admin:auto.categories.loading")}</div>
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>名称</TableHead>
-                    <TableHead>状态</TableHead>
-                    <TableHead>创建时间</TableHead>
-                    <TableHead className="text-right">操作</TableHead>
+                    <TableHead>{copy("admin:auto.categories.name")}</TableHead>
+                    <TableHead>{copy("admin:auto.plugins.state")}</TableHead>
+                    <TableHead>{copy("admin:auto.plugins.creationTime")}</TableHead>
+                    <TableHead className="text-right">{copy("admin:auto.categories.operate")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {keys.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={4} className="py-8 text-center">
-                        暂无签名密钥
+                        {copy("admin:auto.signatures.noSigningKeyYet")}
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -195,16 +197,16 @@ export default function AdminSignatures() {
                           <div className="flex flex-wrap gap-2">
                             {key.is_active ? (
                               <Badge variant="outline" className="border-green-500/20 bg-green-500/10 text-green-500">
-                                激活
+                                {copy("admin:auto.signatures.activation")}
                               </Badge>
                             ) : (
                               <Badge variant="outline" className="border-red-500/20 bg-red-500/10 text-red-500">
-                                已停用
+                                {copy("admin:auto.signatures.deactivated")}
                               </Badge>
                             )}
                             {key.is_default && (
                               <Badge className="bg-primary/10 text-primary hover:bg-primary/10">
-                                默认
+                                {copy("admin:auto.signatures.default")}
                               </Badge>
                             )}
                           </div>
@@ -244,18 +246,18 @@ export default function AdminSignatures() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5" />
-              默认公钥
+              {copy("admin:auto.signatures.defaultPublicKey")}
             </CardTitle>
-            <CardDescription>客户端校验插件签名时会使用公开公钥</CardDescription>
+            <CardDescription>{copy("admin:auto.signatures.theClientWillUseThePublicPublicKey")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-lg border p-3">
-                <div className="text-sm text-muted-foreground">激活密钥</div>
+                <div className="text-sm text-muted-foreground">{copy("admin:auto.signatures.activationKey")}</div>
                 <div className="mt-1 text-2xl font-bold">{activeKeys.length}</div>
               </div>
               <div className="rounded-lg border p-3">
-                <div className="text-sm text-muted-foreground">全部密钥</div>
+                <div className="text-sm text-muted-foreground">{copy("admin:auto.signatures.allKeys")}</div>
                 <div className="mt-1 text-2xl font-bold">{keys.length}</div>
               </div>
             </div>
@@ -269,12 +271,12 @@ export default function AdminSignatures() {
                 <Textarea value={defaultKey.public_key} readOnly className="h-56 font-mono text-xs" />
                 <Button variant="outline" className="w-full" onClick={() => copyPublicKey(defaultKey.public_key)}>
                   <Copy className="mr-2 h-4 w-4" />
-                  复制默认公钥
+                  {copy("admin:auto.signatures.copyTheDefaultPublicKey")}
                 </Button>
               </div>
             ) : (
               <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-600">
-                暂无默认公钥，请创建密钥并设为默认。
+                {copy("admin:auto.signatures.thereIsNoDefaultPublicKeyPleaseCreate")}
               </div>
             )}
           </CardContent>
@@ -284,23 +286,23 @@ export default function AdminSignatures() {
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>新建签名密钥</DialogTitle>
-            <DialogDescription>系统会生成新的密钥对，私钥仅保存在服务端。</DialogDescription>
+            <DialogTitle>{copy("admin:auto.signatures.createANewSigningKey")}</DialogTitle>
+            <DialogDescription>{copy("admin:auto.signatures.theSystemWillGenerateANewKeyPair")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>密钥名称</Label>
+              <Label>{copy("admin:auto.signatures.keyName")}</Label>
               <Input value={newKeyName} onChange={(event) => setNewKeyName(event.target.value)} />
             </div>
             <label className="flex items-center justify-between rounded-lg border p-3">
-              <span className="text-sm">设为默认密钥</span>
+              <span className="text-sm">{copy("admin:auto.signatures.setAsDefaultKey")}</span>
               <Switch checked={setAsDefault} onCheckedChange={setSetAsDefault} />
             </label>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsCreateOpen(false)}>取消</Button>
+            <Button variant="outline" onClick={() => setIsCreateOpen(false)}>{copy("admin:auto.reviewApprovalGatePanel.cancel")}</Button>
             <Button onClick={createKey} disabled={isSaving || !newKeyName.trim()}>
-              {isSaving ? "创建中..." : "创建"}
+              {isSaving ? copy("admin:auto.signatures.creating") : copy("admin:auto.signatures.create")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -309,15 +311,15 @@ export default function AdminSignatures() {
       <Dialog open={isDeactivateOpen} onOpenChange={setIsDeactivateOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>停用密钥</DialogTitle>
+            <DialogTitle>{copy("admin:auto.signatures.deactivateKey")}</DialogTitle>
             <DialogDescription>
-              确定停用“{selectedKey?.name}”吗？停用后它不能再用于新的插件签名。
+              {copy("admin:auto.signatures.confirmToDisable")}{selectedKey?.name}{copy("admin:auto.signatures.afterDeactivationItCanNoLongerBeUsed")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDeactivateOpen(false)}>取消</Button>
+            <Button variant="outline" onClick={() => setIsDeactivateOpen(false)}>{copy("admin:auto.reviewApprovalGatePanel.cancel")}</Button>
             <Button variant="destructive" onClick={deactivateKey} disabled={isSaving}>
-              停用
+              {copy("admin:auto.settings.deactivate")}
             </Button>
           </DialogFooter>
         </DialogContent>

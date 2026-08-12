@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
@@ -29,7 +30,7 @@ async def list_plugin_reviews(
     if not plugin or plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在或尚未发布"
+            detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     
     result = await ReviewService.get_plugin_reviews(db, plugin_id, page, page_size)
@@ -48,7 +49,7 @@ async def get_rating_distribution(
     if not plugin or plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在或尚未发布"
+            detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     
     return {
@@ -73,7 +74,7 @@ async def create_review(
     if not plugin or plugin.status != PluginStatus.APPROVED:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="插件不存在或尚未发布"
+            detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     
     try:
@@ -107,13 +108,13 @@ async def update_review(
     if not review:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="评论不存在"
+            detail=tr('api.auto.reviews.commentDoesNotExist2')
         )
     
     if review.author_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="没有权限修改此评论"
+            detail=tr('api.auto.reviews.donTHavePermissionToEditThisComment')
         )
     
     updated_review = await ReviewService.update_review(
@@ -138,14 +139,14 @@ async def delete_review(
     if not review:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="评论不存在"
+            detail=tr('api.auto.reviews.commentDoesNotExist2')
         )
     
     if review.author_id != current_user.id and not current_user.has_permission("plugin:review"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="没有权限删除此评论"
+            detail=tr('api.auto.reviews.noPermissionToDeleteThisComment')
         )
     
     await ReviewService.delete_review(db, review)
-    return MessageResponse(message="评论已删除")
+    return MessageResponse(message=tr('api.auto.reviews.commentDeleted'))

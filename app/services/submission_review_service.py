@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.time import utc_now
+from app.i18n import tr
 from app.models.plugin import Plugin, PluginStatus
 from app.models.plugin_submission import (
     PluginReviewCase,
@@ -238,11 +239,11 @@ class SubmissionReviewService:
     ) -> PluginSubmission:
         if submission.status != SubmissionStatus.DRAFT:
             raise ConcurrentSubmissionTransitionError(
-                "申请状态已变化，只有草稿状态可以更新"
+                tr('api.auto.submission_review_service.theApplicationStatusHasChangedOnlyTheDraft')
             )
         base = submission.current_snapshot
         if base is None:
-            raise ValueError("申请缺少当前快照")
+            raise ValueError(tr('api.auto.submission_review_service.applicationIsMissingCurrentSnapshot5'))
 
         content = _merge_submission_content(
             base,
@@ -293,7 +294,7 @@ class SubmissionReviewService:
                 )
                 if claim.rowcount != 1:
                     raise ConcurrentSubmissionTransitionError(
-                        "申请状态或草稿版本已变化，请刷新后重试"
+                        tr('api.auto.submission_review_service.theApplicationStatusOrDraftVersionHasChanged2')
                     )
                 self._add_event(
                     db,
@@ -304,7 +305,7 @@ class SubmissionReviewService:
                 )
         except IntegrityError as error:
             raise ConcurrentSubmissionTransitionError(
-                "申请状态或草稿版本已变化，请刷新后重试"
+                tr('api.auto.submission_review_service.theApplicationStatusOrDraftVersionHasChanged2')
             ) from error
         return await self._reload_submission(db, submission.id)
 
@@ -318,13 +319,13 @@ class SubmissionReviewService:
     ) -> PluginSubmission:
         if submission.status == SubmissionStatus.CLOSED:
             raise StaleSubmissionRevisionError(
-                "申请状态已变化，已关闭的申请不能提交更新"
+                tr('api.auto.submission_review_service.theApplicationStatusHasChangedAndUpdatesCannot')
             )
         if submission.current_snapshot is None:
-            raise ValueError("申请缺少当前快照")
+            raise ValueError(tr('api.auto.submission_review_service.applicationIsMissingCurrentSnapshot5'))
         if data.base_snapshot_id != submission.current_snapshot_id:
             raise StaleSubmissionRevisionError(
-                "申请已更新，请刷新后重新提交 Revision"
+                tr('api.auto.submission_review_service.theApplicationHasBeenUpdatedPleaseRefreshAnd2')
             )
 
         base = submission.current_snapshot
@@ -379,7 +380,7 @@ class SubmissionReviewService:
             merged = self._apply_verified_target(merged, target)
 
         if not self._revision_differs(base, merged):
-            raise ValueError("Revision 没有包含任何实际变更")
+            raise ValueError(tr('api.auto.submission_review_service.revisionDoesNotContainAnyActualChanges'))
 
         base_repo = self._parse_github_repo(base.repo_url)
         merged_repo = self._parse_github_repo(merged.repo_url)
@@ -405,7 +406,7 @@ class SubmissionReviewService:
                 await db.flush()
             except IntegrityError as error:
                 raise StaleSubmissionRevisionError(
-                    "申请已更新，请刷新后重新提交 Revision"
+                    tr('api.auto.submission_review_service.theApplicationHasBeenUpdatedPleaseRefreshAnd2')
                 ) from error
 
             transitioned_at = utc_now()
@@ -442,7 +443,7 @@ class SubmissionReviewService:
             )
             if claim.rowcount != 1:
                 raise StaleSubmissionRevisionError(
-                    "申请状态已变化，请刷新后重新提交 Revision"
+                    tr('api.auto.submission_review_service.theApplicationStatusHasChangedPleaseRefreshAnd2')
                 )
 
             review_job = None
@@ -482,10 +483,10 @@ class SubmissionReviewService:
     ) -> PluginSubmission:
         if submission.status != SubmissionStatus.DRAFT:
             raise ConcurrentSubmissionTransitionError(
-                "申请状态已变化，只有草稿可以正式提交"
+                tr('api.auto.submission_review_service.theApplicationStatusHasChangedAndOnlyThe')
             )
         if submission.current_snapshot is None:
-            raise ValueError("申请缺少提交快照")
+            raise ValueError(tr('api.auto.submission_review_service.applicationMissingSubmissionSnapshot'))
         snap = submission.current_snapshot
         self._validate_repo(snap.repo_url)
         self._validate_slug_matches_repo(snap.repo_url, snap.plugin_slug)
@@ -513,7 +514,7 @@ class SubmissionReviewService:
             )
             if claim.rowcount != 1:
                 raise ConcurrentSubmissionTransitionError(
-                    "申请状态已变化，请刷新后重试"
+                    tr('api.auto.submission_review_service.theApplicationStatusHasChangedPleaseRefreshAnd4')
                 )
             review_job = None
             self._apply_target_to_snapshot(snap, target)
@@ -546,15 +547,15 @@ class SubmissionReviewService:
     ) -> PluginSubmission:
         if submission.status == SubmissionStatus.CLOSED:
             raise ConcurrentSubmissionTransitionError(
-                "申请状态已变化，已关闭的申请不能开始审核"
+                tr('api.auto.submission_review_service.theApplicationStatusHasChangedAndTheReview')
             )
         if submission.status not in {
             SubmissionStatus.SUBMITTED,
             SubmissionStatus.IN_REVIEW,
         }:
-            raise ValueError("只有已提交的申请可以开始审核")
+            raise ValueError(tr('api.auto.submission_review_service.onlySubmittedApplicationsCanBeReviewed'))
         if submission.current_snapshot_id is None:
-            raise ValueError("申请缺少当前快照")
+            raise ValueError(tr('api.auto.submission_review_service.applicationIsMissingCurrentSnapshot5'))
         if submission.current_review_case and submission.current_review_case.status == ReviewCaseStatus.OPEN:
             self._require_current_case_snapshot(
                 submission,
@@ -593,7 +594,7 @@ class SubmissionReviewService:
             )
             if claim.rowcount != 1:
                 raise ConcurrentSubmissionTransitionError(
-                    "申请状态或快照已变化，请刷新后重试审核操作"
+                    tr('api.auto.submission_review_service.theApplicationStatusOrSnapshotHasChangedPlease')
                 )
             self._add_event(
                 db,
@@ -664,7 +665,7 @@ class SubmissionReviewService:
     ) -> PluginReviewComment:
         review_case = await self.get_case(db, comment.case_id)
         if review_case is None:
-            raise ValueError("审核案件不存在")
+            raise ValueError(tr('api.auto.submission_review_service.theReviewCaseDoesNotExist2'))
         self._require_open_case(review_case)
         async with commit_or_rollback(db):
             await self._claim_open_case(db, review_case=review_case)
@@ -701,7 +702,7 @@ class SubmissionReviewService:
     ) -> PluginReviewComment:
         review_case = await self.get_case(db, comment.case_id)
         if review_case is None:
-            raise ValueError("审核案件不存在")
+            raise ValueError(tr('api.auto.submission_review_service.theReviewCaseDoesNotExist2'))
         self._require_open_case(review_case)
         if comment.is_resolved is resolved:
             return comment
@@ -749,7 +750,7 @@ class SubmissionReviewService:
         self._require_open_case(review_case)
         submission = await self.get_submission(db, review_case.submission_id)
         if submission is None or submission.current_snapshot is None:
-            raise ValueError("申请不存在或缺少快照")
+            raise ValueError(tr('api.auto.submission_review_service.requestDoesNotExistOrIsMissingSnapshot'))
         self._require_current_case_snapshot(submission, review_case)
         async with commit_or_rollback(db):
             gate = await self.approval_policy.evaluate(
@@ -763,7 +764,7 @@ class SubmissionReviewService:
                         "；".join(blocker.message for blocker in gate.blockers)
                     )
                 if not summary or not summary.strip():
-                    raise ValueError("例外通过必须填写审核结论摘要")
+                    raise ValueError(tr('api.auto.submission_review_service.aSummaryOfTheReviewConclusionMustBe'))
             closed_at = utc_now()
             await self._claim_open_case(
                 db,
@@ -852,9 +853,9 @@ class SubmissionReviewService:
         note: str | None = None,
     ) -> PluginSubmission:
         if submission.status != SubmissionStatus.CLOSED:
-            raise ValueError("只有已关闭的申请可以重新打开")
+            raise ValueError(tr('api.auto.submission_review_service.onlyClosedApplicationsCanBeReopened'))
         if submission.current_snapshot_id is None:
-            raise ValueError("申请缺少当前快照")
+            raise ValueError(tr('api.auto.submission_review_service.applicationIsMissingCurrentSnapshot5'))
         async with commit_or_rollback(db):
             review_case = PluginReviewCase(
                 submission_id=submission.id,
@@ -896,7 +897,7 @@ class SubmissionReviewService:
     ) -> PluginSubmission:
         if submission.status == SubmissionStatus.CLOSED:
             raise ConcurrentSubmissionTransitionError(
-                "申请状态已变化，已关闭的申请不能撤回"
+                tr('api.auto.submission_review_service.theApplicationStatusHasChangedAndClosedApplications')
             )
         review_case = submission.current_review_case
         if (
@@ -936,7 +937,7 @@ class SubmissionReviewService:
             )
             if claim.rowcount != 1:
                 raise ConcurrentSubmissionTransitionError(
-                    "申请状态已变化，请刷新后重试"
+                    tr('api.auto.submission_review_service.theApplicationStatusHasChangedPleaseRefreshAnd4')
                 )
             self._add_event(
                 db,
@@ -1402,8 +1403,8 @@ class SubmissionReviewService:
             return ReviewProgress(
                 phase="closed",
                 next_actor="none",
-                title="审核已结束",
-                description="该申请已形成审核结论。",
+                title=tr("review_progress.closed.title"),
+                description=tr("review_progress.closed.description"),
                 automated_check=summary,
             )
         if (
@@ -1415,15 +1416,15 @@ class SubmissionReviewService:
                 return ReviewProgress(
                     phase="human_review",
                     next_actor="author",
-                    title="请处理审核意见",
-                    description="审核员已提出需要处理的意见，请修改后提交更新。",
+                    title=tr("review_progress.author_action.title"),
+                    description=tr("review_progress.author_action.description"),
                     automated_check=summary,
                 )
             return ReviewProgress(
                 phase="human_review",
                 next_actor="reviewer",
-                title="人工审核中",
-                description="审核员正在检查当前快照和处理审核意见。",
+                title=tr("review_progress.human_review.title"),
+                description=tr("review_progress.human_review.description"),
                 automated_check=summary,
             )
         checks = matrix.checks if matrix is not None else []
@@ -1435,20 +1436,16 @@ class SubmissionReviewService:
             return ReviewProgress(
                 phase="checking",
                 next_actor="system",
-                title="自动检查进行中",
-                description="系统正在检查当前快照，完成后会给出下一步。",
+                title=tr("review_progress.checking.title"),
+                description=tr("review_progress.checking.description"),
                 automated_check=summary,
             )
         if any(is_degraded_plugin_verification(row) for row in checks):
             return ReviewProgress(
                 phase="degraded_review",
                 next_actor="reviewer",
-                title="已降级为人工审核",
-                description=(
-                    "插件仓库未提供当前 commit 的标准 Verify CI 结果；"
-                    "当前申请可以继续人工审核，"
-                    "但没有 GitHub Actions 验证背书。"
-                ),
+                title=tr("review_progress.degraded.title"),
+                description=tr("review_progress.degraded.description"),
                 automated_check=summary,
             )
         if any(
@@ -1460,8 +1457,8 @@ class SubmissionReviewService:
             return ReviewProgress(
                 phase="system_attention",
                 next_actor="reviewer",
-                title="自动检查执行异常",
-                description="这是平台检查异常，需要审核员重新运行检查。",
+                title=tr("review_progress.system_error.title"),
+                description=tr("review_progress.system_error.description"),
                 automated_check=summary,
             )
         failed_check = next(
@@ -1477,10 +1474,10 @@ class SubmissionReviewService:
                 return ReviewProgress(
                     phase="author_action",
                     next_actor="author",
-                    title="标准验证接入不完整",
+                    title=tr("review_progress.evidence_incomplete.title"),
                     description=(
                         failed_check.diagnostic_message
-                        or "当前 Actions 没有提供 Market 可校验的标准验证证据。"
+                        or tr("review_progress.evidence_incomplete.description")
                     ),
                     diagnostic_code=failed_check.diagnostic_code,
                     automated_check=summary,
@@ -1488,8 +1485,8 @@ class SubmissionReviewService:
             return ReviewProgress(
                 phase="author_action",
                 next_actor="author",
-                title="自动检查未通过",
-                description="当前快照发现需要修复的代码问题，请修复后提交新 commit。",
+                title=tr("review_progress.check_failed.title"),
+                description=tr("review_progress.check_failed.description"),
                 automated_check=summary,
             )
         if checks and all(
@@ -1501,15 +1498,15 @@ class SubmissionReviewService:
             return ReviewProgress(
                 phase="awaiting_human",
                 next_actor="reviewer",
-                title="等待人工审核",
-                description="自动检查已完成，等待审核员接手人工审核。",
+                title=tr("review_progress.awaiting_human.title"),
+                description=tr("review_progress.awaiting_human.description"),
                 automated_check=summary,
             )
         return ReviewProgress(
             phase="system_attention",
             next_actor="reviewer",
-            title="尚未运行自动检查",
-            description="当前快照尚无检查任务，需要审核员触发检查。",
+            title=tr("review_progress.not_started.title"),
+            description=tr("review_progress.not_started.description"),
             automated_check=summary,
         )
 
@@ -1554,11 +1551,11 @@ class SubmissionReviewService:
     ) -> PluginSubmission:
         if review_case.status != ReviewCaseStatus.OPEN:
             raise ConcurrentSubmissionTransitionError(
-                "审核案件状态已变化，请刷新后重试审核操作"
+                tr('api.auto.submission_review_service.theStatusOfTheReviewCaseHasChanged2')
             )
         submission = await self.get_submission(db, review_case.submission_id)
         if submission is None:
-            raise ValueError("申请不存在")
+            raise ValueError(tr('api.auto.submission_review_service.applicationDoesNotExist'))
         self._require_current_case_snapshot(submission, review_case)
         async with commit_or_rollback(db):
             closed_at = utc_now()
@@ -1607,7 +1604,7 @@ class SubmissionReviewService:
             or submission.current_snapshot_id != review_case.snapshot_id
         ):
             raise ConcurrentSubmissionTransitionError(
-                "申请状态、快照或审核案件已变化，请刷新后重试审核操作"
+                tr('api.auto.submission_review_service.theApplicationStatusSnapshotOrReviewCaseHas')
             )
 
     async def _claim_open_case(
@@ -1645,7 +1642,7 @@ class SubmissionReviewService:
         )
         if claim.rowcount != 1:
             raise ConcurrentSubmissionTransitionError(
-                "审核案件状态已变化，请刷新后重试审核操作"
+                tr('api.auto.submission_review_service.theStatusOfTheReviewCaseHasChanged2')
             )
 
     async def _claim_terminal_submission(
@@ -1675,24 +1672,24 @@ class SubmissionReviewService:
         )
         if claim.rowcount != 1:
             raise ConcurrentSubmissionTransitionError(
-                "申请状态已变化，请刷新后重试审核操作"
+                tr('api.auto.submission_review_service.theApplicationStatusHasChangedPleaseRefreshAnd')
             )
 
     async def _ensure_approved_plugin(self, db: AsyncSession, submission: PluginSubmission) -> Plugin:
         snapshot = submission.current_snapshot
         if snapshot is None:
-            raise ValueError("申请缺少当前快照")
+            raise ValueError(tr('api.auto.submission_review_service.applicationIsMissingCurrentSnapshot5'))
         if submission.plugin_id:
             plugin = await db.get(Plugin, submission.plugin_id)
             if not plugin:
-                raise ValueError("绑定插件不存在")
+                raise ValueError(tr('api.auto.submission_review_service.theBindingPluginDoesNotExist'))
             plugin.status = PluginStatus.APPROVED
             plugin.published_at = plugin.published_at or utc_now()
             return plugin
 
         existing = await db.scalar(select(Plugin).where(Plugin.slug == snapshot.plugin_slug))
         if existing:
-            raise ValueError(f"插件 slug '{snapshot.plugin_slug}' 已存在")
+            raise ValueError(tr('api.auto.submission_review_service.plugInSlugValueAlreadyExists', value1=snapshot.plugin_slug))
         author = await db.get(User, submission.author_id)
         zone_id = None
         if snapshot.zone_slug:
@@ -1800,20 +1797,20 @@ class SubmissionReviewService:
     def _validate_slug_matches_repo(repo_url: str, plugin_slug: str) -> None:
         _, repo = SubmissionReviewService._parse_github_repo(repo_url)
         if not repo:
-            raise ValueError("无法从仓库地址解析插件仓库名")
+            raise ValueError(tr('api.auto.submission_review_service.unableToResolvePluginRepositoryNameFromRepository'))
         expected = PluginValidator.extract_plugin_name(repo)
         if not expected:
-            raise ValueError("仓库名不符合 n.e.k.o_plugin_<plugin_id> 规范")
+            raise ValueError(tr('api.auto.submission_review_service.theRepositoryNameDoesNotMeetTheN'))
         if plugin_slug != expected:
             raise ValueError(
-                f"插件 slug 必须与仓库 plugin_id 一致，应为 '{expected}'，当前为 '{plugin_slug}'"
+                tr('api.auto.submission_review_service.thePlugInSlugMustBeConsistentWith', value1=expected, value2=plugin_slug)
             )
 
     @staticmethod
     def _validate_repo(repo_url: str) -> None:
         valid, error = validate_plugin_repo(repo_url)
         if not valid:
-            raise ValueError(f"仓库地址验证失败: {error}")
+            raise ValueError(tr('api.auto.submission_review_service.warehouseAddressVerificationFailedValue', value1=error))
 
     @staticmethod
     async def _ensure_repository_available(
@@ -1856,7 +1853,7 @@ class SubmissionReviewService:
     def _require_open_case(review_case: PluginReviewCase) -> None:
         if review_case.status != ReviewCaseStatus.OPEN:
             raise ConcurrentSubmissionTransitionError(
-                "审核案件状态已变化，审核案件已关闭"
+                tr('api.auto.submission_review_service.theStatusOfTheReviewCaseHasChanged3')
             )
 
     @staticmethod

@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../../i18n/index.js";
+import { formatDateTime } from "../../i18n/format.js";
 import { ExternalLink, FileCheck2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,9 +15,9 @@ function severityClass(severity: ReviewComment["severity"]) {
 }
 
 function statusLabel(status: ReviewEvidenceRun["status"]) {
-  if (status === "passed") return "通过";
-  if (status === "failed") return "未通过";
-  return "运行错误";
+  if (status === "passed") return copy("admin:auto.reviewCheckPresentation.pass");
+  if (status === "failed") return copy("admin:auto.reviewCheckPresentation.failed");
+  return copy("admin:auto.reviewEvidencePanel.runError");
 }
 
 function statusClass(status: ReviewEvidenceRun["status"]) {
@@ -25,9 +27,9 @@ function statusClass(status: ReviewEvidenceRun["status"]) {
 }
 
 function evidenceKindLabel(run: ReviewEvidenceRun) {
-  if (run.check_id === "plugin.verify") return "GitHub Actions 验证证据";
-  if (run.check_id === "python.ruff") return "历史 Ruff 检查证据";
-  return run.source === "deterministic" ? "历史自动检查证据" : "AI 辅助评审";
+  if (run.check_id === "plugin.verify") return copy("admin:auto.reviewEvidencePanel.githubActionsVerificationEvidence");
+  if (run.check_id === "python.ruff") return copy("admin:auto.reviewEvidencePanel.historyRuffCheckEvidence");
+  return run.source === "deterministic" ? copy("admin:auto.reviewEvidencePanel.historicalAutomaticCheckingEvidence") : copy("admin:auto.reviewEvidencePanel.aiAssistedReview");
 }
 
 export function ReviewEvidencePanel({
@@ -45,10 +47,10 @@ export function ReviewEvidencePanel({
         <div>
           <CardTitle className="flex items-center gap-2 text-base">
             <FileCheck2 className="h-4 w-4" />
-            验证证据历史
+            {copy("admin:auto.reviewEvidencePanel.validationEvidenceHistory")}
           </CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
-            保留 GitHub Actions 验证及历史检查的不可变报告；当前读取状态请查看上方矩阵。
+            {copy("admin:auto.reviewEvidencePanel.preservesImmutableReportingOfGithubActionsValidationAnd")}
           </p>
         </div>
       </CardHeader>
@@ -56,12 +58,12 @@ export function ReviewEvidencePanel({
         {isLoading && <Skeleton className="h-20 w-full" />}
         {isError && (
           <div className="rounded-md border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
-            GitHub Actions 验证证据读取失败。
+            {copy("admin:auto.reviewEvidencePanel.githubActionsVerificationEvidenceReadFailed")}
           </div>
         )}
         {!isLoading && !isError && runs.length === 0 && (
           <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-            当前快照尚无可信的 GitHub Actions 验证证据。
+            {copy("admin:auto.reviewEvidencePanel.thereIsNoCredibleEvidenceOfGithubActions")}
           </div>
         )}
         {runs.map((run) => (
@@ -72,7 +74,7 @@ export function ReviewEvidencePanel({
                   {run.check_id} · {evidenceKindLabel(run)}
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {run.provider} · {run.config_version} · {new Date(run.completed_at).toLocaleString()}
+                  {run.provider} · {run.config_version} · {formatDateTime(run.completed_at, currentLocale())}
                 </div>
               </div>
               <Badge variant="outline" className={statusClass(run.status)}>
@@ -103,7 +105,7 @@ export function ReviewEvidencePanel({
               <Button asChild variant="outline" size="sm">
                 <a href={run.details_url} target="_blank" rel="noreferrer">
                   <ExternalLink className="mr-2 h-4 w-4" />
-                  查看证据来源
+                  {copy("admin:auto.reviewEvidencePanel.viewEvidenceSources")}
                 </a>
               </Button>
             )}

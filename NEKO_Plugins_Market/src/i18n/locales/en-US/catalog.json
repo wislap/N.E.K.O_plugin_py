@@ -1,0 +1,202 @@
+{
+  "taxonomy": {
+    "zones": {
+      "game": { "name": "Gaming", "description": "Game helpers, data lookup, and guides" },
+      "companion": { "name": "Companion", "description": "Companion matching, voice interaction, and social tools" },
+      "function": { "name": "Productivity", "description": "Utilities, productivity, and system enhancements" },
+      "entertainment": { "name": "Entertainment", "description": "Fun plugins, casual entertainment, and interactive experiences" },
+      "tool": { "name": "Developer Tools", "description": "Development, debugging, and management tools" }
+    }
+  },
+  "auto": {
+    "installButton": {
+      "installationFailed": "Installation failed",
+      "preparing": "Preparing...",
+      "installed": "✓ Installed",
+      "underDetection": "Under detection...",
+      "installIntoNeko": "Install into N.E.K.O.",
+      "notPairedWillTryToInstallUsingUri": "Not paired, will try to install using URI Scheme",
+      "clientNotDetectedWillAttemptToEvokeOr": "Client not detected, will attempt to evoke or download",
+      "install": "Install",
+      "downloadTheNekoPluginFileDirectly": "Download the .neko-plugin file directly",
+      "installationSuccessful": "✓ Installation successful",
+      "installationFailedTryAgain": "Installation failed, try again"
+    },
+    "pluginCard": {
+      "recommend": "recommend",
+      "function": "Function",
+      "safety": "Safety",
+      "document": "document",
+      "toBeRated": "To be rated",
+      "storehouse": "storehouse"
+    },
+    "ratingBadge": {
+      "functional": "Functional",
+      "security": "security",
+      "documentationCompleteness": "Documentation completeness"
+    },
+    "zoneCard": {
+      "plugIns": "plugins"
+    },
+    "nekoBridge": {
+      "nekoClientNotDetectedDoYouWantTo": "N.E.K.O client not detected.\nDo you want to download the plugin package file directly?"
+    },
+    "utils": {
+      "just": "just",
+      "valueMinutesAgo": "{{value1}} minutes ago",
+      "valueHoursAgo": "{{value1}} hours ago",
+      "valueDaysAgo": "{{value1}} days ago",
+      "valueWeeksAgo": "{{value1}} weeks ago"
+    },
+    "versionVerificationPresentation": {
+      "githubActionsVerified": "GitHub Actions Verified",
+      "standardGithubActionsReleaseEvidenceHasBeenVerified": "Standard GitHub Actions release evidence has been verified",
+      "authenticationFailed": "Authentication failed",
+      "publishingVerificationFailed": "Publishing verification failed",
+      "waitingForVerification": "Waiting for verification",
+      "releaseVerificationHasNotYetBeenCompleted": "Release verification has not yet been completed",
+      "notAutomaticallyVerified": "Not automatically verified",
+      "thereIsNoStandardGithubActionsReleaseEvidence": "There is no standard GitHub Actions release evidence for this release"
+    },
+    "auth": {
+      "theCurrentAccountCannotBeAssociatedWithMarket": "The current account cannot be associated with Market users",
+      "theAuthorizationJumpTakesTooLongPleaseCheck": "The authorization jump takes too long, please check the network and try again.",
+      "unableToStartAuthorizedLogin": "Unable to start authorized login",
+      "authorizedNekoMarket": "Authorized N.E.K.O. Market",
+      "afterClickingContinueYouWillGoToThe": "After clicking Continue, you will go to the NEKO Account Center to confirm the current account information and authorize the Market to access the information required by the plugin market.",
+      "goToTheAccountCenterToSwitchAccounts": "Go to the account center to switch accounts",
+      "continueToAuthorize": "Continue to authorize"
+    },
+    "authorProfile": {
+      "theAuthorDoesNotExist": "The author does not exist",
+      "authorProfileFailedToLoad": "Author profile failed to load",
+      "morePluginsFailedToLoad": "More plugins failed to load",
+      "authorProfileNotAvailable": "Author profile not available",
+      "returnToPluginList": "Return to plugin list",
+      "publicPlugin": "Public plugin",
+      "totalDownloads": "total downloads",
+      "totalLikes": "Total likes",
+      "personalWebsite": "personal website",
+      "loading": "loading…",
+      "loadMore": "load more"
+    },
+    "logoutComplete": {
+      "marketAuthorizationCanceled": "Market authorization canceled",
+      "theMarketLocalTokenHasBeenClearedAnd": "The Market local token has been cleared, and the login status of the NEKO Account Center will be retained.",
+      "returnToThePlugInMarket": "Return to the plugin market",
+      "reauthorize": "Reauthorize"
+    },
+    "oAuthCallback": {
+      "authorizationCanceled": "Authorization canceled",
+      "authorizationFailed": "Authorization failed",
+      "marketIsNotAuthorizedToLogIn": "Market is not authorized to log in.",
+      "loginAuthorizationIsNotCompletedPleaseAuthorizeAgain": "Login authorization is not completed, please authorize again.",
+      "errorDetails": "Error details",
+      "returnToHomepage": "Return to homepage",
+      "authorizationIsBeingCompleted": "Authorization is being completed",
+      "returningToMarket": "Returning to Market"
+    },
+    "pluginDetail": {
+      "pluginDetailsLoadingFailed": "Plugin details loading failed",
+      "downloadCountRecordFailed": "Download count record failed",
+      "theDownloadCannotBeStartedAtTheMoment": "The download cannot be started at the moment, please try again later.",
+      "installationRecordSynchronizationFailed": "Installation record synchronization failed",
+      "commentSubmitted": "Comment submitted",
+      "commentSubmissionFailed": "Comment submission failed",
+      "failedToLike": "Failed to like",
+      "failedToCancelLike": "Failed to cancel like",
+      "theOperationFailedPleaseTryAgainLater": "The operation failed, please try again later.",
+      "loadingPluginDetails": "Loading plugin details...",
+      "pluginNotFound": "Plugin not found",
+      "thePluginDoesNotExistOrHasBeen": "The plugin does not exist or has been deleted",
+      "notYetReleasedVersion": "Not yet released version",
+      "updatedOn": "Updated",
+      "like": "Like",
+      "downloads": "Downloads",
+      "liked": "Liked",
+      "installing": "Installing...",
+      "pluginInstalledToNeko": "Plugin installed to N.E.K.O",
+      "thereIsCurrentlyNoVerifiedInstallationPackageVersion": "There is currently no verified installation package version, please go to the source code page to view it.",
+      "installing2": "Installing...",
+      "thereIsCurrentlyNoInstallationVersion": "There is currently no installation version",
+      "recording": "Recording...",
+      "installPlugin": "Install plugin",
+      "nekoClientConnected": "N.E.K.O client connected",
+      "nekoNotDetectedInstallationPackageWillBeDownloaded": "N.E.K.O not detected (installation package will be downloaded)",
+      "viewSourceCode": "View source code",
+      "version": "Version",
+      "rating": "Rating",
+      "comment": "Comment (",
+      "aiIntelligentRating": "AI intelligent rating",
+      "basedOnCodeAnalysisAndFunctionalEvaluation": "Based on code analysis and functional evaluation",
+      "ratingTime": "Rating time:",
+      "unknown": "unknown",
+      "noAiRatingYet": "No AI rating yet",
+      "officialRating": "Official rating",
+      "administratorManualReviewAndRating": "Administrator manual review and rating",
+      "noOfficialRatingYet": "No official rating yet",
+      "leaveAComment": "Leave a comment",
+      "title": "Title",
+      "sumUpTheExperienceInOneSentence": "Sum up the experience in one sentence",
+      "commentContent": "Comment content",
+      "shareYourExperienceWithThisPlugin": "Share your experience with this plugin...",
+      "submitting": "Submitting...",
+      "commentContentNotFilledIn": "Comment content not filled in",
+      "userComments": "User comments",
+      "thereAreNoCommentsYetBeTheFirst": "There are no comments yet. Be the first to comment!"
+    },
+    "plugins": {
+      "pluginListLoadingFailed": "Plugin list loading failed",
+      "allPlugins": "All plugins",
+      "common": "plugins",
+      "searchPlugins": "Search plugins...",
+      "all": "all",
+      "sortBy": "Sort by",
+      "defaultSort": "Default sort",
+      "downloads": "Downloads",
+      "numberOfLikes": "Number of likes",
+      "latestReleases": "Latest releases",
+      "loadingPlugin": "Loading plugin...",
+      "noMatchingPluginFound": "No matching plugin found",
+      "previousPage": "Previous page",
+      "nextPage": "Next page"
+    },
+    "hero": {
+      "homePageStatisticsLoadingFailed": "Home page statistics loading failed",
+      "totalNumberOfPlugins": "Total number of plugins",
+      "totalDownloads": "Total downloads",
+      "activeDeveloper": "Active developers",
+      "newThisWeek": "New this week",
+      "plugInMarket": "Plugin Market",
+      "expandYourAiCompanionsToMakeNekoEven": "Expand your AI companions to make N.E.K.O. even more powerful.",
+      "discoverShareAndInstallCommunityCreatedPlugins": "Discover, share and install community-created plugins.",
+      "browsePlugins": "Browse plugins",
+      "uploadPlugin": "Upload plugin"
+    },
+    "latestPlugins": {
+      "upToDate": "up to date",
+      "latestUpload": "latest upload",
+      "viewAll": "View all"
+    },
+    "popularPlugins": {
+      "popular": "Popular",
+      "popularPlugins": "Popular plugins"
+    },
+    "zonesSection": {
+      "homePagePartitionLoadingFailed": "Home page zone loading failed",
+      "browsePartitions": "Browse zones",
+      "browsePlugInsByFunctionalAreaToQuickly": "Browse plugins by functional area to quickly find the functions you need"
+    },
+    "errors": {
+      "requestFailedValue": "Request failed:{{value1}}"
+    },
+    "mappers": {
+      "anonymousUser": "anonymous user"
+    },
+    "oauth": {
+      "theCurrentBrowserDoesNotSupportSecureLogin": "The current browser does not support secure login renewal. Please upgrade your browser and log in again.",
+      "timeoutWaitingForLoginRenewalLockPleaseTry": "Timeout waiting for login renewal lock, please try again later.",
+      "theAuthorizationCallbackDoesNotBelongToThe": "The authorization callback does not belong to the current browser session. Please close this page and restart authorization in the same browser tab."
+    }
+  }
+}

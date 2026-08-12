@@ -1,4 +1,5 @@
 """站内通知管理路由。"""
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,12 +21,13 @@ async def list_notifications(
     current_user: User = Depends(get_current_user),
 ):
     """获取当前用户站内通知。"""
-    return await NotificationService.list_for_user(
+    items = await NotificationService.list_for_user(
         db,
         current_user.id,
         unread_only=unread_only,
         limit=min(max(limit, 1), 100),
     )
+    return [Notification.localized(item) for item in items]
 
 
 @router.get("/unread-count")
@@ -46,8 +48,8 @@ async def mark_notification_read(
     """标记单条通知为已读。"""
     notification = await NotificationService.mark_read(db, current_user.id, notification_id)
     if not notification:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="通知不存在")
-    return notification
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.notifications.notificationDoesNotExist2'))
+    return Notification.localized(notification)
 
 
 @router.post("/{notification_id}/dismiss", response_model=Notification)
@@ -63,8 +65,8 @@ async def dismiss_notification(
         notification_id,
     )
     if not notification:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="通知不存在")
-    return notification
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=tr('api.auto.notifications.notificationDoesNotExist2'))
+    return Notification.localized(notification)
 
 
 @router.post("/read-all", response_model=MessageResponse)
@@ -74,4 +76,4 @@ async def mark_all_notifications_read(
 ):
     """标记当前用户所有通知为已读。"""
     count = await NotificationService.mark_all_read(db, current_user.id)
-    return MessageResponse(message=f"已标记 {count} 条通知为已读")
+    return MessageResponse(message=tr('api.auto.notifications.valueNotificationsMarkedAsRead', value1=count))

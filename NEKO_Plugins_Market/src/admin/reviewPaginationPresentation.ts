@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 type ReviewPaginationData = {
   page?: number;
   total_pages?: number;
@@ -17,7 +18,7 @@ export function reviewPaginationPresentation(
   const totalPages = Math.max(1, data?.total_pages ?? 1);
   const page = Math.min(Math.max(1, data?.page ?? options.fallbackPage), totalPages);
   const hasMultiplePages = totalPages > 1;
-  const pagePrefix = total === 0 ? "" : `第 ${page} / ${totalPages} 页 · `;
+  const pagePrefix = total === 0 ? "" : copy("admin:auto.reviewPaginationPresentation.pageValueValue", { value1: page, value2: totalPages });
   const facetSuffix = hasMultiplePages && options.facetLabel
     ? ` · ${options.facetLabel}`
     : "";
@@ -26,6 +27,6 @@ export function reviewPaginationPresentation(
     totalPages,
     total,
     hasMultiplePages,
-    summary: `${pagePrefix}共 ${total} ${options.itemLabel}${facetSuffix}`,
+    summary: copy("admin:auto.reviewPaginationPresentation.valueTotalValueValueValue", { value1: pagePrefix, value2: total, value3: options.itemLabel, value4: facetSuffix }),
   };
 }

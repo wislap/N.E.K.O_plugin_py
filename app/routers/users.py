@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, func, select
@@ -79,7 +80,7 @@ async def get_public_author(
     if author is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="作者不存在或暂无公开插件",
+            detail=tr('api.auto.users.theAuthorDoesNotExistOrThereIs2'),
         )
     return author
 
@@ -98,7 +99,7 @@ async def get_public_author_plugins(
     if await _get_public_author(db, author_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="作者不存在或暂无公开插件",
+            detail=tr('api.auto.users.theAuthorDoesNotExistOrThereIs2'),
         )
     result = await PluginService.get_plugins(
         db,
@@ -133,12 +134,12 @@ async def get_user(
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="用户不存在"
+            detail=tr('api.auto.user_lifecycle_service.userDoesNotExist')
         )
     if user.id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="没有权限查看此用户"
+            detail=tr('api.auto.users.noPermissionToViewThisUser')
         )
     
     return user
@@ -162,13 +163,13 @@ async def update_user(
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="用户不存在"
+            detail=tr('api.auto.user_lifecycle_service.userDoesNotExist')
         )
     
     if user.id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="没有权限修改此用户"
+            detail=tr('api.auto.users.noPermissionToModifyThisUser')
         )
     
     update_dict = update_data.model_dump(exclude_unset=True)
@@ -185,7 +186,7 @@ async def update_user(
         if existing.scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="用户名已存在"
+                detail=tr('api.auto.users.usernameAlreadyExists')
             )
 
     if "email" in update_dict and update_dict["email"] != user.email:
@@ -195,7 +196,7 @@ async def update_user(
         if existing.scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="邮箱已存在"
+                detail=tr('api.auto.users.emailAlreadyExists')
             )
 
     for field, value in update_dict.items():

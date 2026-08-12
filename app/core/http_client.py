@@ -2,6 +2,7 @@
 通用 HTTP 客户端工具
 封装了重试机制、错误处理和日志记录
 """
+from app.i18n import tr
 import httpx
 import asyncio
 import logging
@@ -101,7 +102,7 @@ class HTTPClient:
         logger.error(f"{operation_name} 在 {self.max_retries} 次尝试后失败")
         if last_exception:
             raise last_exception
-        raise httpx.RequestError(f"{operation_name} 失败")
+        raise httpx.RequestError(tr('api.auto.http_client.valueFailed', value1=operation_name))
     
     async def get(
         self,
@@ -138,35 +139,35 @@ def handle_github_errors(func: Callable) -> Callable:
             status_code = e.response.status_code
             
             if status_code == 404:
-                raise ValueError("仓库不存在或无法访问")
+                raise ValueError(tr('api.auto.http_client.theWarehouseDoesNotExistOrIsInaccessible'))
             elif status_code == 403:
                 error_data = e.response.json() if e.response.text else {}
                 message = error_data.get("message", "")
                 
                 if "rate limit" in message.lower():
-                    raise ValueError("GitHub API 速率限制 exceeded，请稍后重试")
+                    raise ValueError(tr('api.auto.http_client.githubApiRateLimitExceededPleaseTryAgain'))
                 elif "abuse" in message.lower():
-                    raise ValueError("请求被 GitHub 标记为滥用，请降低请求频率")
+                    raise ValueError(tr('api.auto.http_client.theRequestHasBeenMarkedAsAbusiveBy'))
                 else:
-                    raise ValueError("访问被拒绝，请检查 GitHub Token 权限")
+                    raise ValueError(tr('api.auto.http_client.accessDeniedPleaseCheckGithubTokenPermissions'))
                     
             elif status_code == 401:
-                raise ValueError("GitHub 认证失败，请检查 Token 是否有效")
+                raise ValueError(tr('api.auto.http_client.githubAuthenticationFailedPleaseCheckWhetherTheToken'))
             elif status_code == 500:
-                raise ValueError("GitHub 服务器内部错误，请稍后重试")
+                raise ValueError(tr('api.auto.http_client.githubServerInternalErrorPleaseTryAgainLater'))
             elif status_code == 502:
-                raise ValueError("GitHub 服务暂时不可用，请稍后重试")
+                raise ValueError(tr('api.auto.http_client.githubServiceIsTemporarilyUnavailablePleaseTryAgain'))
             elif status_code == 503:
-                raise ValueError("GitHub 服务维护中，请稍后重试")
+                raise ValueError(tr('api.auto.http_client.githubServiceIsUnderMaintenancePleaseTryAgain'))
             else:
-                raise ValueError(f"GitHub API 错误: {status_code}")
+                raise ValueError(tr('api.auto.http_client.githubApiErrorValue', value1=status_code))
                 
         except httpx.TimeoutException:
-            raise ValueError("请求 GitHub API 超时，请检查网络连接")
+            raise ValueError(tr('api.auto.http_client.requestToGithubApiTimedOutPleaseCheck'))
         except httpx.RequestError as e:
-            raise ValueError(f"无法连接到 GitHub: {str(e)}")
+            raise ValueError(tr('api.auto.http_client.unableToConnectToGithubValue', value1=str(e)))
         except Exception as e:
             logger.error(f"GitHub API 调用异常: {str(e)}")
-            raise ValueError("GitHub API 调用失败")
+            raise ValueError(tr('api.auto.http_client.githubApiCallFailed'))
     
     return wrapper

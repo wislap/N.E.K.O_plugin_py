@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { useState, useEffect } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -17,6 +18,7 @@ import { pluginsApi } from '@/services/plugins';
 import type { Plugin } from '@/types';
 import { listContainer, softReveal } from '@/lib/animations';
 import { getErrorMessage, reportError } from '@/lib/error-reporting';
+import { localizedZone } from '@/i18n/taxonomy';
 import {
   clampPluginListPage,
   filterAndSortPlugins,
@@ -53,12 +55,12 @@ export function Plugins() {
         }
       } catch (error) {
         if (isMounted) {
-          const message = getErrorMessage(error, '插件列表加载失败');
+          const message = getErrorMessage(error, copy("catalog:auto.plugins.pluginListLoadingFailed"));
           setErrorMessage(message);
           setPlugins([]);
         }
         reportError(error, {
-          title: '插件列表加载失败',
+          title: copy("catalog:auto.plugins.pluginListLoadingFailed"),
           context: {
             module: 'plugins',
             action: 'list',
@@ -129,9 +131,9 @@ export function Plugins() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-white mb-2">所有插件</h1>
+          <h1 className="text-3xl font-bold text-white mb-2">{copy("catalog:auto.plugins.allPlugins")}</h1>
           <p className="text-slate-400">
-            共 {filteredPlugins.length} 个插件
+            {copy("catalog:auto.plugins.common")} {filteredPlugins.length} {copy("catalog:auto.zoneCard.plugIns")}
           </p>
         </div>
 
@@ -144,7 +146,7 @@ export function Plugins() {
               <Input
                 type="text"
                 name="search"
-                placeholder="搜索插件..."
+                placeholder={copy("catalog:auto.plugins.searchPlugins")}
                 defaultValue={searchQuery}
                 className="w-full pl-10 pr-4 py-2 bg-[#1A1A2E] border-slate-700 text-slate-200 placeholder:text-slate-500 focus:border-ring focus:ring-ring/20"
               />
@@ -163,7 +165,7 @@ export function Plugins() {
                   : 'border-slate-700 text-slate-400 hover:text-white hover:bg-slate-800'
               }
             >
-              全部
+              {copy("catalog:auto.plugins.all")}
             </Button>
             {zones.map((zone) => (
               <Button
@@ -177,7 +179,7 @@ export function Plugins() {
                     : 'border-slate-700 text-slate-400 hover:text-white hover:bg-slate-800'
                 }
               >
-                {zone.name}
+                {localizedZone(zone).name}
               </Button>
             ))}
           </div>
@@ -189,13 +191,13 @@ export function Plugins() {
             <SlidersHorizontal className="w-4 h-4 text-slate-400" />
             <Select value={sortBy} onValueChange={handleSortChange}>
               <SelectTrigger className="w-40 bg-[#1A1A2E] border-slate-700 text-slate-200">
-                <SelectValue placeholder="排序方式" />
+                <SelectValue placeholder={copy("catalog:auto.plugins.sortBy")} />
               </SelectTrigger>
               <SelectContent className="bg-[#1A1A2E] border-slate-700">
-                <SelectItem value="default">默认排序</SelectItem>
-                <SelectItem value="downloads">下载量</SelectItem>
-                <SelectItem value="likes">点赞数</SelectItem>
-                <SelectItem value="latest">最新发布</SelectItem>
+                <SelectItem value="default">{copy("catalog:auto.plugins.defaultSort")}</SelectItem>
+                <SelectItem value="downloads">{copy("catalog:auto.plugins.downloads")}</SelectItem>
+                <SelectItem value="likes">{copy("catalog:auto.plugins.numberOfLikes")}</SelectItem>
+                <SelectItem value="latest">{copy("catalog:auto.plugins.latestReleases")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -231,7 +233,7 @@ export function Plugins() {
         {/* Plugin Grid/List */}
         {isLoading ? (
           <div className="text-center py-20">
-            <p className="text-slate-400 text-lg">正在加载插件...</p>
+            <p className="text-slate-400 text-lg">{copy("catalog:auto.plugins.loadingPlugin")}</p>
           </div>
         ) : errorMessage ? (
           <div className="text-center py-20">
@@ -259,7 +261,7 @@ export function Plugins() {
             animate="animate"
             className="text-center py-20"
           >
-            <p className="text-slate-400 text-lg">没有找到匹配的插件</p>
+            <p className="text-slate-400 text-lg">{copy("catalog:auto.plugins.noMatchingPluginFound")}</p>
           </motion.div>
         )}
 
@@ -273,7 +275,7 @@ export function Plugins() {
               disabled={currentPage === 1}
               className="border-slate-700 text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-50"
             >
-              上一页
+              {copy("catalog:auto.plugins.previousPage")}
             </Button>
             {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
               <Button
@@ -297,7 +299,7 @@ export function Plugins() {
               disabled={currentPage === totalPages}
               className="border-slate-700 text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-50"
             >
-              下一页
+              {copy("catalog:auto.plugins.nextPage")}
             </Button>
           </div>
         )}

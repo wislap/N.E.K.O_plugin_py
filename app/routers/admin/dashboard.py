@@ -1,3 +1,4 @@
+from app.i18n import tr
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -55,7 +56,7 @@ async def get_dashboard_stats(
     if not current_user.has_any_permission(ADMIN_DASHBOARD_PERMISSIONS):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="没有访问管理后台统计的权限",
+            detail=tr('api.auto.dashboard.noAccessToManagementBackgroundStatistics'),
         )
 
     stats = DashboardStats()

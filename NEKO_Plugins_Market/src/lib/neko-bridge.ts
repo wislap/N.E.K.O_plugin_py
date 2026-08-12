@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 /**
  * N.E.K.O Bridge — Market 前端与本地客户端的通信层
  *
@@ -303,7 +304,7 @@ class NekoBridge {
       if (document.hasFocus()) {
         // 用户还在页面上，说明 neko:// 没有被处理
         const shouldDownload = window.confirm(
-          "未检测到 N.E.K.O 客户端。\n是否直接下载插件包文件？"
+          copy("catalog:auto.nekoBridge.nekoClientNotDetectedDoYouWantTo")
         )
         if (shouldDownload) {
           window.open(request.package_url, "_blank")

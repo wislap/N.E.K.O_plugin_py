@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../../i18n/index.js";
+import { formatDateTime } from "../../i18n/format.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
@@ -18,12 +20,6 @@ import { getErrorMessage, notifySuccess, reportError } from "@/lib/error-reporti
 
 type EditableValue = string | number | boolean | null;
 
-const groupLabels: Record<string, string> = {
-  general: "通用设置",
-  security: "安全设置",
-  review: "审核设置"
-};
-
 function normalizeValue(setting: SystemSetting): EditableValue {
   if (setting.value === "true") return true;
   if (setting.value === "false") return false;
@@ -38,10 +34,15 @@ function isBooleanSetting(setting: SystemSetting) {
 }
 
 function formatUpdatedAt(value?: string) {
-  return value ? new Date(value).toLocaleString() : "-";
+  return value ? formatDateTime(value, currentLocale()) : "-";
 }
 
 export default function AdminSettings() {
+  const groupLabels: Record<string, string> = {
+    general: copy("admin:auto.settings.generalSettings"),
+    security: copy("admin:auto.settings.securitySettings"),
+    review: copy("admin:auto.settings.auditSettings")
+  };
   const [settings, setSettings] = useState<SystemSetting[]>([]);
   const [drafts, setDrafts] = useState<Record<string, EditableValue>>({});
   const [message, setMessage] = useState("");
@@ -63,10 +64,10 @@ export default function AdminSettings() {
         )
       );
     } catch (err) {
-      const message = getErrorMessage(err, "读取系统设置失败");
+      const message = getErrorMessage(err, copy("admin:auto.settings.failedToReadSystemSettings"));
       setError(message);
       reportError(err, {
-        title: "读取系统设置失败",
+        title: copy("admin:auto.settings.failedToReadSystemSettings"),
         userMessage: message,
         context: { module: "admin.settings", action: "fetchSettings" }
       });
@@ -97,14 +98,14 @@ export default function AdminSettings() {
     setSavingKey(setting.key);
     try {
       await adminApi.updateSetting(setting.key, drafts[setting.key]);
-      setMessage(`${setting.key} 已保存`);
+      setMessage(copy("admin:auto.settings.valueSaved", { value1: setting.key }));
       await fetchSettings();
-      notifySuccess("设置已保存", setting.key);
+      notifySuccess(copy("admin:auto.settings.settingsSaved"), setting.key);
     } catch (err) {
-      const message = getErrorMessage(err, "保存失败");
+      const message = getErrorMessage(err, copy("admin:auto.settings.saveFailed"));
       setError(message);
       reportError(err, {
-        title: "保存系统设置失败",
+        title: copy("admin:auto.settings.failedToSaveSystemSettings"),
         userMessage: message,
         context: { module: "admin.settings", action: "updateSetting", key: setting.key }
       });
@@ -127,15 +128,15 @@ export default function AdminSettings() {
         <div>
           <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-sm text-primary">
             <SettingsIcon className="h-4 w-4" />
-            系统配置
+            {copy("admin:auto.dashboard.systemConfiguration")}
           </div>
-          <h2 className="text-2xl font-bold">系统设置</h2>
-          <p className="text-muted-foreground">查看并编辑后端运行配置</p>
+          <h2 className="text-2xl font-bold">{copy("admin:auto.adminModules.systemSettings")}</h2>
+          <p className="text-muted-foreground">{copy("admin:auto.settings.viewAndEditBackendRunConfigurations")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={fetchSettings} disabled={isLoading}>
             <RefreshCw className="h-4 w-4 mr-2" />
-            刷新
+            {copy("admin:auto.logs.refresh")}
           </Button>
         </div>
       </div>
@@ -156,19 +157,19 @@ export default function AdminSettings() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>配置项</CardDescription>
+            <CardDescription>{copy("admin:auto.settings.configurationItems")}</CardDescription>
             <CardTitle>{settings.length}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>分组</CardDescription>
+            <CardDescription>{copy("admin:auto.settings.group")}</CardDescription>
             <CardTitle>{Object.keys(groupedSettings).length}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>敏感项</CardDescription>
+            <CardDescription>{copy("admin:auto.settings.sensitiveItems")}</CardDescription>
             <CardTitle className="flex items-center gap-2">
               {encryptedCount}
               <Shield className="h-5 w-5 text-muted-foreground" />
@@ -179,12 +180,12 @@ export default function AdminSettings() {
 
       {isLoading ? (
         <Card>
-          <CardContent className="py-10 text-center text-muted-foreground">加载中...</CardContent>
+          <CardContent className="py-10 text-center text-muted-foreground">{copy("admin:auto.categories.loading")}</CardContent>
         </Card>
       ) : !hasSettings ? (
         <Card>
           <CardContent className="py-10 text-center">
-            <p className="text-muted-foreground">暂无配置项</p>
+            <p className="text-muted-foreground">{copy("admin:auto.settings.noConfigurationItemsYet")}</p>
           </CardContent>
         </Card>
       ) : (
@@ -192,7 +193,7 @@ export default function AdminSettings() {
           <Card key={group}>
             <CardHeader>
               <CardTitle>{groupLabels[group] || group}</CardTitle>
-              <CardDescription>{items.length} 个配置项</CardDescription>
+              <CardDescription>{items.length} {copy("admin:auto.settings.configurationItems2")}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               {items.map((setting) => {
@@ -211,15 +212,15 @@ export default function AdminSettings() {
                         {setting.is_encrypted && (
                           <Badge variant="outline" className="gap-1">
                             <EyeOff className="h-3 w-3" />
-                            敏感
+                            {copy("admin:auto.settings.sensitive")}
                           </Badge>
                         )}
                       </div>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        {setting.description || "暂无说明"}
+                        {setting.description || copy("admin:auto.settings.noDescriptionYet")}
                       </p>
                       <p className="mt-2 text-xs text-muted-foreground">
-                        更新于 {formatUpdatedAt(setting.updated_at)}
+                        {copy("admin:auto.settings.updatedOn")} {formatUpdatedAt(setting.updated_at)}
                       </p>
                     </div>
 
@@ -231,14 +232,14 @@ export default function AdminSettings() {
                             onCheckedChange={(checked) => setDraft(setting.key, checked)}
                           />
                           <span className="text-sm text-muted-foreground">
-                            {draft ? "启用" : "停用"}
+                            {draft ? copy("admin:auto.settings.enable") : copy("admin:auto.settings.deactivate")}
                           </span>
                         </div>
                       ) : (
                         <Input
                           type={setting.key.endsWith("_port") ? "number" : "text"}
                           value={String(draft ?? "")}
-                          placeholder={setting.is_encrypted ? "留空或保持遮蔽表示不修改" : ""}
+                          placeholder={setting.is_encrypted ? copy("admin:auto.settings.leaveBlankOrMaskedToIndicateNoModification") : ""}
                           onChange={(event) =>
                             setDraft(
                               setting.key,
@@ -253,7 +254,7 @@ export default function AdminSettings() {
 
                     <div className="flex items-center justify-end gap-2">
                       {dirty && (
-                        <Badge variant="secondary">未保存</Badge>
+                        <Badge variant="secondary">{copy("admin:auto.settings.notSaved")}</Badge>
                       )}
                       <Button
                         size="sm"
@@ -261,7 +262,7 @@ export default function AdminSettings() {
                         disabled={!dirty || isSaving}
                       >
                         <Save className="h-4 w-4 mr-2" />
-                        {isSaving ? "保存中" : "保存"}
+                        {isSaving ? copy("admin:auto.settings.saving") : copy("admin:auto.categories.save")}
                       </Button>
                     </div>
                   </div>

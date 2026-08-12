@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
@@ -36,7 +37,7 @@ async def get_category(
     if not category:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="分类不存在"
+            detail=tr('api.auto.categories.categoryDoesNotExist4')
         )
     return category
 
@@ -53,6 +54,6 @@ async def get_category_by_slug(
     if not category:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="分类不存在"
+            detail=tr('api.auto.categories.categoryDoesNotExist4')
         )
     return category

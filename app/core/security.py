@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import tr
 
 from datetime import timedelta
 from typing import Any, Optional
@@ -63,7 +64,7 @@ async def get_current_desktop_user(
     if client_id != settings.DESKTOP_OAUTH_CLIENT_ID:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="该接口仅接受 N.E.K.O 桌面端 Auth token",
+            detail=tr('api.auto.security.thisInterfaceOnlyAcceptsNEKO'),
         )
     return user
 
@@ -74,7 +75,7 @@ async def _authenticate_ory_user(
 ) -> tuple[User, dict[str, Any]]:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="无法验证 Ory 凭据",
+        detail=tr('api.auto.security.unableToVerifyOryCredentials2'),
         headers={"WWW-Authenticate": "Bearer"},
     )
 
@@ -100,7 +101,7 @@ async def _authenticate_ory_user(
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="用户已被禁用",
+            detail=tr('api.auto.security.userHasBeenDisabled'),
         )
 
     await _prepare_authorization(user)
@@ -126,7 +127,7 @@ def require_verified_user(current_user: User = Depends(get_current_user)) -> Use
     if settings.REQUIRE_EMAIL_VERIFICATION and not current_user.email_verified:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="请先验证邮箱",
+            detail=tr('api.auto.security.pleaseVerifyYourEmailFirst'),
         )
     return current_user
 
@@ -139,7 +140,7 @@ async def get_current_active_user(current_user: User = Depends(get_current_user)
     if not current_user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="用户未激活",
+            detail=tr('api.auto.security.userIsNotActivated'),
         )
     return current_user
 
@@ -153,7 +154,7 @@ class PermissionChecker:
         if not user.has_permission(self.permission_code):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"需要权限: {self.permission_code}",
+                detail=tr('api.auto.security.permissionRequiredValue', value1=self.permission_code),
             )
         return user
 
@@ -167,7 +168,7 @@ class AnyPermissionChecker:
         if not user.has_any_permission(self.permission_codes):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"需要以下任意权限: {', '.join(self.permission_codes)}",
+                detail=tr('api.auto.security.requiresAnyOfTheFollowingPermissionsValue', value1=', '.join(self.permission_codes)),
             )
         return user
 
@@ -181,7 +182,7 @@ class AllPermissionsChecker:
         if not user.has_all_permissions(self.permission_codes):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"需要以下所有权限: {', '.join(self.permission_codes)}",
+                detail=tr('api.auto.security.allOfTheFollowingPermissionsAreRequiredValue', value1=', '.join(self.permission_codes)),
             )
         return user
 
@@ -204,7 +205,7 @@ async def _prepare_authorization(user: User) -> None:
     except AuthorizationServiceUnavailable as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Auth 权限服务不可用",
+            detail=tr('api.auto.security.authPermissionServiceIsNotAvailable'),
         ) from exc
 
 
@@ -220,19 +221,19 @@ async def _introspect_token(token: str) -> dict[str, Any]:
     except httpx.HTTPError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Ory Hydra introspection 不可用",
+            detail=tr('api.auto.security.oryHydraIntrospectionNotAvailable'),
         ) from exc
 
     if response.status_code in {400, 401, 403}:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="无法验证 Ory 凭据",
+            detail=tr('api.auto.security.unableToVerifyOryCredentials2'),
             headers={"WWW-Authenticate": "Bearer"},
         )
     if not response.is_success:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Ory Hydra introspection 失败",
+            detail=tr('api.auto.security.oryHydraIntrospectionFailed'),
         )
     return response.json()
 
@@ -256,7 +257,7 @@ async def _claims_from_token_data(token: str, token_data: dict[str, Any]) -> dic
     if not subject:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Ory token 缺少 subject",
+            detail=tr('api.auto.security.oryTokenIsMissingSubject'),
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -305,7 +306,7 @@ def _require_scopes(token_data: dict[str, Any]) -> None:
     if missing:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Ory token 缺少 scope: {', '.join(sorted(missing))}",
+            detail=tr('api.auto.security.oryTokenIsMissingScopeValue', value1=', '.join(sorted(missing))),
         )
 
 
@@ -315,7 +316,7 @@ def _require_issuer(token_data: dict[str, Any]) -> None:
     if issuer and issuer.rstrip("/") + "/" != expected:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Ory token issuer 不匹配",
+            detail=tr('api.auto.security.oryTokenIssuerDoesNotMatch'),
             headers={"WWW-Authenticate": "Bearer"},
         )
 

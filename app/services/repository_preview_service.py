@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import tr
 
 import base64
 import binascii
@@ -63,20 +64,20 @@ class GitHubRepositoryPreviewService:
                 repository_response.raise_for_status()
                 candidate = repository_response.json()
                 if not isinstance(candidate, dict):
-                    raise ValueError("GitHub 返回了无效的仓库信息")
+                    raise ValueError(tr('api.auto.repository_preview_service.githubReturnedInvalidRepositoryInformation'))
                 if candidate.get("private") is not False:
-                    raise ValueError("仓库预览仅支持公开 GitHub 仓库")
+                    raise ValueError(tr('api.auto.repository_preview_service.repositoryPreviewOnlySupportsPublicGithubRepositories'))
                 repository_payload = candidate
             except ValueError:
                 raise
             except httpx.HTTPStatusError as error:
                 if error.response.status_code == 404:
-                    raise ValueError("GitHub 仓库不存在或不可公开访问") from error
+                    raise ValueError(tr('api.auto.repository_preview_service.theGithubRepositoryDoesNotExistOrIs')) from error
                 if error.response.status_code == 429:
-                    raise ValueError("GitHub API 请求额度已用尽，请稍后重试") from error
-                raise ValueError("GitHub 仓库信息暂时无法读取") from error
+                    raise ValueError(tr('api.auto.repository_target_resolver.githubApiRequestQuotaHasBeenExhaustedPlease')) from error
+                raise ValueError(tr('api.auto.repository_preview_service.githubWarehouseInformationCannotBeReadTemporarily2')) from error
             except httpx.HTTPError as error:
-                raise ValueError("GitHub 仓库信息暂时无法读取") from error
+                raise ValueError(tr('api.auto.repository_preview_service.githubWarehouseInformationCannotBeReadTemporarily2')) from error
 
             effective_ref = submitted_ref or self._bounded_string(
                 repository_payload.get("default_branch"),
@@ -139,7 +140,7 @@ class GitHubRepositoryPreviewService:
                         not isinstance(workflow_file, dict)
                         or workflow_file.get("type") != "file"
                     ):
-                        raise ValueError("GitHub 返回了无效的 Verify CI 文件信息")
+                        raise ValueError(tr('api.auto.repository_preview_service.githubReturnedInvalidVerifyCiFileInformation'))
                     workflow_response = await client.get(
                         f"/repos/{target.owner}/{target.repository}"
                         "/actions/workflows/verify.yml"
@@ -195,25 +196,25 @@ class GitHubRepositoryPreviewService:
     @staticmethod
     def _parse_plugin_toml(payload: Any) -> dict[str, Any]:
         if not isinstance(payload, dict):
-            raise ValueError("GitHub 返回了无效的 plugin.toml 元数据")
+            raise ValueError(tr('api.auto.repository_preview_service.githubReturnedInvalidPluginTomlMetadata'))
         size = payload.get("size")
         if not isinstance(size, int) or size < 1 or size > MAX_PLUGIN_TOML_BYTES:
-            raise ValueError("plugin.toml 大小无效或超过 64 KiB")
+            raise ValueError(tr('api.auto.repository_preview_service.pluginTomlSizeIsInvalidOrExceeds64'))
         if payload.get("type") != "file" or payload.get("encoding") != "base64":
-            raise ValueError("GitHub 返回了不支持的 plugin.toml 格式")
+            raise ValueError(tr('api.auto.repository_preview_service.githubReturnedUnsupportedPluginTomlFormat'))
         encoded = payload.get("content")
         if not isinstance(encoded, str):
-            raise ValueError("GitHub 返回的 plugin.toml 内容无效")
+            raise ValueError(tr('api.auto.repository_preview_service.theContentOfPluginTomlReturnedByGithub2'))
         try:
             decoded = base64.b64decode(encoded)
         except (ValueError, binascii.Error) as error:
-            raise ValueError("GitHub 返回的 plugin.toml 内容无效") from error
+            raise ValueError(tr('api.auto.repository_preview_service.theContentOfPluginTomlReturnedByGithub2')) from error
         if len(decoded) > MAX_PLUGIN_TOML_BYTES:
-            raise ValueError("plugin.toml 解码后超过 64 KiB")
+            raise ValueError(tr('api.auto.repository_preview_service.pluginTomlExceeds64KibDecoded'))
         document = tomllib.loads(decoded.decode("utf-8"))
         plugin = document.get("plugin")
         if not isinstance(plugin, dict):
-            raise ValueError("plugin.toml 缺少 [plugin] 配置")
+            raise ValueError(tr('api.auto.repository_preview_service.pluginTomlIsMissingPluginConfiguration'))
         return plugin
 
     @staticmethod

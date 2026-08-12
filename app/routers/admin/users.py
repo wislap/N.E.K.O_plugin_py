@@ -1,3 +1,4 @@
+from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -77,7 +78,7 @@ async def update_user(
     if not provided:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="只能调整 Market 访问状态",
+            detail=tr('api.auto.users.onlyMarketAccessStatusCanBeAdjusted'),
         )
     try:
         return await service.update_user(db, user_id, provided, operator=current_user)

@@ -1,3 +1,5 @@
+import { copy, currentLocale } from "../../i18n/index.js";
+import { formatDateTime } from "../../i18n/format.js";
 import { useMemo, useState } from "react";
 import { Archive, CheckCircle2, CircleSlash, ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -50,29 +52,29 @@ export default function ReviewArchive() {
   const pagination = reviewPaginationPresentation(data, {
     fallbackPage: page,
     fallbackTotal: visibleItems.length,
-    itemLabel: filter === "all" ? "条归档" : "条当前分类归档",
-    facetLabel: "分类数量为全部归档统计",
+    itemLabel: filter === "all" ? copy("admin:auto.reviewArchive.articleArchive") : copy("admin:auto.reviewArchive.currentCategoryArchive"),
+    facetLabel: copy("admin:auto.reviewArchive.theNumberOfCategoriesIsTheStatisticsOf"),
   });
 
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold">审核归档</h2>
+        <h2 className="text-2xl font-bold">{copy("admin:auto.reviewArchive.reviewArchive")}</h2>
         <p className="text-muted-foreground">
-          保留所有关闭后的审核申请，方便误操作恢复和后续追溯。
-          {isFetching && !isLoading ? " 正在同步最新数据..." : ""}
+          {copy("admin:auto.reviewArchive.keepAllClosedReviewApplicationsToFacilitateRecovery")}
+          {isFetching && !isLoading ? copy("admin:auto.reviewArchive.synchronizingLatestData") : ""}
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2" aria-label="按归档结果筛选">
+      <div className="flex flex-wrap gap-2" aria-label={copy("admin:auto.reviewArchive.filterByArchivedResults")}>
         {([
-          ["all", "全部归档", allArchivedCount],
-          ["approved", "已通过", terminalCounts?.approved ?? 0],
-          ["rejected", "已拒绝", terminalCounts?.rejected ?? 0],
-          ["author_withdrawn", "开发者撤回", terminalCounts?.author_withdrawn ?? 0],
-          ["reviewer_closed", "审核员关闭", terminalCounts?.reviewer_closed ?? 0],
-          ["superseded", "已替代", terminalCounts?.superseded ?? 0],
-          ["unknown", "来源未知", terminalCounts?.unknown ?? 0],
+          ["all", copy("admin:auto.reviewArchive.archiveAll"), allArchivedCount],
+          ["approved", copy("admin:auto.reviewArchivePresentation.passed"), terminalCounts?.approved ?? 0],
+          ["rejected", copy("admin:auto.reviewArchivePresentation.rejected"), terminalCounts?.rejected ?? 0],
+          ["author_withdrawn", copy("admin:auto.reviewArchivePresentation.developerWithdraws"), terminalCounts?.author_withdrawn ?? 0],
+          ["reviewer_closed", copy("admin:auto.reviewArchivePresentation.auditorClosed"), terminalCounts?.reviewer_closed ?? 0],
+          ["superseded", copy("admin:auto.reviewArchive.replaced"), terminalCounts?.superseded ?? 0],
+          ["unknown", copy("admin:auto.reviewArchive.sourceUnknown"), terminalCounts?.unknown ?? 0],
         ] as const).map(([value, label, count]) => (
           <Button
             key={value}
@@ -109,7 +111,7 @@ export default function ReviewArchive() {
           <Card>
             <CardContent className="flex items-center gap-3 py-8 text-muted-foreground">
               <Archive className="h-5 w-5" />
-              {allArchivedCount === 0 ? "暂无已归档的审核申请" : "这个归档分类目前为空"}
+              {allArchivedCount === 0 ? copy("admin:auto.reviewArchive.thereAreCurrentlyNoArchivedReviewRequests") : copy("admin:auto.reviewArchive.thisArchiveCategoryIsCurrentlyEmpty")}
             </CardContent>
           </Card>
         )}
@@ -124,10 +126,10 @@ export default function ReviewArchive() {
               <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
                 <div className="min-w-0">
                   <CardTitle className="truncate text-base">
-                    {snapshot?.plugin_name ?? `提交 #${item.id}`}
+                    {snapshot?.plugin_name ?? copy("admin:auto.reviewArchive.submitValue", { value1: item.id })}
                   </CardTitle>
                   <p className="mt-1 truncate text-sm text-muted-foreground">
-                    {snapshot?.repo_url ?? "未记录仓库地址"}
+                    {snapshot?.repo_url ?? copy("admin:auto.reviewArchive.warehouseAddressNotRecorded")}
                   </p>
                 </div>
                 <Badge variant="outline" className={`gap-1 ${terminalBadgeClass(terminal.tone)}`}>
@@ -137,8 +139,8 @@ export default function ReviewArchive() {
               </CardHeader>
               <CardContent className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                 <span>{terminal.description}</span>
-                <span>未解决评论 {item.review_counts.unresolved}</span>
-                <span>关闭时间 {item.closed_at ? new Date(item.closed_at).toLocaleString() : "-"}</span>
+                <span>{copy("admin:auto.reviewArchive.unresolvedComments")} {item.review_counts.unresolved}</span>
+                <span>{copy("admin:auto.reviewArchive.closingTime")} {item.closed_at ? formatDateTime(item.closed_at, currentLocale()) : "-"}</span>
                 {snapshot?.repo_url && (
                   <Button asChild variant="ghost" size="sm" className="ml-auto gap-2">
                     <a href={snapshot.repo_url} target="_blank" rel="noreferrer">
@@ -163,7 +165,7 @@ export default function ReviewArchive() {
               setPage((current) => Math.max(1, current - 1));
             }}
           >
-            上一页
+            {copy("admin:auto.plugins.previousPage")}
           </Button>
           <Button
             type="button"
@@ -173,7 +175,7 @@ export default function ReviewArchive() {
               setPage((current) => current + 1);
             }}
           >
-            下一页
+            {copy("admin:auto.plugins.nextPage")}
           </Button>
         </div>
       )}

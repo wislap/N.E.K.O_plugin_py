@@ -1,3 +1,4 @@
+import { copy } from "../i18n/index.js";
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Download, ExternalLink, Package, ThumbsUp } from 'lucide-react';
@@ -30,7 +31,7 @@ export function AuthorProfile() {
 
     async function loadAuthor() {
       if (!Number.isInteger(authorId) || authorId < 1) {
-        setErrorMessage('作者不存在');
+        setErrorMessage(copy("catalog:auto.authorProfile.theAuthorDoesNotExist"));
         setIsLoading(false);
         return;
       }
@@ -49,10 +50,10 @@ export function AuthorProfile() {
         }
       } catch (error) {
         if (isMounted) {
-          setErrorMessage(getErrorMessage(error, '作者资料加载失败'));
+          setErrorMessage(getErrorMessage(error, copy("catalog:auto.authorProfile.authorProfileFailedToLoad")));
         }
         reportError(error, {
-          title: '作者资料加载失败',
+          title: copy("catalog:auto.authorProfile.authorProfileFailedToLoad"),
           context: { module: 'authorProfile', action: 'load', authorId },
         });
       } finally {
@@ -76,7 +77,7 @@ export function AuthorProfile() {
       setHasMorePlugins(Boolean(nextPage.has_next));
     } catch (error) {
       reportError(error, {
-        title: '更多插件加载失败',
+        title: copy("catalog:auto.authorProfile.morePluginsFailedToLoad"),
         context: { module: 'authorProfile', action: 'loadMore', authorId },
       });
     } finally {
@@ -95,10 +96,10 @@ export function AuthorProfile() {
   if (!author || errorMessage) {
     return (
       <main className="min-h-screen bg-[#0F0F1A] px-4 pb-20 pt-28 text-center">
-        <h1 className="text-2xl font-semibold text-white">作者资料不可用</h1>
-        <p className="mt-3 text-slate-400">{errorMessage || '作者不存在'}</p>
+        <h1 className="text-2xl font-semibold text-white">{copy("catalog:auto.authorProfile.authorProfileNotAvailable")}</h1>
+        <p className="mt-3 text-slate-400">{errorMessage || copy("catalog:auto.authorProfile.theAuthorDoesNotExist")}</p>
         <Link className="mt-6 inline-block text-primary hover:underline" to="/plugins">
-          返回插件列表
+          {copy("catalog:auto.authorProfile.returnToPluginList")}
         </Link>
       </main>
     );
@@ -107,9 +108,9 @@ export function AuthorProfile() {
   const label = author.display_name || author.username;
   const website = safeWebsite(author.website);
   const stats = [
-    { label: '公开插件', value: author.stats.published_plugins, icon: Package },
-    { label: '总下载', value: author.stats.total_downloads, icon: Download },
-    { label: '总点赞', value: author.stats.total_likes, icon: ThumbsUp },
+    { label: copy("catalog:auto.authorProfile.publicPlugin"), value: author.stats.published_plugins, icon: Package },
+    { label: copy("catalog:auto.authorProfile.totalDownloads"), value: author.stats.total_downloads, icon: Download },
+    { label: copy("catalog:auto.authorProfile.totalLikes"), value: author.stats.total_likes, icon: ThumbsUp },
   ];
 
   return (
@@ -134,7 +135,7 @@ export function AuthorProfile() {
                   rel="noopener noreferrer"
                   className="mt-4 inline-flex items-center gap-1 text-sm text-primary hover:underline"
                 >
-                  个人网站 <ExternalLink className="h-3.5 w-3.5" />
+                  {copy("catalog:auto.authorProfile.personalWebsite")} <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
             </div>
@@ -151,7 +152,7 @@ export function AuthorProfile() {
         </section>
 
         <section className="mt-10">
-          <h2 className="mb-5 text-2xl font-semibold text-white">公开插件</h2>
+          <h2 className="mb-5 text-2xl font-semibold text-white">{copy("catalog:auto.authorProfile.publicPlugin")}</h2>
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {plugins.map((plugin) => <PluginCard key={plugin.id} plugin={plugin} />)}
           </div>
@@ -163,7 +164,7 @@ export function AuthorProfile() {
                 disabled={isLoadingMore}
                 className="rounded-lg border border-slate-700 px-5 py-2 text-sm text-slate-200 hover:border-primary hover:text-primary disabled:cursor-wait disabled:opacity-60"
               >
-                {isLoadingMore ? '加载中…' : '加载更多'}
+                {isLoadingMore ? copy("catalog:auto.authorProfile.loading") : copy("catalog:auto.authorProfile.loadMore")}
               </button>
             </div>
           )}

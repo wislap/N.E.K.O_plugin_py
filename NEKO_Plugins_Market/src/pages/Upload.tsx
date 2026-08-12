@@ -1,3 +1,4 @@
+import { copy, type TranslationKey } from "../i18n/index.js";
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -36,22 +37,24 @@ import {
   repositoryPreviewSnapshotFields,
   repositoryWorkflowPresentation,
 } from '@/lib/repository-preview-presentation';
+import { localizedZone } from '@/i18n/taxonomy';
 
-const standardTags = [
-  '游戏', '查询', '攻略', '辅助', '陪玩', '互动', '情感', '增强',
-  '功能', '工具', '系统', '监控', '娱乐', '音乐', '视频', '笑话',
-  '开发', '代码', 'API', 'AI', '图像', '生成', '翻译', '语言',
-  '学习', '日程', '任务', '管理', '提醒', '天气', '统计', '数据',
-];
+const standardTagKeys = [
+  "submission:auto.upload.game", "submission:auto.upload.query", "submission:auto.upload.strategy", "submission:auto.upload.auxiliary", "submission:auto.upload.playWith", "submission:auto.upload.interactive", "submission:auto.upload.emotion", "submission:auto.upload.enhance",
+  "submission:auto.upload.function", "submission:auto.upload.tool", "submission:auto.upload.system", "submission:auto.upload.monitor", "submission:auto.upload.entertainment", "submission:auto.upload.music", "submission:auto.upload.video", "submission:auto.upload.joke",
+  "submission:auto.upload.develop", "submission:auto.submissionDetailWorkspace.code", "submission:auto.upload.api", "submission:auto.upload.ai", "submission:auto.upload.image", "submission:auto.upload.generate", "submission:auto.upload.translate", "submission:auto.upload.language",
+  "submission:auto.upload.study", "submission:auto.upload.schedule", "submission:auto.upload.task", "submission:auto.upload.manage", "submission:auto.upload.remind", "submission:auto.upload.weather", "submission:auto.upload.statistics", "submission:auto.upload.data",
+] satisfies TranslationKey[];
 
 export function Upload() {
+  const preparationCopy = submissionPreparationCopy();
   const location = useLocation();
   const navigate = useNavigate();
   const [githubUrl, setGithubUrl] = useState('');
   const [pluginName, setPluginName] = useState('');
   const [description, setDescription] = useState('');
   const [selectedZone, setSelectedZone] = useState('');
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [selectedTags, setSelectedTags] = useState<TranslationKey[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [existingSubmissionId, setExistingSubmissionId] = useState<number | null>(null);
@@ -82,7 +85,7 @@ export function Upload() {
     }
   }, [hasUploadAccess, location, navigate]);
 
-  const handleTagToggle = (tag: string) => {
+  const handleTagToggle = (tag: TranslationKey) => {
     setSelectedTags((prev) =>
       prev.includes(tag)
         ? prev.filter((t) => t !== tag)
@@ -119,7 +122,7 @@ export function Upload() {
       if (requestId !== previewRequestIdRef.current) return;
       setRepositoryPreview(null);
       setPreviewError(
-        `${getErrorMessage(error, '暂时无法读取仓库信息')}。你仍可手动填写并投稿。`,
+        copy("submission:auto.upload.valueYouCanStillFillItOutAnd", { value1: getErrorMessage(error, copy("submission:auto.upload.repositoryReadUnavailable")) }),
       );
     } finally {
       if (requestId === previewRequestIdRef.current) {
@@ -151,12 +154,12 @@ export function Upload() {
         commit_url: previewSnapshot?.commit_url,
         license_name: previewSnapshot?.license_name,
         zone_slug: selectedZone,
-        tags: selectedTags,
+        tags: selectedTags.map((tag) => copy(tag, { lng: "zh-CN" })),
         metadata: {
           source: 'web_upload'
         }
-      }, '用户从上传页提交申请');
-      notifySuccess('审核申请已提交', {
+      }, copy("submission:auto.upload.userSubmitsApplicationFromUploadPage"));
+      notifySuccess(copy("submission:auto.upload.reviewApplicationHasBeenSubmitted"), {
         context: {
           module: 'upload',
           action: 'createSubmission',
@@ -169,16 +172,16 @@ export function Upload() {
       const duplicate = duplicateSubmissionTarget(error);
       if (duplicate) {
         setErrorMessage(
-          `${duplicate.message}。请在原申请中提交新的 commit，不要重复创建申请。`
+          copy("submission:auto.upload.valuePleaseSubmitANewCommitInThe", { value1: duplicate.message })
         );
         setExistingSubmissionId(duplicate.submissionId);
         setIsSubmitting(false);
         return;
       }
-      const message = getErrorMessage(error, '提交申请失败，请稍后重试');
+      const message = getErrorMessage(error, copy("submission:auto.upload.failedToSubmitApplicationPleaseTryAgainLater"));
       setErrorMessage(message);
       reportError(error, {
-        title: '提交插件申请失败',
+        title: copy("submission:auto.upload.failedToSubmitPlugInApplication"),
         context: {
           module: 'upload',
           action: 'createSubmission',
@@ -204,7 +207,7 @@ export function Upload() {
     return (
       <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <p className="text-slate-400 text-lg">正在确认登录状态...</p>
+          <p className="text-slate-400 text-lg">{copy("submission:auto.upload.confirmingLoginStatus")}</p>
         </div>
       </main>
     );
@@ -219,14 +222,14 @@ export function Upload() {
           className="inline-flex items-center text-slate-400 hover:text-white mb-6 transition-colors"
         >
           <ChevronLeft className="w-4 h-4 mr-1" />
-          返回插件列表
+          {copy("submission:auto.upload.returnToPluginList")}
         </Link>
 
         {/* Header */}
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-white mb-2">提交插件申请</h1>
+          <h1 className="text-3xl font-bold text-white mb-2">{copy("submission:auto.upload.submitAPlugInRequest")}</h1>
           <p className="text-slate-400">
-            填写 GitHub 仓库地址和展示信息。提交后，你可以在“我的插件”中查看检查结果和审核进度。
+            {copy("submission:auto.upload.fillInTheGithubWarehouseAddressAndDisplay")}
           </p>
         </div>
 
@@ -235,20 +238,20 @@ export function Upload() {
           <div className="flex items-start gap-3">
             <Info className="w-5 h-5 text-blue-400 mt-0.5" />
             <div className="min-w-0">
-              <h3 className="text-blue-300 font-medium mb-1">提交前准备</h3>
+              <h3 className="text-blue-300 font-medium mb-1">{copy("submission:auto.upload.preparationBeforeSubmission")}</h3>
               <p className="text-sm leading-6 text-slate-300">
-                {submissionPreparationCopy.intro}
+                {preparationCopy.intro}
               </p>
               <ul className="mt-3 space-y-1 text-sm text-slate-400">
-                {submissionPreparationCopy.requirements.map((requirement) => (
+                {preparationCopy.requirements.map((requirement) => (
                   <li key={requirement}>• {requirement}</li>
                 ))}
               </ul>
               <p className="mt-3 text-sm text-slate-300">
-                {submissionPreparationCopy.localCheck}
+                {preparationCopy.localCheck}
               </p>
               <div className="mt-3 rounded-lg border border-blue-400/15 bg-[#0F0F1A]/60 px-3 py-2 text-xs text-slate-400">
-                <p>第一次创建插件仓库？请在 N.E.K.O 本体目录中打开终端，使用内置 Plugin CLI：</p>
+                <p>{copy("submission:auto.upload.creatingAPluginRepositoryForTheFirstTime")}</p>
                 <code className="mt-1 block break-all font-mono text-slate-200">
                   uv run neko-plugin init-repo &lt;plugin_id&gt;
                 </code>
@@ -267,7 +270,7 @@ export function Upload() {
                   to={`/my/plugins?submission=${existingSubmissionId}`}
                   className="mt-3 inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                 >
-                  打开已有申请并提交更新
+                  {copy("submission:auto.upload.openAnExistingApplicationAndSubmitUpdates")}
                 </Link>
               )}
             </div>
@@ -281,15 +284,15 @@ export function Upload() {
               </div>
               <div>
                 <h3 className="text-lg font-semibold text-white">
-                  GitHub 仓库
+                  {copy("submission:auto.upload.githubRepository")}
                 </h3>
-                <p className="text-sm text-slate-500">插件源代码仓库地址</p>
+                <p className="text-sm text-slate-500">{copy("submission:auto.upload.plugInSourceCodeWarehouseAddress")}</p>
               </div>
             </div>
             <div className="space-y-4">
               <div>
                 <Label htmlFor="github-url" className="text-slate-300">
-                  仓库 URL <span className="text-red-500">*</span>
+                  {copy("submission:auto.upload.warehouseUrl")} <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="github-url"
@@ -302,12 +305,12 @@ export function Upload() {
                 />
                 {trimmedGithubUrl && (!isGithubRepoUrl || !hasValidRepoName) && (
                   <p className="mt-2 text-sm text-red-300">
-                    请输入 GitHub 仓库地址，仓库名需要符合 n.e.k.o_plugin_&lt;plugin_id&gt;，plugin_id 只能包含小写字母、数字和下划线，且不能以数字开头。
+                    {copy("submission:auto.upload.pleaseEnterTheGithubWarehouseAddressTheWarehouse")}
                   </p>
                 )}
                 {hasValidRepoName && (
                   <p className="mt-2 text-sm text-green-300">
-                    仓库命名符合提交规则，对应 plugin_id: {repoPluginId}
+                    {copy("submission:auto.upload.theWarehouseNamingCompliesWithTheSubmissionRules")} {repoPluginId}
                   </p>
                 )}
                 <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -323,10 +326,10 @@ export function Upload() {
                     ) : (
                       <Github className="mr-2 h-4 w-4" />
                     )}
-                    {isPreviewing ? '正在读取...' : '读取仓库信息'}
+                    {isPreviewing ? copy("submission:auto.upload.reading") : copy("submission:auto.upload.readWarehouseInformation")}
                   </Button>
                   <span className="text-xs text-slate-500">
-                    通过 GitHub API 读取投稿所需信息，不会克隆仓库或运行插件代码
+                    {copy("submission:auto.upload.readTheInformationRequiredForSubmissionThroughThe")}
                   </span>
                 </div>
                 {previewError && (
@@ -345,7 +348,7 @@ export function Upload() {
                     <div className="mt-4 space-y-3 rounded-xl border border-slate-700 bg-[#0F0F1A] p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p className="text-sm font-medium text-white">仓库信息已读取</p>
+                          <p className="text-sm font-medium text-white">{copy("submission:auto.upload.warehouseInformationHasBeenRead")}</p>
                           <p className="mt-1 text-xs text-slate-500">
                             {repositoryPreview.submitted_ref} · commit {repositoryPreview.resolved_commit.slice(0, 7)}
                             {repositoryPreview.license_name ? ` · ${repositoryPreview.license_name}` : ''}
@@ -357,7 +360,7 @@ export function Upload() {
                           rel="noreferrer"
                           className="text-xs text-primary hover:underline"
                         >
-                          查看 commit
+                          {copy("submission:auto.upload.viewCommit")}
                         </a>
                       </div>
                       <div className={`rounded-lg border p-3 text-sm ${toneClass}`}>
@@ -372,7 +375,7 @@ export function Upload() {
                         </ul>
                       )}
                       <p className="text-xs text-slate-500">
-                        已自动补充空白字段；你已经填写的内容不会被覆盖。
+                        {copy("submission:auto.upload.blankFieldsAreAutomaticallyFilledInWhatYou")}
                       </p>
                     </div>
                   );
@@ -388,19 +391,19 @@ export function Upload() {
                 <FileText className="w-5 h-5 text-primary" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-white">插件信息</h3>
-                <p className="text-sm text-slate-500">这些内容会显示在本次审核申请中</p>
+                <h3 className="text-lg font-semibold text-white">{copy("submission:auto.upload.plugInInformation")}</h3>
+                <p className="text-sm text-slate-500">{copy("submission:auto.upload.theseContentsWillBeDisplayedInThisReview")}</p>
               </div>
             </div>
             <div className="space-y-4">
               <div>
                 <Label htmlFor="plugin-name" className="text-slate-300">
-                  插件名称 <span className="text-red-500">*</span>
+                  {copy("submission:auto.upload.pluginName")} <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   id="plugin-name"
                   type="text"
-                  placeholder="输入插件名称"
+                  placeholder={copy("submission:auto.upload.enterThePluginName")}
                   value={pluginName}
                   onChange={(e) => setPluginName(e.target.value)}
                   className="mt-2 bg-[#0F0F1A] border-slate-700 text-slate-200 placeholder:text-slate-600"
@@ -408,22 +411,22 @@ export function Upload() {
                 />
                 {pluginName.trim() && (
                   <p className="mt-2 text-sm text-slate-500">
-                    插件标识：{pluginSlug || '-'}
+                    {copy("submission:auto.upload.plugInId")}{pluginSlug || '-'}
                   </p>
                 )}
                 {repoPluginId && slugify(pluginName) && slugify(pluginName) !== repoPluginId && (
                   <p className="mt-2 text-sm text-amber-400">
-                    展示名称可以与插件标识不同；安装时会使用仓库中的标识「{repoPluginId}」。
+                    {copy("submission:auto.upload.theDisplayNameCanBeDifferentFromThe")}{repoPluginId}」。
                   </p>
                 )}
               </div>
               <div>
                 <Label htmlFor="description" className="text-slate-300">
-                  简介 <span className="text-slate-500">(可选)</span>
+                  {copy("submission:auto.upload.introduction")} <span className="text-slate-500">{copy("submission:auto.upload.optional")}</span>
                 </Label>
                 <Textarea
                   id="description"
-                  placeholder="简短描述插件的功能..."
+                  placeholder={copy("submission:auto.upload.brieflyDescribeWhatThePluginDoes")}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="mt-2 bg-[#0F0F1A] border-slate-700 text-slate-200 placeholder:text-slate-600 min-h-[100px]"
@@ -439,18 +442,18 @@ export function Upload() {
                 <Folder className="w-5 h-5 text-amber-400" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-white">分类与标签</h3>
-                <p className="text-sm text-slate-500">帮助审核员和用户理解插件用途</p>
+                <h3 className="text-lg font-semibold text-white">{copy("submission:auto.upload.classificationAndTags")}</h3>
+                <p className="text-sm text-slate-500">{copy("submission:auto.upload.helpAuditorsAndUsersUnderstandThePurposeOf")}</p>
               </div>
             </div>
             <div className="space-y-4">
               <div>
                 <Label htmlFor="zone" className="text-slate-300">
-                  分区 <span className="text-red-500">*</span>
+                  {copy("submission:auto.upload.partition")} <span className="text-red-500">*</span>
                 </Label>
                 <Select value={selectedZone} onValueChange={setSelectedZone}>
                   <SelectTrigger className="mt-2 bg-[#0F0F1A] border-slate-700 text-slate-200">
-                    <SelectValue placeholder="选择分区" />
+                    <SelectValue placeholder={copy("submission:auto.upload.selectPartition")} />
                   </SelectTrigger>
                   <SelectContent className="bg-[#1A1A2E] border-slate-700">
                     {zones.map((zone) => (
@@ -459,7 +462,7 @@ export function Upload() {
                         value={zone.id}
                         className="text-slate-200 focus:bg-primary/20 focus:text-white"
                       >
-                        {zone.name}
+                        {localizedZone(zone).name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -467,11 +470,11 @@ export function Upload() {
               </div>
               <div>
                 <Label className="text-slate-300 mb-2 block">
-                  标签 <span className="text-red-500">*</span>
-                  <span className="text-slate-500 ml-1">(选择 1-5 个)</span>
+                  {copy("submission:auto.upload.label")} <span className="text-red-500">*</span>
+                  <span className="text-slate-500 ml-1">{copy("submission:auto.upload.choose15")}</span>
                 </Label>
                 <div className="flex flex-wrap gap-2 mt-2">
-                  {standardTags.map((tag) => (
+                  {standardTagKeys.map((tag) => (
                     <button
                       key={tag}
                       type="button"
@@ -482,12 +485,12 @@ export function Upload() {
                           : 'bg-[#0F0F1A] text-slate-400 border border-slate-700 hover:border-primary/50 hover:text-slate-300'
                       }`}
                     >
-                      {tag}
+                      {copy(tag)}
                     </button>
                   ))}
                 </div>
                 <p className="mt-2 text-sm text-slate-500">
-                  已选择 {selectedTags.length}/5
+                  {copy("submission:auto.upload.selected")} {selectedTags.length}/5
                 </p>
               </div>
             </div>
@@ -497,7 +500,7 @@ export function Upload() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2 text-slate-500 sm:items-center">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 sm:mt-0" />
-              <span className="text-sm">提交前请确认仓库信息、插件名称和分类无误</span>
+              <span className="text-sm">{copy("submission:auto.upload.pleaseConfirmThatTheWarehouseInformationPlugIn")}</span>
             </div>
             <Button
               type="submit"
@@ -507,12 +510,12 @@ export function Upload() {
               {isSubmitting ? (
                 <>
                   <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
-                  提交中...
+                  {copy("submission:auto.upload.submitting")}
                 </>
               ) : (
                 <>
                   <Send className="w-5 h-5 mr-2" />
-                  提交审核申请
+                  {copy("submission:auto.upload.submitReviewRequest")}
                 </>
               )}
             </Button>
@@ -523,12 +526,12 @@ export function Upload() {
         <Separator className="my-12 bg-slate-800/50" />
 
         <div className="rounded-2xl border border-slate-800/50 bg-[#1A1A2E] p-6">
-          <h3 className="text-lg font-semibold text-white">提交后会发生什么？</h3>
+          <h3 className="text-lg font-semibold text-white">{copy("submission:auto.upload.whatHappensAfterSubmission")}</h3>
           <p className="mt-1 text-sm leading-6 text-slate-400">
-            {submissionPreparationCopy.afterSubmitIntro}
+            {preparationCopy.afterSubmitIntro}
           </p>
           <ol className="mt-5 grid gap-3 md:grid-cols-2">
-            {submissionPreparationCopy.afterSubmit.map((step, index) => (
+            {preparationCopy.afterSubmit.map((step, index) => (
               <li
                 key={step.title}
                 className="rounded-xl border border-slate-800 bg-[#0F0F1A]/55 p-4"

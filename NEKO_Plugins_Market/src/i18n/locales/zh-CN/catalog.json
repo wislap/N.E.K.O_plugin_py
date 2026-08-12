@@ -1,0 +1,202 @@
+{
+  "taxonomy": {
+    "zones": {
+      "game": { "name": "游戏区", "description": "游戏辅助、数据查询、攻略工具" },
+      "companion": { "name": "陪玩区", "description": "陪玩匹配、语音互动、社交工具" },
+      "function": { "name": "功能区", "description": "实用工具、效率提升、系统增强" },
+      "entertainment": { "name": "娱乐区", "description": "趣味插件、休闲娱乐、互动玩法" },
+      "tool": { "name": "工具区", "description": "开发工具、调试助手、管理工具" }
+    }
+  },
+  "auto": {
+    "installButton": {
+      "installationFailed": "安装失败",
+      "preparing": "正在准备...",
+      "installed": "✓ 已安装",
+      "underDetection": "检测中...",
+      "installIntoNeko": "安装到 N.E.K.O",
+      "notPairedWillTryToInstallUsingUri": "未配对，将尝试 URI Scheme 方式安装",
+      "clientNotDetectedWillAttemptToEvokeOr": "客户端未检测到，将尝试唤起或下载",
+      "install": "安装",
+      "downloadTheNekoPluginFileDirectly": "直接下载 .neko-plugin 文件",
+      "installationSuccessful": "✓ 安装成功",
+      "installationFailedTryAgain": "安装失败，重试"
+    },
+    "pluginCard": {
+      "recommend": "推荐",
+      "function": "功能",
+      "safety": "安全",
+      "document": "文档",
+      "toBeRated": "待评级",
+      "storehouse": "仓库"
+    },
+    "ratingBadge": {
+      "functional": "功能性",
+      "security": "安全性",
+      "documentationCompleteness": "文档完善度"
+    },
+    "zoneCard": {
+      "plugIns": "个插件"
+    },
+    "nekoBridge": {
+      "nekoClientNotDetectedDoYouWantTo": "未检测到 N.E.K.O 客户端。\n是否直接下载插件包文件？"
+    },
+    "utils": {
+      "just": "刚刚",
+      "valueMinutesAgo": "{{value1}} 分钟前",
+      "valueHoursAgo": "{{value1}} 小时前",
+      "valueDaysAgo": "{{value1}} 天前",
+      "valueWeeksAgo": "{{value1}} 周前"
+    },
+    "versionVerificationPresentation": {
+      "githubActionsVerified": "GitHub Actions 已验证",
+      "standardGithubActionsReleaseEvidenceHasBeenVerified": "标准 GitHub Actions 发布证据已通过校验",
+      "authenticationFailed": "验证失败",
+      "publishingVerificationFailed": "发布验证未通过",
+      "waitingForVerification": "等待验证",
+      "releaseVerificationHasNotYetBeenCompleted": "发布验证尚未完成",
+      "notAutomaticallyVerified": "未自动验证",
+      "thereIsNoStandardGithubActionsReleaseEvidence": "此版本没有标准 GitHub Actions 发布证据"
+    },
+    "auth": {
+      "theCurrentAccountCannotBeAssociatedWithMarket": "当前账号无法关联 Market 用户",
+      "theAuthorizationJumpTakesTooLongPleaseCheck": "授权跳转耗时过长，请检查网络后重试。",
+      "unableToStartAuthorizedLogin": "无法启动授权登录",
+      "authorizedNekoMarket": "授权 N.E.K.O. Market",
+      "afterClickingContinueYouWillGoToThe": "点击继续后会前往 NEKO 账号中心，确认当前账号信息并授权 Market 访问插件市场所需信息。",
+      "goToTheAccountCenterToSwitchAccounts": "前往账号中心切换账号",
+      "continueToAuthorize": "继续授权"
+    },
+    "authorProfile": {
+      "theAuthorDoesNotExist": "作者不存在",
+      "authorProfileFailedToLoad": "作者资料加载失败",
+      "morePluginsFailedToLoad": "更多插件加载失败",
+      "authorProfileNotAvailable": "作者资料不可用",
+      "returnToPluginList": "返回插件列表",
+      "publicPlugin": "公开插件",
+      "totalDownloads": "总下载",
+      "totalLikes": "总点赞",
+      "personalWebsite": "个人网站",
+      "loading": "加载中…",
+      "loadMore": "加载更多"
+    },
+    "logoutComplete": {
+      "marketAuthorizationCanceled": "已取消 Market 授权",
+      "theMarketLocalTokenHasBeenClearedAnd": "Market 本地令牌已清理，NEKO 账号中心的登录状态会保留。",
+      "returnToThePlugInMarket": "返回插件市场",
+      "reauthorize": "重新授权"
+    },
+    "oAuthCallback": {
+      "authorizationCanceled": "已取消授权",
+      "authorizationFailed": "授权失败",
+      "marketIsNotAuthorizedToLogIn": "Market 未获得登录授权。",
+      "loginAuthorizationIsNotCompletedPleaseAuthorizeAgain": "登录授权没有完成，请重新授权。",
+      "errorDetails": "错误详情",
+      "returnToHomepage": "返回首页",
+      "authorizationIsBeingCompleted": "正在完成授权",
+      "returningToMarket": "正在返回 Market"
+    },
+    "pluginDetail": {
+      "pluginDetailsLoadingFailed": "插件详情加载失败",
+      "downloadCountRecordFailed": "下载计数记录失败",
+      "theDownloadCannotBeStartedAtTheMoment": "暂时无法开始下载，请稍后重试。",
+      "installationRecordSynchronizationFailed": "安装记录同步失败",
+      "commentSubmitted": "评论已提交",
+      "commentSubmissionFailed": "评论提交失败",
+      "failedToLike": "点赞失败",
+      "failedToCancelLike": "取消点赞失败",
+      "theOperationFailedPleaseTryAgainLater": "操作失败，请稍后重试。",
+      "loadingPluginDetails": "正在加载插件详情...",
+      "pluginNotFound": "插件未找到",
+      "thePluginDoesNotExistOrHasBeen": "该插件不存在或已被删除",
+      "notYetReleasedVersion": "尚未发布版本",
+      "updatedOn": "更新于",
+      "like": "点赞",
+      "downloads": "次下载",
+      "liked": "已点赞",
+      "installing": "正在安装...",
+      "pluginInstalledToNeko": "插件已安装到 N.E.K.O",
+      "thereIsCurrentlyNoVerifiedInstallationPackageVersion": "暂无可验证的安装包版本，请前往源码页查看。",
+      "installing2": "安装中...",
+      "thereIsCurrentlyNoInstallationVersion": "暂无可安装版本",
+      "recording": "正在记录...",
+      "installPlugin": "安装插件",
+      "nekoClientConnected": "N.E.K.O 客户端已连接",
+      "nekoNotDetectedInstallationPackageWillBeDownloaded": "N.E.K.O 未检测到（将下载安装包）",
+      "viewSourceCode": "查看源码",
+      "version": "版本",
+      "rating": "评级",
+      "comment": "评论 (",
+      "aiIntelligentRating": "AI 智能评级",
+      "basedOnCodeAnalysisAndFunctionalEvaluation": "基于代码分析和功能评估",
+      "ratingTime": "评级时间:",
+      "unknown": "未知",
+      "noAiRatingYet": "暂无 AI 评级",
+      "officialRating": "官方评级",
+      "administratorManualReviewAndRating": "管理员人工审核评级",
+      "noOfficialRatingYet": "暂无官方评级",
+      "leaveAComment": "发表评论",
+      "title": "标题",
+      "sumUpTheExperienceInOneSentence": "一句话总结体验",
+      "commentContent": "评论内容",
+      "shareYourExperienceWithThisPlugin": "分享你对这个插件的使用体验...",
+      "submitting": "提交中...",
+      "commentContentNotFilledIn": "未填写评论内容",
+      "userComments": "用户评论",
+      "thereAreNoCommentsYetBeTheFirst": "暂无评论，来发表第一条评论吧！"
+    },
+    "plugins": {
+      "pluginListLoadingFailed": "插件列表加载失败",
+      "allPlugins": "所有插件",
+      "common": "共",
+      "searchPlugins": "搜索插件...",
+      "all": "全部",
+      "sortBy": "排序方式",
+      "defaultSort": "默认排序",
+      "downloads": "下载量",
+      "numberOfLikes": "点赞数",
+      "latestReleases": "最新发布",
+      "loadingPlugin": "正在加载插件...",
+      "noMatchingPluginFound": "没有找到匹配的插件",
+      "previousPage": "上一页",
+      "nextPage": "下一页"
+    },
+    "hero": {
+      "homePageStatisticsLoadingFailed": "首页统计加载失败",
+      "totalNumberOfPlugins": "插件总数",
+      "totalDownloads": "总下载量",
+      "activeDeveloper": "活跃开发者",
+      "newThisWeek": "本周新增",
+      "plugInMarket": "插件市场",
+      "expandYourAiCompanionsToMakeNekoEven": "扩展你的 AI 伙伴，让 N.E.K.O. 更强大。",
+      "discoverShareAndInstallCommunityCreatedPlugins": "发现、分享和安装社区创作的插件。",
+      "browsePlugins": "浏览插件",
+      "uploadPlugin": "上传插件"
+    },
+    "latestPlugins": {
+      "upToDate": "最新",
+      "latestUpload": "最新上传",
+      "viewAll": "查看全部"
+    },
+    "popularPlugins": {
+      "popular": "热门",
+      "popularPlugins": "热门插件"
+    },
+    "zonesSection": {
+      "homePagePartitionLoadingFailed": "首页分区加载失败",
+      "browsePartitions": "浏览分区",
+      "browsePlugInsByFunctionalAreaToQuickly": "按功能分区浏览插件，快速找到你需要的功能"
+    },
+    "errors": {
+      "requestFailedValue": "请求失败：{{value1}}"
+    },
+    "mappers": {
+      "anonymousUser": "匿名用户"
+    },
+    "oauth": {
+      "theCurrentBrowserDoesNotSupportSecureLogin": "当前浏览器不支持安全的登录续期，请升级浏览器后重新登录。",
+      "timeoutWaitingForLoginRenewalLockPleaseTry": "等待登录续期锁超时，请稍后重试。",
+      "theAuthorizationCallbackDoesNotBelongToThe": "授权回调不属于当前浏览器会话。请关闭此页面，并在同一个浏览器标签页中重新开始授权。"
+    }
+  }
+}
