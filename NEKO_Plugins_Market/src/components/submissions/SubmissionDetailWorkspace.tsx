@@ -73,6 +73,7 @@ import {
   latestSubmissionFindings,
   presentSubmissionReviewProgress,
   presentVerificationCheck,
+  visibleAuthorReviewActions,
 } from "@/lib/submission-review-presentation";
 import {
   submissionsApi,
@@ -213,7 +214,6 @@ function codingAgentContext(
 ) {
   const presentation = presentVerificationCheck({
     ...check,
-    plugin_id: workspace.submission.current_snapshot?.plugin_slug,
   });
   const run = workspace.automated_review.evidence?.runs
     .filter((item) => item.check_id === check.check_id)
@@ -231,9 +231,6 @@ function codingAgentContext(
     ...presentation.actionSteps.map(
       (step, index) => copy("submission:auto.submissionDetailWorkspace.processingStepsValueValue", { value1: index + 1, value2: step }),
     ),
-    ...(presentation.workflowTemplate
-      ? [copy("submission:auto.submissionDetailWorkspace.standardVerifyWorkflowTemplate"), presentation.workflowTemplate]
-      : []),
     ...(run?.findings ?? []).map(
       (finding) =>
         `${finding.target_path ?? "-"}${finding.start_line ? `:${finding.start_line}` : ""} ` +
@@ -509,11 +506,7 @@ export function SubmissionDetailWorkspace({
     if (!submissionId || !snapshot) return;
     setRequestingCheck(check.check_id);
     try {
-      await submissionsApi.enqueueCheck(
-        submissionId,
-        snapshot.id,
-        check.check_id,
-      );
+      await submissionsApi.enqueueCheck(submissionId, snapshot.id, check.check_id);
       await loadWorkspace(submissionId, true);
       notifySuccess(copy("submission:auto.submissionDetailWorkspace.requestedToRereadVerificationStatus"));
     } catch (requestError) {
@@ -867,8 +860,16 @@ function WorkspaceOverview({
   onNavigate: (section: WorkspaceSection) => void;
 }) {
   const snapshot = workspace.submission.current_snapshot;
-  const actionRequired = workspace.overview.action_required;
   const currentFeedbackCount = workspace.overview.current_feedback_action_count;
+  const {
+    automaticActionCount,
+    totalActionCount: actionCount,
+  } = visibleAuthorReviewActions({
+    progressAction: progress?.action,
+    automaticActionCount: workspace.overview.automatic_action_count,
+    feedbackActionCount: currentFeedbackCount,
+  });
+  const actionRequired = actionCount > 0;
   const awaitingRecheckCount = workspace.feedback.filter(
     (item) => item.disposition === "awaiting_recheck",
   ).length;
@@ -907,6 +908,14 @@ function WorkspaceOverview({
               >
                 <AlertTriangle className="mr-2 h-4 w-4" />
                 {copy("submission:auto.submissionDetailWorkspace.seeWhatNeedsToBeDone")}
+              </Button>
+            ) : progress?.action === "retry_check" ? (
+              <Button
+                className="bg-amber-400 text-slate-950 hover:bg-amber-300"
+                onClick={() => onNavigate("checks")}
+              >
+                <RefreshCw className="mr-2 h-4 w-4" />
+                {copy("submission:auto.submissionDetailWorkspace.checkRepositoryAndRetry")}
               </Button>
             ) : (
               <Badge
@@ -969,7 +978,7 @@ function WorkspaceOverview({
             tone="neutral"
           />
         </div>
-        {workspace.overview.action_count > 0 ? (
+        {actionCount > 0 ? (
           <section className="rounded-xl border border-slate-800 bg-[#131320]">
             <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
               <h3 className="font-medium text-white">{copy("submission:auto.submissionDetailWorkspace.needYouToDealWith")}</h3>
@@ -977,10 +986,10 @@ function WorkspaceOverview({
                 variant="outline"
                 className="border-amber-400/30 text-amber-200"
               >
-                {workspace.overview.action_count} {copy("submission:auto.submissionDetailWorkspace.item")}
+                {actionCount} {copy("submission:auto.submissionDetailWorkspace.item")}
               </Badge>
             </div>
-            {workspace.overview.automatic_action_count > 0 && (
+            {automaticActionCount > 0 && (
               <button
                 type="button"
                 onClick={() => onNavigate("checks")}
@@ -1144,11 +1153,16 @@ function WorkspaceChecks({
       (a, b) => b.completed_at.localeCompare(a.completed_at) || b.id - a.id,
     )[0];
   const presentation = selected
-    ? presentVerificationCheck({
-        ...selected,
-        plugin_id: workspace.submission.current_snapshot?.plugin_slug,
-      })
+      ? presentVerificationCheck({
+          ...selected,
+        })
     : null;
+  const canAuthorRefresh = Boolean(
+    selected
+    && presentation?.refreshAudience === "author"
+    && selected.execution_state === "idle"
+    && ["submitted", "in_review"].includes(workspace.submission.status),
+  );
   const evidence = workspace.automated_review.evidence;
   const evidenceSourceRevision = workspace.revisions.find(
     (revision) => revision.snapshot.id === evidence?.source_snapshot_id,
@@ -1159,11 +1173,6 @@ function WorkspaceChecks({
     (check) =>
       check.execution_state === "queued" || check.execution_state === "running",
   );
-  const canRetry =
-    selected &&
-    selected.execution_state === "idle" &&
-    !presentation?.refreshRequiresRevision &&
-    ["submitted", "in_review"].includes(workspace.submission.status);
   return (
     <div className="min-w-0 space-y-5">
       <section className="flex flex-wrap items-start justify-between gap-3">
@@ -1254,7 +1263,6 @@ function WorkspaceChecks({
             {visible.map((check) => {
               const checkPresentation = presentVerificationCheck({
                 ...check,
-                plugin_id: workspace.submission.current_snapshot?.plugin_slug,
               });
               return (
                 <button
@@ -1311,10 +1319,10 @@ function WorkspaceChecks({
                 </Badge>
               </div>
               <h3 className="mt-4 text-xl font-semibold text-white">
-                {presentation.label}
+                {presentation.reviewTitle}
               </h3>
               <p className="mt-2 text-sm leading-6 text-slate-400">
-                {presentation.summary}
+                {presentation.guidance}
               </p>
               {run?.findings.length ? (
                 <div className="mt-5 space-y-2">
@@ -1337,9 +1345,7 @@ function WorkspaceChecks({
                 </div>
               ) : (
                 <div className="mt-5 rounded-lg border border-slate-800 bg-slate-950/40 p-4 text-sm text-slate-500">
-                  {presentation.refreshRequiresRevision
-                    ? copy("submission:auto.submissionDetailWorkspace.thisIsAValidationContractIssueNotA")
-                    : copy("submission:auto.submissionDetailWorkspace.theCurrentResultsDoNotHaveAStructured")}
+                  {copy("submission:auto.submissionDetailWorkspace.theCurrentResultsDoNotHaveAStructured")}
                 </div>
               )}
               <VerificationDiagnosticGuide
@@ -1347,27 +1353,31 @@ function WorkspaceChecks({
                 className="mt-5"
               />
               <div className="mt-5 flex flex-wrap gap-2">
-                <Button
-                  onClick={() =>
-                    void copyText(
-                      codingAgentContext(workspace, selected),
-                      copy("submission:auto.submissionDetailWorkspace.copiedCodingAgentRepairContext"),
-                    )
-                  }
-                >
-                  <Copy className="mr-2 h-4 w-4" />
-                  {copy("submission:auto.submissionDetailWorkspace.copyToCodingAgent")}
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={!canRetry || requestingCheck !== null}
-                  onClick={() => void onRequestCheck(selected)}
-                >
-                  <RefreshCw
-                    className={`mr-2 h-4 w-4 ${requestingCheck === selected.check_id ? "animate-spin" : ""}`}
-                  />
-                  {presentation.refreshLabel}
-                </Button>
+                {presentation.showAuthorRepairTools && (
+                  <Button
+                    onClick={() =>
+                      void copyText(
+                        codingAgentContext(workspace, selected),
+                        copy("submission:auto.submissionDetailWorkspace.copiedCodingAgentRepairContext"),
+                      )
+                    }
+                  >
+                    <Copy className="mr-2 h-4 w-4" />
+                    {copy("submission:auto.submissionDetailWorkspace.copyToCodingAgent")}
+                  </Button>
+                )}
+                {canAuthorRefresh && (
+                  <Button
+                    variant="outline"
+                    disabled={requestingCheck !== null}
+                    onClick={() => void onRequestCheck(selected)}
+                  >
+                    <RefreshCw
+                      className={`mr-2 h-4 w-4 ${requestingCheck === selected.check_id ? "animate-spin" : ""}`}
+                    />
+                    {presentation.refreshLabel}
+                  </Button>
+                )}
                 {selected.details_url && (
                   <Button asChild variant="outline">
                     <a
@@ -1400,6 +1410,11 @@ function WorkspaceChecks({
                     value={`${selected.attempt_count ?? 0}/${selected.max_attempts ?? 1}`}
                   />
                 </div>
+                {presentation.technicalMessage && (
+                  <div className="mt-3 break-all font-mono text-xs text-slate-500">
+                    {presentation.technicalMessage}
+                  </div>
+                )}
               </details>
             </section>
           )}

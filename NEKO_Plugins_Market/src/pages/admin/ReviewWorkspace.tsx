@@ -286,10 +286,19 @@ export default function ReviewWorkspace() {
   const { refetch: refetchFindingDiff } = findingDiffQuery;
   const { refetch: refetchEvidence } = evidenceQuery;
   const checkMatrixQuery = useReviewCheckMatrix(activeSelectedId, snapshot?.id ?? null);
+  const matrixChecks = checkMatrixQuery.data?.checks ?? [];
   const selectedProgress = reviewProgressPresentation({
     progress: detail?.review_progress,
-    matrixChecks: checkMatrixQuery.data?.checks
+    matrixChecks,
   });
+  const canStartReviewFromStatus = detail?.status === "submitted" && (
+    detail.review_progress?.phase === "awaiting_human"
+    || detail.review_progress?.phase === "degraded_review"
+    || (!detail.review_progress && matrixChecks.length > 0 &&
+      matrixChecks.every(
+        (check) => check.conclusion === "passed" || check.conclusion === "waived",
+      ))
+  );
   const actionableSystemCheck = checkMatrixQuery.data?.checks.find(
     (check) => check.conclusion === "error" || check.conclusion === "stale"
   ) ?? checkMatrixQuery.data?.checks.find(
@@ -548,7 +557,20 @@ export default function ReviewWorkspace() {
                       <p className="mt-2 text-xs font-medium">{selectedProgress.nextActorLabel}</p>
                     </div>
                   </div>
-                  {selectedProgress.actionLabel && actionableSystemCheck && activeSelectedId && snapshot?.id && (
+                  {selectedProgress.actionLabel && canStartReviewFromStatus && detail && (
+                    <Button
+                      className="shrink-0"
+                      disabled={isBusy}
+                      onClick={() => runAction(
+                        () => mutations.startReview.mutateAsync({ submissionId: detail.id }),
+                        copy("admin:auto.reviewWorkspace.manualReviewHasBeenTakenOver"),
+                      )}
+                    >
+                      <Timer className="mr-2 h-4 w-4" />
+                      {selectedProgress.actionLabel}
+                    </Button>
+                  )}
+                  {selectedProgress.actionLabel && !canStartReviewFromStatus && actionableSystemCheck && activeSelectedId && snapshot?.id && (
                     <Button
                       variant="outline"
                       className="shrink-0"
@@ -618,7 +640,6 @@ export default function ReviewWorkspace() {
                 matrix={checkMatrixQuery.data}
                 isLoading={checkMatrixQuery.isLoading}
                 isError={checkMatrixQuery.isError}
-                pluginId={snapshot?.plugin_slug}
                 pendingCheckId={
                   mutations.enqueueReviewCheckJob.isPending
                     ? mutations.enqueueReviewCheckJob.variables?.checkId ?? null

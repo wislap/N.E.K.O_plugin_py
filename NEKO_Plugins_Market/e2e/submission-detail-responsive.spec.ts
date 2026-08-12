@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
+import type { PluginSubmission, SubmissionWorkspace } from '../src/services/submissions';
 
 const now = '2026-08-05T12:00:00Z';
 const snapshot = {
@@ -22,7 +23,7 @@ const snapshot = {
   created_at: now,
 };
 
-const submission = {
+const submission: PluginSubmission = {
   id: 42,
   plugin_id: 9001,
   author_id: 7,
@@ -46,7 +47,7 @@ const submission = {
   closed_at: null,
 };
 
-const workspace = {
+const workspace: SubmissionWorkspace = {
   submission,
   overview: {
     action_required: false,
@@ -88,12 +89,17 @@ async function expectNoHorizontalOverflow(page: Page, surface: Locator) {
   })).toEqual({ pageHasOverflow: false, surfaceHasOverflow: false });
 }
 
-test('submission detail stays within narrow viewports and restores opener focus', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 900 });
-  await page.addInitScript(() => {
+async function prepareSubmissionScenario(
+  page: Page,
+  scenarioSubmission: PluginSubmission,
+  scenarioWorkspace: SubmissionWorkspace,
+  token: string,
+) {
+  await page.addInitScript(({ sessionToken }) => {
+    localStorage.setItem('neko.market.locale', 'zh-CN');
     localStorage.setItem('oryAuthSessionSource', 'ory-hydra-pkce');
-    localStorage.setItem('token', 'responsive-e2e-token');
-  });
+    localStorage.setItem('token', sessionToken);
+  }, { sessionToken: token });
   await page.route('http://localhost:8000/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/v1/auth/me') {
@@ -118,15 +124,20 @@ test('submission detail stays within narrow viewports and restores opener focus'
       return;
     }
     if (path === '/api/v1/review/submissions/mine') {
-      await fulfillJson(route, { items: [submission], total: 1, page: 1, page_size: 100, pages: 1 });
+      await fulfillJson(route, { items: [scenarioSubmission], total: 1, page: 1, page_size: 100, pages: 1 });
       return;
     }
     if (path === '/api/v1/review/submissions/42/workspace') {
-      await fulfillJson(route, workspace);
+      await fulfillJson(route, scenarioWorkspace);
       return;
     }
     await route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"not mocked"}' });
   });
+}
+
+test('submission detail stays within narrow viewports and restores opener focus', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await prepareSubmissionScenario(page, submission, workspace, 'responsive-e2e-token');
 
   await page.goto('/#/my/plugins');
   const submissionCard = page.locator('article').filter({ hasText: snapshot.plugin_name });
@@ -155,4 +166,76 @@ test('submission detail stays within narrow viewports and restores opener focus'
   await page.keyboard.press('Escape');
   await expect(detailDialog).toBeHidden();
   await expect(detailButton).toBeFocused();
+});
+
+test('nonstandard verification does not tell the author to change or resubmit code', async ({ page }) => {
+  const contractProgress = {
+    phase: 'system_attention',
+    next_actor: 'reviewer',
+    title: '标准验证接入不完整',
+    description: 'Workflow 已运行，但没有调用 N.E.K.O 标准验证器。',
+    diagnostic_code: 'workflow_not_standard',
+    automated_check: { execution_state: 'idle', conclusion: 'failed', finding_count: 0 },
+  };
+  const contractCheck = {
+    check_id: 'plugin.verify',
+    label: 'GitHub Actions 验证',
+    category: 'verification',
+    required: true,
+    blocking: true,
+    waivable: true,
+    execution_state: 'idle',
+    conclusion: 'failed',
+    finding_count: 0,
+    diagnostic_code: 'workflow_not_standard',
+    diagnostic_message: 'Workflow 已运行，但没有调用 N.E.K.O 标准验证器。',
+  };
+  const contractSubmission = { ...submission, review_progress: contractProgress };
+  const contractWorkspace = {
+    ...workspace,
+    submission: contractSubmission,
+    overview: {
+      ...workspace.overview,
+      action_required: false,
+      action_count: 0,
+      automatic_action_count: 0,
+      automatic_attention_count: 1,
+      next_actor: 'reviewer',
+    },
+    automated_review: {
+      ...workspace.automated_review,
+      matrix: {
+        snapshot_id: snapshot.id,
+        commit_sha: snapshot.resolved_commit,
+        checks: [contractCheck],
+      },
+    },
+  };
+
+  await prepareSubmissionScenario(
+    page,
+    contractSubmission,
+    contractWorkspace,
+    'review-status-e2e-token',
+  );
+
+  await page.goto('/#/my/plugins');
+  const submissionCard = page.locator('article').filter({ hasText: snapshot.plugin_name });
+  await expect(submissionCard).not.toContainText('轮到你处理');
+  await submissionCard.getByRole('button', { name: '查看详情' }).click();
+
+  const detailDialog = page.getByRole('dialog');
+  await expect(detailDialog.getByRole('heading', { name: '自动检查配置需要更新' })).toBeVisible();
+  await expect(detailDialog).toContainText('作者暂时不用修改代码或重复提交');
+  await expect(detailDialog.getByRole('button', { name: '查看需要处理的内容' })).toHaveCount(0);
+  await expect(detailDialog.getByRole('button', { name: '检查仓库并重新读取' })).toHaveCount(0);
+  await expect(detailDialog).not.toContainText('Coding Agent');
+
+  await detailDialog.getByRole('button', { name: '自动检查 1', exact: true }).click();
+  const technicalDetails = detailDialog.getByText('技术诊断详情', { exact: true });
+  await expect(technicalDetails).toBeVisible();
+  await technicalDetails.click();
+  await expect(detailDialog).toContainText(
+    'Workflow 已运行，但没有调用 N.E.K.O 标准验证器。',
+  );
 });

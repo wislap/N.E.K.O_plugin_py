@@ -97,12 +97,19 @@ class ReviewNotificationService:
         submission = await db.get(PluginSubmission, submission_id)
         if submission is None:
             return
+        evidence_contract_failure = (
+            status == ReviewEvidenceStatus.FAILED
+            and diagnostic_code in EVIDENCE_CONTRACT_DIAGNOSTICS
+        )
         if status == ReviewEvidenceStatus.FAILED:
-            recipient_id = submission.author_id
-            if diagnostic_code in EVIDENCE_CONTRACT_DIAGNOSTICS:
+            if evidence_contract_failure:
+                # Keep the author informed without assigning an author task;
+                # responsibility remains in the reviewer queue.
+                recipient_id = submission.author_id
                 title_key = "notifications.evidence_incomplete.title"
                 content_key = "notifications.evidence_incomplete.content"
             else:
+                recipient_id = submission.author_id
                 title_key = "notifications.check_failed.title"
                 content_key = "notifications.check_failed.content"
             target_url = f"/my/plugins?submission={submission.id}"
@@ -140,6 +147,33 @@ class ReviewNotificationService:
                 f"evidence:{evidence_run_id}:{status.value.lower()}"
             ),
         )
+        if (
+            evidence_contract_failure
+            and submission.current_review_case_id is not None
+        ):
+            reviewer_id = await db.scalar(
+                select(PluginReviewCase.opened_by).where(
+                    PluginReviewCase.id == submission.current_review_case_id
+                )
+            )
+            if reviewer_id is not None:
+                await NotificationService.add_once(
+                    db,
+                    user_id=reviewer_id,
+                    type="review_handoff",
+                    title_key="notifications.evidence_incomplete_reviewer.title",
+                    content_key=(
+                        "notifications.evidence_incomplete_reviewer.content"
+                    ),
+                    target_url=(
+                        f"/admin/review/workspace?submission={submission.id}"
+                    ),
+                    dedupe_key=(
+                        f"review:{submission.id}:check:{check_id}:"
+                        f"evidence:{evidence_run_id}:"
+                        "evidence_contract_failed"
+                    ),
+                )
 
     async def waiver_applied(
         self,

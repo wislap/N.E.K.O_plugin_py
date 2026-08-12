@@ -541,12 +541,75 @@ async def test_submission_progress_describes_a_verification_contract_failure(
     )
 
     progress = mine.json()["items"][0]["review_progress"]
+    assert progress["phase"] == "system_attention"
+    assert progress["next_actor"] == "reviewer"
+    assert progress["title"] == "自动检查配置需要更新"
+    assert progress["diagnostic_code"] == "workflow_not_standard"
+    assert progress["description"] == (
+        "当前自动检查方式不能用于插件审核，需要管理员或审核员处理。"
+    )
+    assert "修复代码" not in progress["description"]
+
+    reviewer = await create_test_user(
+        db_session,
+        "contract_progress_reviewer",
+        "contract-progress-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    reviewer_queue = await client.get(
+        "/api/v1/admin/review/submissions?scope=open&responsibility=reviewer",
+        headers=auth(reviewer.username),
+    )
+    author_queue = await client.get(
+        "/api/v1/admin/review/submissions?scope=open&responsibility=author",
+        headers=auth(reviewer.username),
+    )
+    assert reviewer_queue.status_code == 200
+    assert author_queue.status_code == 200
+    assert submitted["id"] in {
+        item["id"] for item in reviewer_queue.json()["items"]
+    }
+    assert submitted["id"] not in {
+        item["id"] for item in author_queue.json()["items"]
+    }
+
+
+async def test_submission_progress_assigns_repository_access_to_the_author(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "repository_access_owner",
+        "repository-access-owner@example.com",
+    )
+    draft = await create_draft(
+        client,
+        owner=owner.username,
+        repo_url="https://github.com/Project-N-E-K-O/n.e.k.o_plugin_repository_access",
+        slug="repository_access",
+    )
+    submitted = await submit_draft(
+        client,
+        owner=owner.username,
+        submission_id=draft["id"],
+    )
+    await record_deterministic_review_evidence(
+        db_session,
+        submitted["current_snapshot_id"],
+        status=ReviewEvidenceStatus.ERROR,
+        external_run_id="repository-access-error",
+        diagnostic_code="github_request_rejected",
+    )
+
+    mine = await client.get(
+        "/api/v1/review/submissions/mine",
+        headers=auth(owner.username),
+    )
+    progress = mine.json()["items"][0]["review_progress"]
     assert progress["phase"] == "author_action"
     assert progress["next_actor"] == "author"
-    assert progress["title"] == "标准验证接入不完整"
-    assert progress["diagnostic_code"] == "workflow_not_standard"
-    assert "没有调用 N.E.K.O 标准验证器" in progress["description"]
-    assert "修复代码" not in progress["description"]
+    assert progress["diagnostic_code"] == "github_request_rejected"
 
 
 async def test_submission_progress_separates_platform_failure_and_human_review(

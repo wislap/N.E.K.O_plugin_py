@@ -10,6 +10,7 @@ import {
   presentVerificationCheck,
   presentSubmissionReviewProgress,
   submissionPreparationCopy,
+  visibleAuthorReviewActions,
 } from "../src/lib/submission-review-presentation.js";
 
 test("degraded verification disposition matches the backend check boundary", () => {
@@ -147,11 +148,60 @@ test("a not-yet-run optional workflow waits only while Market is still polling",
     diagnostic_message: "标准验证 workflow 尚未为当前 commit 运行",
   });
 
-  assert.equal(presentation.nextActorLabel, "下一步：等待 Market 完成状态读取");
-  assert.match(presentation.guidance, /读取周期结束后.*降级为人工审核/);
-  assert.match(presentation.summary, /第 2\/3 次读取/);
-  assert.match(presentation.summary, /转人工审核/);
+  assert.equal(presentation.nextActorLabel, "系统会自动处理");
+  assert.match(presentation.guidance, /完成后 Market 会自动更新/);
+  assert.equal(presentation.refreshAudience, "none");
+  assert.doesNotMatch(presentation.summary, /workflow|commit/i);
   assert.equal(presentation.diagnosticTone, "info");
+});
+
+test("submission progress preserves an active automatic-check state", () => {
+  const discovery = presentSubmissionReviewProgress({
+    phase: "checking",
+    next_actor: "system",
+    title: "自动检查进行中",
+    description: "系统正在读取检查状态。",
+    diagnostic_code: "workflow_not_run",
+    automated_check: {
+      execution_state: "queued",
+      conclusion: "error",
+      finding_count: 0,
+    },
+  });
+  const rateLimited = presentSubmissionReviewProgress({
+    phase: "checking",
+    next_actor: "system",
+    title: "自动检查进行中",
+    description: "系统正在读取检查状态。",
+    diagnostic_code: "github_rate_limited",
+    automated_check: {
+      execution_state: "queued",
+      conclusion: "error",
+      finding_count: 0,
+    },
+  });
+  const rereadingOldFailure = presentSubmissionReviewProgress({
+    phase: "checking",
+    next_actor: "system",
+    title: "自动检查进行中",
+    description: "系统正在重新读取检查状态。",
+    diagnostic_code: "workflow_failed",
+    automated_check: {
+      execution_state: "running",
+      conclusion: "failed",
+      finding_count: 2,
+    },
+  });
+
+  assert.equal(discovery.title, "等待 GitHub 完成自动检查");
+  assert.equal(discovery.actorLabel, "系统处理中");
+  assert.match(discovery.description, /Market 会自动更新结果/);
+  assert.equal(rateLimited.title, "Market 正在处理 GitHub 验证状态");
+  assert.equal(rateLimited.actorLabel, "系统处理中");
+  assert.match(rateLimited.description, /系统会自动重试/);
+  assert.equal(rereadingOldFailure.title, "正在重新读取 GitHub 验证状态");
+  assert.equal(rereadingOldFailure.actorLabel, "系统处理中");
+  assert.doesNotMatch(rereadingOldFailure.description, /请查看问题列表|修复后/);
 });
 
 test("author check cards show safe GitHub diagnostics instead of generic advice", () => {
@@ -164,15 +214,16 @@ test("author check cards show safe GitHub diagnostics instead of generic advice"
     diagnostic_message: "仓库缺少标准 .github/workflows/verify.yml",
   });
 
-  assert.equal(missing.summary, "仓库缺少标准 .github/workflows/verify.yml");
+  assert.equal(missing.reviewTitle, "需要配置自动检查");
+  assert.match(missing.summary, /管理员会协助配置/);
+  assert.equal(missing.technicalMessage, "仓库缺少标准 .github/workflows/verify.yml");
   assert.equal(missing.label, "GitHub Actions 验证");
-  assert.equal(missing.nextActorLabel, "下一步：审核员人工审核");
+  assert.equal(missing.nextActorLabel, "由管理员协助，或由审核员继续人工审核");
   assert.equal(missing.executionLabel, "状态已读取");
   assert.equal(missing.conclusionLabel, "未自动验证");
   assert.equal(missing.tone, "warning");
-  assert.match(missing.guidance, /不是强制要求/);
-  assert.match(missing.guidance, /降级为人工审核/);
-  assert.equal(missing.refreshLabel, "重新读取验证状态");
+  assert.match(missing.guidance, /作者暂时不用重复提交/);
+  assert.equal(missing.refreshAudience, "none");
   assert.doesNotMatch(missing.summary, /runner|workspace|token/i);
 });
 
@@ -202,18 +253,66 @@ test("author check cards assign GitHub verification states to the real owner", (
     diagnostic_message: "GitHub Actions 验证未通过，请打开运行详情查看日志",
   });
 
-  assert.equal(running.nextActorLabel, "下一步：等待插件仓库 Verify CI");
-  assert.match(running.guidance, /运行在插件仓库/);
+  assert.equal(running.nextActorLabel, "系统会自动处理");
+  assert.match(running.guidance, /不需要重复操作/);
   assert.equal(rateLimited.nextActorLabel, "下一步：Market 自动重试");
   assert.match(rateLimited.guidance, /无需修改插件代码/);
-  assert.equal(failed.nextActorLabel, "下一步：作者查看日志并修复");
-  assert.match(failed.guidance, /提交新的 commit/);
+  assert.equal(failed.nextActorLabel, "需要作者处理");
+  assert.match(failed.guidance, /问题列表/);
+  assert.equal(failed.showAuthorRepairTools, true);
 });
 
-test("a green custom workflow is presented as a trust-contract problem", () => {
+test("exhausted GitHub retries become an administrator action instead of endless waiting", () => {
+  const exhausted = presentVerificationCheck({
+    check_id: "plugin.verify",
+    execution_state: "idle",
+    conclusion: "error",
+    finding_count: 0,
+    attempt_count: 3,
+    max_attempts: 3,
+    next_retry_at: null,
+    diagnostic_code: "github_unavailable",
+  });
+  const repositoryFixed = presentVerificationCheck({
+    check_id: "plugin.verify",
+    execution_state: "idle",
+    conclusion: "error",
+    finding_count: 0,
+    diagnostic_code: "github_request_rejected",
+  });
+
+  assert.equal(exhausted.reviewTitle, "系统读取检查结果失败");
+  assert.equal(exhausted.nextActorLabel, "由管理员协助处理");
+  assert.equal(exhausted.refreshAudience, "reviewer");
+  assert.equal(exhausted.refreshLabel, "重新处理");
+  assert.equal(repositoryFixed.refreshAudience, "author");
+
+  const repositoryProgress = presentSubmissionReviewProgress({
+    phase: "system_attention",
+    next_actor: "author",
+    title: "无法读取仓库",
+    description: "请检查仓库访问权限",
+    diagnostic_code: "github_request_rejected",
+    automated_check: {
+      execution_state: "idle",
+      conclusion: "error",
+      finding_count: 0,
+    },
+  });
+  assert.equal(repositoryProgress.action, "retry_check");
+  assert.deepEqual(
+    visibleAuthorReviewActions({
+      progressAction: repositoryProgress.action,
+      automaticActionCount: 1,
+      feedbackActionCount: 0,
+    }),
+    { automaticActionCount: 1, totalActionCount: 1 },
+  );
+});
+
+test("a green custom workflow is presented as an administrator-supported setup problem", () => {
   const presentation = presentVerificationCheck({
     check_id: "plugin.verify",
-    plugin_id: "store_search",
     execution_state: "idle",
     conclusion: "failed",
     finding_count: 0,
@@ -221,20 +320,15 @@ test("a green custom workflow is presented as a trust-contract problem", () => {
     diagnostic_message: "Workflow 已运行，但没有调用 N.E.K.O 标准验证器",
   });
 
-  assert.equal(presentation.reviewTitle, "Actions 已运行，但不是 Market 标准验证");
-  assert.equal(presentation.nextActorLabel, "下一步：作者接入标准验证 job");
-  assert.equal(presentation.findingSummary, "验证契约异常（不是代码扫描失败）");
-  assert.equal(presentation.refreshRequiresRevision, true);
-  assert.deepEqual(presentation.actionSteps, [
-    "在现有 verify.yml 中新增或替换 market_verify job；保留已有自定义 jobs",
-    "push 新 commit，并等待 Verify N.E.K.O Plugin 运行完成",
-    "回到原申请提交绑定新 commit 的 Revision，再重新读取验证状态",
-  ]);
-  assert.match(
-    presentation.workflowTemplate ?? "",
-    /uses: Project-N-E-K-O\/N\.E\.K\.O\/.github\/workflows\/plugin-market-verify\.yml@main/,
+  assert.equal(presentation.reviewTitle, "自动检查配置需要更新");
+  assert.equal(presentation.nextActorLabel, "由管理员协助处理");
+  assert.equal(
+    presentation.guidance,
+    "GitHub 检查虽然显示成功，但当前检查方式不能用于插件审核。作者暂时不用修改代码或重复提交。",
   );
-  assert.match(presentation.workflowTemplate ?? "", /plugin-id: store_search/);
+  assert.equal(presentation.refreshAudience, "none");
+  assert.equal(presentation.showAuthorRepairTools, false);
+  assert.deepEqual(presentation.actionSteps, []);
   assert.doesNotMatch(
     `${presentation.reviewTitle} ${presentation.guidance} ${presentation.summary}`,
     /Actions 验证未通过|查看日志并修复|0 项问题/,
@@ -253,17 +347,104 @@ test("a green custom workflow is presented as a trust-contract problem", () => {
     },
   });
   assert.equal(listProgress.title, presentation.reviewTitle);
-  assert.match(listProgress.guidance, /标准验证器/);
+  assert.equal(listProgress.actorLabel, "需要 Market 处理");
   assert.doesNotMatch(listProgress.guidance, /修复代码/);
+});
+
+test("review status language separates platform failures from plugin failures", () => {
+  const conflict = presentVerificationCheck({
+    check_id: "plugin.verify",
+    execution_state: "idle",
+    conclusion: "error",
+    finding_count: 0,
+    diagnostic_code: "review_evidence_conflict",
+    diagnostic_message: "existing evidence identity conflicts with the current run",
+  });
+  const failed = presentVerificationCheck({
+    check_id: "plugin.verify",
+    execution_state: "idle",
+    conclusion: "failed",
+    finding_count: 2,
+    diagnostic_code: "workflow_failed",
+    diagnostic_message: "ruff failed",
+  });
+  const passed = presentVerificationCheck({
+    check_id: "plugin.verify",
+    execution_state: "idle",
+    conclusion: "passed",
+    finding_count: 0,
+  });
+
+  assert.equal(conflict.reviewTitle, "系统读取检查结果失败");
+  assert.match(conflict.guidance, /不代表插件代码有问题/);
+  assert.equal(conflict.nextActorLabel, "由管理员协助处理");
+  assert.equal(conflict.refreshAudience, "none");
+  assert.equal(conflict.technicalMessage, "existing evidence identity conflicts with the current run");
+  assert.doesNotMatch(conflict.summary, /evidence|identity|run/i);
+
+  assert.equal(failed.reviewTitle, "插件检查发现问题");
+  assert.equal(failed.nextActorLabel, "需要作者处理");
+  assert.equal(failed.showAuthorRepairTools, true);
+
+  assert.equal(passed.reviewTitle, "自动检查通过");
+  assert.equal(passed.nextActorLabel, "等待审核员处理");
+  assert.equal(passed.refreshAudience, "none");
+});
+
+test("a waived check remains distinct from a passing check", () => {
+  const waived = presentVerificationCheck({
+    check_id: "plugin.verify",
+    execution_state: "idle",
+    conclusion: "waived",
+    finding_count: 1,
+  });
+
+  assert.equal(waived.conclusionLabel, "已豁免");
+  assert.equal(waived.reviewTitle, "自动检查未通过，但已获审核豁免");
+  assert.match(waived.guidance, /原始检查结果仍然保留/);
+  assert.doesNotMatch(`${waived.reviewTitle} ${waived.guidance}`, /自动检查通过/);
+
+  const progress = presentSubmissionReviewProgress({
+    phase: "awaiting_human",
+    next_actor: "reviewer",
+    title: "等待人工审核",
+    description: "自动检查已经完成。",
+    automated_check: {
+      execution_state: "idle",
+      conclusion: "waived",
+      finding_count: 1,
+    },
+  });
+  assert.equal(progress.title, "自动检查未通过，但已获审核豁免");
+  assert.match(progress.description, /原始检查结果仍然保留/);
+});
+
+test("platform-owned automatic check states do not leak into the author's todo list", () => {
+  assert.deepEqual(visibleAuthorReviewActions({
+    progressAction: "none",
+    automaticActionCount: 1,
+    feedbackActionCount: 0,
+  }), {
+    automaticActionCount: 0,
+    totalActionCount: 0,
+  });
+  assert.deepEqual(visibleAuthorReviewActions({
+    progressAction: "submit_revision",
+    automaticActionCount: 2,
+    feedbackActionCount: 1,
+  }), {
+    automaticActionCount: 2,
+    totalActionCount: 3,
+  });
 });
 
 test("author check cards distinguish repository setup from Market API failures", () => {
   const cases = [
-    ["workflow_disabled", "下一步：审核员人工审核"],
-    ["workflow_not_run", "下一步：审核员人工审核"],
-    ["github_unavailable", "下一步：Market 自动重试"],
-    ["github_request_rejected", "下一步：确认仓库访问状态"],
-    ["review_persistence_failed", "下一步：Market 管理员处理"],
+    ["workflow_disabled", "由管理员协助，或由审核员继续人工审核"],
+    ["workflow_not_run", "由管理员协助，或由审核员继续人工审核"],
+    ["github_unavailable", "由管理员协助处理"],
+    ["github_request_rejected", "需要作者处理"],
+    ["review_persistence_failed", "由管理员协助处理"],
   ] as const;
 
   for (const [diagnosticCode, nextActorLabel] of cases) {
@@ -299,13 +480,11 @@ test("repository diagnostics override generic platform retry language", () => {
     diagnostic_code: "workflow_missing",
   });
 
-  assert.match(check.summary, /标准验证 workflow 尚未为当前 commit 运行/);
-  assert.match(check.summary, /第 2\/3 次读取/);
-  assert.match(check.summary, /转人工审核/);
-  assert.doesNotMatch(check.summary, /平台运行问题/);
-  assert.equal(progress.title, "未接入标准 GitHub Actions");
+  assert.doesNotMatch(check.summary, /workflow|commit/i);
+  assert.equal(check.technicalMessage, "标准验证 workflow 尚未为当前 commit 运行");
+  assert.equal(progress.title, "需要配置自动检查");
   assert.equal(progress.actorLabel, "等待审核员");
-  assert.match(progress.description, /降级为人工审核/);
+  assert.match(progress.description, /管理员会协助配置/);
   assert.equal(progress.action, "none");
 });
 

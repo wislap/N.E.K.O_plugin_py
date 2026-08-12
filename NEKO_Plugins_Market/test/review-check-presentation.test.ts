@@ -30,26 +30,17 @@ test("check matrix badges identify a retained conclusion during reread", () => {
   assert.equal(presentation.conclusion.label, "上次通过");
 });
 
-test("only active checks disable their per-row run action", () => {
+test("check actions appear only when the current state has a useful reviewer operation", () => {
   assert.deepEqual(reviewCheckAction("idle", null), {
     label: "读取验证状态",
     disabled: false
   });
-  assert.deepEqual(reviewCheckAction("running", "failed"), {
-    label: "正在读取结果",
-    disabled: true
+  assert.equal(reviewCheckAction("running", "failed"), null);
+  assert.equal(reviewCheckAction("idle", "failed", "none"), null);
+  assert.deepEqual(reviewCheckAction("idle", "error", "reviewer"), {
+    label: "重新处理",
+    disabled: false,
   });
-  assert.deepEqual(reviewCheckAction("idle", "failed"), {
-    label: "重新读取验证状态",
-    disabled: false
-  });
-  assert.deepEqual(
-    reviewCheckAction("idle", "failed", true),
-    {
-      label: "等待作者提交新 Revision",
-      disabled: true
-    }
-  );
 });
 
 test("scheduled and running retries show finite attempt progress", () => {
@@ -79,8 +70,8 @@ test("terminal retry failure returns to an explicit manual rerun state", () => {
     max_attempts: 3,
     next_retry_at: null
   }), "自动重试已结束 · 共尝试 3 次 · 可手动重新读取");
-  assert.deepEqual(reviewCheckAction("idle", "error"), {
-    label: "重新读取验证状态",
+  assert.deepEqual(reviewCheckAction("idle", "error", "reviewer"), {
+    label: "重新处理",
     disabled: false
   });
 });
@@ -117,9 +108,10 @@ test("reviewer check matrix explains GitHub diagnostics without runner internals
   });
 
   assert.equal(presentation.label, "GitHub Actions 验证");
-  assert.equal(presentation.summary, "标准验证 workflow 已被禁用");
-  assert.equal(presentation.nextActorLabel, "下一步：审核员人工审核");
-  assert.match(presentation.guidance, /降级为人工审核/);
+  assert.equal(presentation.reviewTitle, "需要配置自动检查");
+  assert.match(presentation.summary, /管理员会协助配置/);
+  assert.equal(presentation.technicalMessage, "标准验证 workflow 已被禁用");
+  assert.equal(presentation.nextActorLabel, "由管理员协助，或由审核员继续人工审核");
   assert.doesNotMatch(presentation.guidance, /runner|docker|workspace/i);
 });
 

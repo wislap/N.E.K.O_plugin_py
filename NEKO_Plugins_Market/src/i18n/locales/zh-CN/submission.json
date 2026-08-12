@@ -77,6 +77,7 @@
       "readingReviewStatus": "正在读取审核状态",
       "theNextStepWillBeGivenAfterThe": "状态载入后会给出下一步。",
       "seeWhatNeedsToBeDone": "查看需要处理的内容",
+      "checkRepositoryAndRetry": "检查仓库并重新读取",
       "waitingForStatusUpdate": "等待状态更新",
       "viewCurrentCommits": "查看当前提交",
       "valueItemsNeedAttention": "{{value1}} 项需关注",

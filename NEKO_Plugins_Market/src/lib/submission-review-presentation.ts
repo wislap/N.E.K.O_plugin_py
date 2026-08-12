@@ -22,7 +22,6 @@ interface SubmissionEvidencePresentationRun {
 
 export interface VerificationCheckPresentationInput {
   check_id?: string;
-  plugin_id?: string;
   execution_state: "idle" | "queued" | "running";
   conclusion: "passed" | "failed" | "error" | "waived" | "stale" | null;
   finding_count: number;
@@ -46,6 +45,12 @@ const degradedVerificationDiagnostics = new Set([
   "workflow_missing",
   "workflow_disabled",
   "workflow_not_run",
+]);
+
+const activeDiagnosticGuidanceCodes = new Set([
+  "workflow_running",
+  "github_rate_limited",
+  "github_unavailable",
 ]);
 
 function verificationConclusionLabel(
@@ -94,14 +99,27 @@ export function presentSubmissionReviewProgress(
   const diagnostic = acceptsVerificationDiagnostic && progress.diagnostic_code
     ? verificationGuidance({
         check_id: "plugin.verify",
-        execution_state: "idle",
-        conclusion: "error",
-        finding_count: progress.finding_count ?? 0,
+        execution_state: progress.automated_check?.execution_state ?? "idle",
+        conclusion: progress.automated_check?.conclusion ?? "error",
+        finding_count: progress.finding_count
+          ?? progress.automated_check?.finding_count
+          ?? 0,
         diagnostic_code: progress.diagnostic_code,
       })
     : null;
+  const waived = !diagnostic
+    && progress.phase === "awaiting_human"
+    && progress.automated_check?.conclusion === "waived"
+    ? verificationGuidance({
+        check_id: "plugin.verify",
+        execution_state: progress.automated_check.execution_state,
+        conclusion: "waived",
+        finding_count: progress.automated_check.finding_count,
+      })
+    : null;
+  const currentCheckPresentation = diagnostic ?? waived;
   const guidance = (() => {
-    if (diagnostic) return diagnostic.guidance;
+    if (currentCheckPresentation) return currentCheckPresentation.guidance;
     if (awaitsInitialVerificationRead) {
       return copy("review:auto.submissionReviewPresentation.standardVerifyCiIsAnOptionalEnhancementPlease");
     }
@@ -132,27 +150,35 @@ export function presentSubmissionReviewProgress(
   })();
 
   return {
-    title: diagnostic?.reviewTitle
+    title: currentCheckPresentation?.reviewTitle
       ?? (awaitsInitialVerificationRead
         ? copy("review:auto.submissionReviewPresentation.waitingToReadWarehouseVerificationStatus")
         : isRechecking
           ? copy("review:auto.submissionReviewPresentation.rereadingGithubVerificationStatus")
           : progress.title),
-    description: diagnostic?.guidance
+    description: currentCheckPresentation?.guidance
       ?? (awaitsInitialVerificationRead
         ? copy("review:auto.submissionReviewPresentation.theCurrentCommitHasNotYetReadThe")
         : isRechecking
           ? copy("review:auto.submissionReviewPresentation.marketIsReReadingTheCurrentCommitThe", { value1: previousConclusion })
           : progress.description),
-    actorLabel: diagnostic?.progressActorLabel
+    actorLabel: currentCheckPresentation?.progressActorLabel
       ?? (awaitsInitialVerificationRead
         ? copy("review:auto.submissionReviewPresentation.waitingForStatusRead")
         : progress.phase === "system_attention"
           ? copy("review:auto.submissionReviewPresentation.requiresPlatformProcessing")
           : actorLabel(progress.next_actor)),
-    action: progress.phase === "author_action" || (
-      progress.phase === "human_review" && progress.next_actor === "author"
-    ) ? "submit_revision" as const : "none" as const,
+    action: currentCheckPresentation
+      ? currentCheckPresentation.showAuthorRepairTools
+        ? "submit_revision" as const
+        : currentCheckPresentation.refreshAudience === "author"
+          ? "retry_check" as const
+          : "none" as const
+      : progress.phase === "author_action" || (
+          progress.phase === "human_review" && progress.next_actor === "author"
+        )
+        ? "submit_revision" as const
+        : "none" as const,
     guidance,
     findings: (progress.findings ?? []).map((finding) => ({
       ...finding,
@@ -161,6 +187,25 @@ export function presentSubmissionReviewProgress(
         ? `${finding.target_path}${finding.start_line ? `:${finding.start_line}` : ""}`
         : "-",
     })),
+  };
+}
+
+export function visibleAuthorReviewActions({
+  progressAction,
+  automaticActionCount,
+  feedbackActionCount,
+}: {
+  progressAction: "submit_revision" | "retry_check" | "none" | undefined;
+  automaticActionCount: number;
+  feedbackActionCount: number;
+}) {
+  const visibleAutomaticCount = progressAction === "submit_revision"
+    || progressAction === "retry_check"
+    ? automaticActionCount
+    : 0;
+  return {
+    automaticActionCount: visibleAutomaticCount,
+    totalActionCount: visibleAutomaticCount + feedbackActionCount,
   };
 }
 
@@ -208,47 +253,11 @@ type VerificationGuidance = {
   progressActorLabel: string;
   guidance: string;
   diagnosticTone: "info" | "warning" | "danger";
+  refreshAudience?: "none" | "author" | "reviewer";
+  showAuthorRepairTools?: boolean;
   actionSteps?: readonly string[];
-  showWorkflowTemplate?: boolean;
-  refreshRequiresRevision?: boolean;
   appendRetrySummary?: boolean;
 };
-
-const evidenceContractDiagnostics = new Set([
-  "workflow_not_standard",
-  "workflow_evidence_missing",
-  "workflow_evidence_invalid",
-  "workflow_evidence_mismatch",
-]);
-
-export function verificationRequiresRevision(diagnosticCode?: string | null) {
-  return Boolean(
-    diagnosticCode && evidenceContractDiagnostics.has(diagnosticCode),
-  );
-}
-
-function standardVerifyWorkflow(pluginId?: string) {
-  const normalizedPluginId = pluginId?.trim();
-  const safePluginId = normalizedPluginId && /^[a-z][a-z0-9_]*$/.test(normalizedPluginId)
-    ? normalizedPluginId
-    : "<plugin_id>";
-  return `name: Verify N.E.K.O Plugin
-
-on:
-  push:
-  pull_request:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  market_verify:
-    uses: Project-N-E-K-O/N.E.K.O/.github/workflows/plugin-market-verify.yml@main
-    with:
-      plugin-id: ${safePluginId}
-      neko-ref: main`;
-}
 
 let diagnosticGuidanceCache: {
   locale: ReturnType<typeof currentLocale>;
@@ -262,39 +271,45 @@ function diagnosticGuidance(): Record<string, VerificationGuidance> {
   }
   const value: Record<string, VerificationGuidance> = {
   workflow_missing: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.notConnectedToStandardGithubActions"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepManualReviewByAuditors"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusConfigurationMissingTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministratorOrReviewer"),
       progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
-      guidance: copy("review:auto.submissionReviewPresentation.standardVerifyCiIsNotMandatoryCurrentApplications"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusConfigurationMissingGuidance"),
       diagnosticTone: "warning",
+      refreshAudience: "none",
   },
   workflow_disabled: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.standardGithubActionsAreNotEnabled"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepManualReviewByAuditors"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusConfigurationMissingTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministratorOrReviewer"),
       progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
-      guidance: copy("review:auto.submissionReviewPresentation.standardVerifyCiIsNotMandatoryCurrentApplications2"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusConfigurationMissingGuidance"),
       diagnosticTone: "warning",
+      refreshAudience: "none",
   },
   workflow_not_run: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.theCurrentCommitIsNotRunningStandardGithub"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepManualReviewByAuditors"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusConfigurationMissingTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministratorOrReviewer"),
       progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
-      guidance: copy("review:auto.submissionReviewPresentation.standardVerifyCiIsNotMandatoryAfterThe"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusConfigurationMissingGuidance"),
       diagnosticTone: "warning",
+      refreshAudience: "none",
   },
   workflow_running: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.plugInRepositoryVerifyCiIsRunning"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepWaitingForThePluginRepositoryVerify"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusWaitingTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledAutomatically"),
       progressActorLabel: copy("review:auto.submissionReviewPresentation.verificationRunning"),
-      guidance: copy("review:auto.submissionReviewPresentation.theVerificationActuallyRunsInThePlugIn"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusWaitingGuidance"),
       diagnosticTone: "info",
+      refreshAudience: "none",
   },
   workflow_failed: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.githubActionsVerificationFailed"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepTheAuthorChecksTheLogAnd"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusCodeFailureTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAuthor"),
       progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
-      guidance: copy("review:auto.submissionReviewPresentation.pleaseOpenTheGithubActionsRunLogTo"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusCodeFailureGuidance"),
       diagnosticTone: "warning",
+      refreshAudience: "none",
+      showAuthorRepairTools: true,
       actionSteps: [
         copy("review:auto.submissionReviewPresentation.openThisActionsRunAndFindTheFirst"),
         copy("review:auto.submissionReviewPresentation.fixIssuesReportedByRuffDependencySyncOr"),
@@ -302,97 +317,86 @@ function diagnosticGuidance(): Record<string, VerificationGuidance> {
       ],
   },
   workflow_not_standard: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.actionsRunButNotMarketStandardValidation"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepAuthorAccessStandardVerificationJob"),
-      progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
-      guidance: copy("review:auto.submissionReviewPresentation.theCurrentActionsHaveBeenRunButIt"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusConfigurationUpdateTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministrator"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusConfigurationUpdateGuidance"),
       diagnosticTone: "warning",
-      actionSteps: [
-        copy("review:auto.submissionReviewPresentation.addOrReplaceMarketVerifyJobInExisting"),
-        copy("review:auto.submissionReviewPresentation.pushTheNewCommitAndWaitForThe"),
-        copy("review:auto.submissionReviewPresentation.goBackToTheOriginalApplicationAndSubmit"),
-      ],
-      showWorkflowTemplate: true,
-      refreshRequiresRevision: true,
+      refreshAudience: "none",
   },
   workflow_evidence_missing: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.standardVerificationDoesNotGenerateMarketEvidence"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepTheAuthorReconnectsAndRunsThe"),
-      progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
-      guidance: copy("review:auto.submissionReviewPresentation.actionsHaveBeenCompletedButTheEvidenceRequired"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusConfigurationUpdateTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministrator"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusConfigurationUpdateGuidance"),
       diagnosticTone: "warning",
-      actionSteps: [
-        copy("review:auto.submissionReviewPresentation.addOrVerifyMarketVerifyJobInExisting"),
-        copy("review:auto.submissionReviewPresentation.pushTheNewCommitAndConfirmThatThe"),
-        copy("review:auto.submissionReviewPresentation.goBackToTheOriginalApplicationAndSubmit"),
-      ],
-      showWorkflowTemplate: true,
-      refreshRequiresRevision: true,
+      refreshAudience: "none",
   },
   workflow_evidence_invalid: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.marketVerificationEvidenceIsInvalid"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepAuthorRegeneratesEvidenceUsingStandardWorkflow"),
-      progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
-      guidance: copy("review:auto.submissionReviewPresentation.marketHasFoundEvidenceButTheFileFormat"),
-      diagnosticTone: "warning",
-      actionSteps: [
-        copy("review:auto.submissionReviewPresentation.useTheTemplateBelowToVerifyTheMarket"),
-        copy("review:auto.submissionReviewPresentation.pushANewCommitAndLetTheStandard"),
-        copy("review:auto.submissionReviewPresentation.submitARevisionBoundToTheNewCommit"),
-      ],
-      showWorkflowTemplate: true,
-      refreshRequiresRevision: true,
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusConfigurationUpdateTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministrator"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusConfigurationUpdateGuidance"),
+      diagnosticTone: "danger",
+      refreshAudience: "none",
   },
   workflow_evidence_mismatch: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.theVerificationEvidenceDoesNotBelongToThe"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepTheAuthorRerunsTheStandardWorkflow"),
-      progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
-      guidance: copy("review:auto.submissionReviewPresentation.actionsEvidenceIsInconsistentWithTheCommitRun"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusConfigurationUpdateTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministrator"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusConfigurationUpdateGuidance"),
       diagnosticTone: "danger",
-      actionSteps: [
-        copy("review:auto.submissionReviewPresentation.confirmThatTheCommitDisplayedInThisApplication"),
-        copy("review:auto.submissionReviewPresentation.useStandardWorkflowToGenerateNewEvidenceFor"),
-        copy("review:auto.submissionReviewPresentation.returnToThisApplicationToReReadThe"),
-      ],
-      showWorkflowTemplate: true,
-      refreshRequiresRevision: true,
+      refreshAudience: "none",
   },
   github_rate_limited: {
       reviewTitle: copy("review:auto.submissionReviewPresentation.marketIsProcessingGithubVerificationStatus"),
       nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepMarketAutomaticallyRetries"),
-      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
       guidance: copy("review:auto.submissionReviewPresentation.thisIsATemporaryIssueWhenMarketReads"),
       diagnosticTone: "info",
       appendRetrySummary: true,
+      refreshAudience: "none",
   },
   github_unavailable: {
       reviewTitle: copy("review:auto.submissionReviewPresentation.marketIsProcessingGithubVerificationStatus"),
       nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepMarketAutomaticallyRetries"),
-      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
       guidance: copy("review:auto.submissionReviewPresentation.thisIsATemporaryIssueWhenMarketReads"),
       diagnosticTone: "info",
       appendRetrySummary: true,
+      refreshAudience: "none",
   },
   github_request_rejected: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.githubRepositoryAccessDenied"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepConfirmWarehouseAccessStatus"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusRepositoryAccessTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAuthor"),
       progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresConfirmationOfWarehouseAccess"),
-      guidance: copy("review:auto.submissionReviewPresentation.pleaseConfirmThatTheWarehouseIsAccessibleAnd"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusRepositoryAccessGuidance"),
       diagnosticTone: "danger",
+      refreshAudience: "author",
   },
   review_persistence_failed: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.marketFailedToSaveVerificationResults"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepMarketAdministratorProcessing"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusMarketFailureTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministrator"),
       progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
-      guidance: copy("review:auto.submissionReviewPresentation.githubVerificationHasReturnedButMarketFailedTo"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusMarketFailureGuidance"),
       diagnosticTone: "danger",
+      refreshAudience: "reviewer",
   },
   verification_error: {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.githubVerificationStatusAbnormal"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepMarketAdministratorProcessing"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusMarketFailureTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministrator"),
       progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
-      guidance: copy("review:auto.submissionReviewPresentation.theMarketFailedToReadTheCredibleVerification"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusMarketFailureGuidance"),
       diagnosticTone: "danger",
+      refreshAudience: "reviewer",
+  },
+  review_evidence_conflict: {
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusMarketFailureTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministrator"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusMarketFailureGuidance"),
+      diagnosticTone: "danger",
+      refreshAudience: "none",
   },
   };
   diagnosticGuidanceCache = { locale, value };
@@ -400,23 +404,44 @@ function diagnosticGuidance(): Record<string, VerificationGuidance> {
 }
 
 function verificationGuidance(check: VerificationCheckPresentationInput): VerificationGuidance {
+  const isActive = check.execution_state === "queued"
+    || check.execution_state === "running";
   if (
-    check.diagnostic_code === "workflow_not_run"
-    && (check.execution_state === "queued" || check.execution_state === "running")
+    (check.diagnostic_code === "github_rate_limited"
+      || check.diagnostic_code === "github_unavailable")
+    && check.execution_state === "idle"
   ) {
     return {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.waitingForWarehouseVerificationStatus"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepWaitForMarketToFinishReading"),
-      progressActorLabel: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
-      guidance: copy("review:auto.submissionReviewPresentation.theMarketIsWaitingForTheOptionalVerify"),
-      diagnosticTone: "info",
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusMarketFailureTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministrator"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusMarketFailureGuidance"),
+      diagnosticTone: "danger",
+      refreshAudience: "reviewer",
     };
   }
-  if (check.diagnostic_code) {
-    const guidance = diagnosticGuidance()[check.diagnostic_code];
-    if (guidance) return guidance;
+  if (
+    check.diagnostic_code === "workflow_not_run"
+    && isActive
+  ) {
+    return {
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusWaitingTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledAutomatically"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusWaitingGuidance"),
+      diagnosticTone: "info",
+      refreshAudience: "none",
+    };
   }
-  if (check.execution_state === "queued" || check.execution_state === "running") {
+  if (
+    isActive
+    && check.diagnostic_code
+    && activeDiagnosticGuidanceCodes.has(check.diagnostic_code)
+  ) {
+    const activeGuidance = diagnosticGuidance()[check.diagnostic_code];
+    if (activeGuidance) return activeGuidance;
+  }
+  if (isActive) {
     const previousConclusion = verificationConclusionLabel(check.conclusion);
     if (previousConclusion) {
       return {
@@ -425,6 +450,7 @@ function verificationGuidance(check: VerificationCheckPresentationInput): Verifi
         progressActorLabel: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
         guidance: copy("review:auto.submissionReviewPresentation.marketIsReReadingTheCurrentCommitThe2", { value1: previousConclusion }),
         diagnosticTone: "info",
+        refreshAudience: "none",
       };
     }
     return {
@@ -433,31 +459,59 @@ function verificationGuidance(check: VerificationCheckPresentationInput): Verifi
       progressActorLabel: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
       guidance: copy("review:auto.submissionReviewPresentation.theMarketIsReadingTheGithubActionsVerification"),
       diagnosticTone: "info",
+      refreshAudience: "none",
     };
+  }
+  if (check.diagnostic_code) {
+    const guidance = diagnosticGuidance()[check.diagnostic_code];
+    if (guidance) return guidance;
   }
   if (check.conclusion === "passed") {
     return {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.githubActionsVerificationPassed"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepWaitForTheReviewer"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusPassedTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByReviewer"),
       progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
-      guidance: copy("review:auto.submissionReviewPresentation.theGithubActionsVerificationEvidenceOfTheCurrent"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusPassedGuidance"),
       diagnosticTone: "info",
+      refreshAudience: "none",
+    };
+  }
+  if (check.conclusion === "waived") {
+    return {
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusWaivedTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByReviewer"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusWaivedGuidance"),
+      diagnosticTone: "warning",
+      refreshAudience: "none",
     };
   }
   if (check.conclusion === "failed") {
     return {
-      reviewTitle: copy("review:auto.submissionReviewPresentation.githubActionsVerificationFailed"),
-      nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepAuthorFixesValidationIssues"),
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusCodeFailureTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAuthor"),
       progressActorLabel: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
-      guidance: copy("review:auto.submissionReviewPresentation.pleaseFixThePlugInBasedOnThe"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusCodeFailureGuidance"),
       diagnosticTone: "warning",
+      refreshAudience: "none",
+      showAuthorRepairTools: true,
+    };
+  }
+  if (check.conclusion === "error" || check.conclusion === "stale") {
+    return {
+      reviewTitle: copy("review:auto.submissionReviewPresentation.statusMarketFailureTitle"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministrator"),
+      progressActorLabel: copy("review:auto.submissionReviewPresentation.requiresMarketProcessing"),
+      guidance: copy("review:auto.submissionReviewPresentation.statusMarketFailureGuidance"),
+      diagnosticTone: "danger",
+      refreshAudience: "reviewer",
     };
   }
   return {
-    reviewTitle: copy("review:auto.submissionReviewPresentation.waitingForGithubActionsVerification"),
-    nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepReadTheWarehouseVerificationStatus"),
-    progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForVerificationStatus"),
-    guidance: copy("review:auto.submissionReviewPresentation.marketWillReadTheGithubActionsVerificationEvidence"),
+    reviewTitle: copy("review:auto.submissionReviewPresentation.statusNotReadTitle"),
+    nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministratorOrReviewer"),
+    progressActorLabel: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
+    guidance: copy("review:auto.submissionReviewPresentation.statusNotReadGuidance"),
     diagnosticTone: "info",
   };
 }
@@ -472,16 +526,6 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
   const currentConclusion = verificationConclusionLabel(check.conclusion);
   const attemptCount = check.attempt_count ?? 0;
   const maxAttempts = check.max_attempts ?? 0;
-  const workflowDiscoverySummary = check.diagnostic_code === "workflow_not_run"
-    && check.execution_state === "queued"
-    && check.next_retry_at
-    && attemptCount
-    ? copy("review:auto.submissionReviewPresentation.waitingForOptionalVerifyCiValueValueTimes", { value1: attemptCount, value2: maxAttempts, value3: retryTimeLabel(check.next_retry_at) })
-    : check.diagnostic_code === "workflow_not_run"
-      && check.execution_state === "running"
-      && attemptCount
-      ? copy("review:auto.submissionReviewPresentation.theValueValueStatusReadingIsInProgress", { value1: attemptCount, value2: maxAttempts })
-      : null;
   const retrySummary = check.execution_state === "queued" && check.next_retry_at && attemptCount
     ? copy("review:auto.submissionReviewPresentation.thePlatformWillAutomaticallyRetryInValueAnd", { value1: retryTimeLabel(check.next_retry_at), value2: attemptCount, value3: maxAttempts })
     : check.execution_state === "running" && attemptCount > 1
@@ -518,14 +562,6 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
   const recheckSummary = previousConclusion
     ? copy("review:auto.submissionReviewPresentation.marketIsRereadingTheGithubActionsValidationStatus", { value1: previousConclusion })
     : null;
-  const diagnosticSummary = check.diagnostic_message
-    ? workflowDiscoverySummary
-      ? [check.diagnostic_message, workflowDiscoverySummary].join("；")
-      : guidance.appendRetrySummary
-      ? [check.diagnostic_message, retrySummary].filter(Boolean).join("；")
-      : check.diagnostic_message
-    : workflowDiscoverySummary ?? retrySummary;
-
   return {
     label: check.check_id === "plugin.verify" ? copy("review:auto.reviewTimelinePresentation.githubActionsVerification") : copy("review:auto.submissionReviewPresentation.automaticCheck"),
     executionLabel,
@@ -536,17 +572,27 @@ export function presentVerificationCheck(check: VerificationCheckPresentationInp
     progressActorLabel: guidance.progressActorLabel,
     guidance: guidance.guidance,
     actionSteps: guidance.actionSteps ?? [],
-    workflowTemplate: guidance.showWorkflowTemplate
-      ? standardVerifyWorkflow(check.plugin_id)
-      : null,
-    refreshRequiresRevision: guidance.refreshRequiresRevision ?? false,
-    findingSummary: verificationRequiresRevision(check.diagnostic_code)
-      ? copy("review:auto.submissionReviewPresentation.verificationContractExceptionNotCodeScanFailure")
-      : copy("review:auto.submissionReviewPresentation.valueFound", { value1: check.finding_count }),
+    refreshAudience: guidance.refreshAudience ?? "reviewer",
+    showAuthorRepairTools: guidance.showAuthorRepairTools ?? false,
+    technicalMessage: check.diagnostic_message ?? null,
+    findingSummary: check.finding_count > 0
+      ? copy("review:auto.submissionReviewPresentation.valueFound", { value1: check.finding_count })
+      : copy("review:auto.submissionReviewPresentation.noCodeProblemsReported"),
     diagnosticTone: guidance.diagnosticTone,
-    refreshLabel: check.conclusion == null ? copy("review:auto.submissionReviewPresentation.readVerificationStatus") : copy("review:auto.submissionReviewPresentation.rereadVerificationStatus"),
-    summary: diagnosticSummary ?? (isActive
-      ? recheckSummary ?? copy("review:auto.submissionReviewPresentation.theMarketIsReadingTheGithubActionsVerification")
+    refreshLabel: guidance.refreshAudience === "reviewer"
+      ? copy("review:auto.submissionReviewPresentation.retryProcessing")
+      : check.conclusion == null
+        ? copy("review:auto.submissionReviewPresentation.readVerificationStatus")
+        : copy("review:auto.submissionReviewPresentation.rereadVerificationStatus"),
+    summary: check.diagnostic_code
+      ? [guidance.guidance, guidance.appendRetrySummary ? retrySummary : null]
+          .filter(Boolean)
+          .join(" ")
+      : (isActive
+      ? [
+          recheckSummary ?? copy("review:auto.submissionReviewPresentation.theMarketIsReadingTheGithubActionsVerification"),
+          retrySummary,
+        ].filter(Boolean).join(" ")
       : check.conclusion === "failed"
         ? copy("review:auto.submissionReviewPresentation.foundValueIssuesPleaseCheckTheDetailsBelow", { value1: check.finding_count })
         : check.conclusion === "error" || check.conclusion === "stale"

@@ -63,6 +63,7 @@ from app.services.review_approval_policy import (
 )
 from app.services.review_check_matrix import (
     EVIDENCE_CONTRACT_DIAGNOSTICS,
+    is_author_action_diagnostic,
     ReviewCheckMatrixService,
     review_check_matrix_service,
 )
@@ -1448,17 +1449,32 @@ class SubmissionReviewService:
                 description=tr("review_progress.degraded.description"),
                 automated_check=summary,
             )
-        if any(
-            row.required
-            and row.conclusion
-            in {ReviewCheckConclusion.ERROR, ReviewCheckConclusion.STALE}
-            for row in checks
-        ):
+        error_check = next(
+            (
+                row
+                for row in checks
+                if row.required
+                and row.conclusion
+                in {ReviewCheckConclusion.ERROR, ReviewCheckConclusion.STALE}
+            ),
+            None,
+        )
+        if error_check is not None:
+            if is_author_action_diagnostic(error_check.diagnostic_code):
+                return ReviewProgress(
+                    phase="author_action",
+                    next_actor="author",
+                    title=tr("review_progress.system_error.title"),
+                    description=tr("review_progress.system_error.description"),
+                    diagnostic_code=error_check.diagnostic_code,
+                    automated_check=summary,
+                )
             return ReviewProgress(
                 phase="system_attention",
                 next_actor="reviewer",
                 title=tr("review_progress.system_error.title"),
                 description=tr("review_progress.system_error.description"),
+                diagnostic_code=error_check.diagnostic_code,
                 automated_check=summary,
             )
         failed_check = next(
@@ -1472,13 +1488,10 @@ class SubmissionReviewService:
         if failed_check is not None:
             if failed_check.diagnostic_code in EVIDENCE_CONTRACT_DIAGNOSTICS:
                 return ReviewProgress(
-                    phase="author_action",
-                    next_actor="author",
+                    phase="system_attention",
+                    next_actor="reviewer",
                     title=tr("review_progress.evidence_incomplete.title"),
-                    description=(
-                        failed_check.diagnostic_message
-                        or tr("review_progress.evidence_incomplete.description")
-                    ),
+                    description=tr("review_progress.evidence_incomplete.description"),
                     diagnostic_code=failed_check.diagnostic_code,
                     automated_check=summary,
                 )

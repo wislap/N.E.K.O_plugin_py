@@ -84,11 +84,7 @@ function findingLabel(count: number) {
   return count > 0 ? copy("admin:auto.reviewWorkspacePresentation.valueFound", { value1: count }) : null;
 }
 
-function diagnosticProgress(
-  checks: readonly MatrixCheckSummary[],
-): ReviewProgressPresentation | null {
-  const check = checks.find((candidate) => candidate.diagnostic_code);
-  if (!check?.diagnostic_code) return null;
+function checkProgress(check: MatrixCheckSummary): ReviewProgressPresentation {
   const presentation = presentVerificationCheck({
     check_id: check.check_id ?? "plugin.verify",
     execution_state: check.execution_state,
@@ -99,11 +95,31 @@ function diagnosticProgress(
   });
   return {
     title: presentation.reviewTitle,
-    description: `${presentation.summary} ${presentation.guidance}`,
+    description: presentation.guidance,
     nextActorLabel: presentation.nextActorLabel,
-    tone: presentation.diagnosticTone,
-    actionLabel: null,
+    tone: check.diagnostic_code
+      ? presentation.diagnosticTone
+      : presentation.tone,
+    actionLabel: presentation.refreshAudience === "reviewer"
+      ? presentation.refreshLabel
+      : null,
     findingLabel: findingLabel(check.finding_count),
+  };
+}
+
+function diagnosticProgress(
+  checks: readonly MatrixCheckSummary[],
+): ReviewProgressPresentation | null {
+  const check = checks.find((candidate) => candidate.diagnostic_code);
+  return check?.diagnostic_code ? checkProgress(check) : null;
+}
+
+function withStartReviewAction(
+  presentation: ReviewProgressPresentation,
+): ReviewProgressPresentation {
+  return {
+    ...presentation,
+    actionLabel: copy("admin:auto.reviewWorkspace.takeOverManualReview"),
   };
 }
 
@@ -117,67 +133,36 @@ function presentProgress(
     || progress.phase === "degraded_review"
     ? diagnosticProgress(checks)
     : null;
-  if (diagnostic) return diagnostic;
+  if (diagnostic) {
+    return progress.phase === "degraded_review"
+      ? withStartReviewAction(diagnostic)
+      : diagnostic;
+  }
   const finding = findingLabel(progress.automated_check?.finding_count ?? 0);
-  if (progress.phase === "checking") {
-    return {
-      title: copy("admin:auto.reviewWorkspacePresentation.readingGithubVerificationStatus"),
-      description: copy("admin:auto.reviewWorkspacePresentation.theMarketIsReadingTheGithubActionsVerification"),
-      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepWaitForGithubVerificationStatus"),
-      tone: "info",
-      actionLabel: null,
-      findingLabel: finding,
-    };
-  }
-  if (progress.phase === "author_action") {
-    return {
-      title: copy("admin:auto.reviewWorkspacePresentation.githubActionsVerificationFailed"),
-      description: copy("admin:auto.reviewWorkspacePresentation.theGithubActionsVerificationOfThePlugIn"),
-      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepWaitingForTheAuthorToFix"),
-      tone: "warning",
-      actionLabel: null,
-      findingLabel: finding,
-    };
-  }
-  if (progress.phase === "system_attention") {
-    if (progress.automated_check?.conclusion == null) {
-      return {
-        title: copy("admin:auto.reviewApprovalPresentation.waitingToReadWarehouseVerificationStatus"),
-        description: copy("admin:auto.reviewWorkspacePresentation.standardVerifyCiIsAnOptionalEnhancementPlease"),
-        nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepReadTheCurrentCommitVerificationStatus"),
-        tone: "neutral",
-        actionLabel: copy("admin:auto.reviewCheckPresentation.readVerificationStatus"),
-        findingLabel: finding,
-      };
-    }
-    return {
-      title: copy("admin:auto.reviewWorkspacePresentation.githubVerificationStatusAbnormal"),
-      description: copy("admin:auto.reviewWorkspacePresentation.marketFailedToReadTheTrustedGithubActions"),
-      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepAdministratorProcessing"),
-      tone: "danger",
-      actionLabel: copy("admin:auto.reviewCheckPresentation.rereadVerificationStatus"),
-      findingLabel: finding,
-    };
-  }
-  if (progress.phase === "awaiting_human") {
-    return {
-      title: copy("admin:auto.reviewWorkspacePresentation.githubActionsVerificationPassed"),
-      description: copy("admin:auto.reviewWorkspacePresentation.theGithubActionsVerificationOfTheCurrentCommit"),
-      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepManualReviewCanBeTakenOver"),
-      tone: "success",
-      actionLabel: null,
-      findingLabel: finding,
-    };
-  }
   if (progress.phase === "degraded_review") {
-    return {
-      title: copy("admin:auto.reviewWorkspacePresentation.notAutomaticallyVerifiedManualReview"),
-      description: progress.description,
-      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepManualVerificationByAuditor"),
+    return withStartReviewAction({
+      title: copy("review:auto.submissionReviewPresentation.statusConfigurationMissingTitle"),
+      description: copy("review:auto.submissionReviewPresentation.statusConfigurationMissingGuidance"),
+      nextActorLabel: copy("review:auto.submissionReviewPresentation.handledByAdministratorOrReviewer"),
       tone: "warning",
       actionLabel: null,
       findingLabel: finding,
-    };
+    });
+  }
+  if (
+    progress.automated_check
+    && ["checking", "author_action", "system_attention", "awaiting_human"].includes(progress.phase)
+  ) {
+    const presentation = checkProgress({
+      check_id: "plugin.verify",
+      execution_state: progress.automated_check.execution_state,
+      conclusion: progress.automated_check.conclusion,
+      finding_count: progress.automated_check.finding_count,
+      diagnostic_code: progress.diagnostic_code,
+    });
+    return progress.phase === "awaiting_human"
+      ? withStartReviewAction(presentation)
+      : presentation;
   }
   if (progress.phase === "human_review") {
     return {
@@ -203,44 +188,23 @@ function fallbackProgress(checks: readonly MatrixCheckSummary[]): ReviewProgress
   const findingCount = checks.reduce((total, check) => total + check.finding_count, 0);
   const finding = findingLabel(findingCount);
   if (checks.some((check) => check.execution_state === "queued" || check.execution_state === "running")) {
-    return {
-      title: copy("admin:auto.reviewWorkspacePresentation.readingGithubVerificationStatus"),
-      description: copy("admin:auto.reviewWorkspacePresentation.theMarketIsReadingTheGithubActionsEvidence"),
-      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepWaitForVerificationStatusUpdate"),
-      tone: "info",
-      actionLabel: null,
-      findingLabel: finding,
-    };
+    return checkProgress(checks.find(
+      (check) => check.execution_state === "queued" || check.execution_state === "running",
+    )!);
   }
   if (checks.some((check) => check.conclusion === "error" || check.conclusion === "stale")) {
-    return {
-      title: copy("admin:auto.reviewWorkspacePresentation.githubVerificationStatusReadingException"),
-      description: copy("admin:auto.reviewWorkspacePresentation.marketFailedToReadTheTrustedVerificationConclusion"),
-      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepAdministratorProcessing"),
-      tone: "danger",
-      actionLabel: copy("admin:auto.reviewCheckPresentation.rereadVerificationStatus"),
-      findingLabel: finding,
-    };
+    return checkProgress(checks.find(
+      (check) => check.conclusion === "error" || check.conclusion === "stale",
+    )!);
   }
   if (checks.some((check) => check.conclusion === "failed")) {
-    return {
-      title: copy("admin:auto.reviewWorkspacePresentation.githubActionsVerificationFailed"),
-      description: copy("admin:auto.reviewWorkspacePresentation.foundValueIssuesWaitForTheAuthorTo", { value1: findingCount }),
-      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepWaitingForTheAuthorToFix"),
-      tone: "warning",
-      actionLabel: null,
-      findingLabel: finding,
-    };
+    return checkProgress({
+      ...checks.find((check) => check.conclusion === "failed")!,
+      finding_count: findingCount,
+    });
   }
   if (checks.length > 0 && checks.every((check) => check.conclusion === "passed" || check.conclusion === "waived")) {
-    return {
-      title: copy("admin:auto.reviewWorkspacePresentation.githubActionsVerificationCompleted"),
-      description: copy("admin:auto.reviewWorkspacePresentation.theCurrentSnapshotCanEnterManualReview"),
-      nextActorLabel: copy("admin:auto.reviewWorkspacePresentation.nextStepManualReviewCanBeTakenOver"),
-      tone: "success",
-      actionLabel: null,
-      findingLabel: finding,
-    };
+    return withStartReviewAction(checkProgress(checks[0]!));
   }
   return {
     title: copy("admin:auto.reviewApprovalPresentation.waitingToReadWarehouseVerificationStatus"),

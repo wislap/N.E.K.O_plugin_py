@@ -18,14 +18,12 @@ export function ReviewCheckMatrixPanel({
   isLoading,
   isError,
   pendingCheckId,
-  pluginId,
   onRun
 }: {
   matrix?: ReviewCheckMatrix;
   isLoading: boolean;
   isError: boolean;
   pendingCheckId: string | null;
-  pluginId?: string | null;
   onRun: (checkId: string) => void;
 }) {
   return (
@@ -55,12 +53,11 @@ export function ReviewCheckMatrixPanel({
             conclusion,
           } = reviewCheckBadgePresentation({
             ...check,
-            plugin_id: pluginId ?? undefined,
           });
           const action = reviewCheckAction(
             check.execution_state,
             check.conclusion,
-            diagnostic.refreshRequiresRevision,
+            diagnostic.refreshAudience,
           );
           const optionalVerification = check.check_id === "plugin.verify";
           const pending = pendingCheckId === check.check_id;
@@ -92,7 +89,8 @@ export function ReviewCheckMatrixPanel({
                       : ""}
                 </div>
                 <div className="mt-2 rounded-md border border-slate-500/20 bg-slate-500/5 p-2 text-sm">
-                  <div>{diagnostic.summary}</div>
+                  <div className="font-medium">{diagnostic.reviewTitle}</div>
+                  <div className="mt-1 text-sm text-muted-foreground">{diagnostic.guidance}</div>
                   <div className="mt-1 text-xs font-medium">{diagnostic.nextActorLabel}</div>
                   <VerificationDiagnosticGuide
                     presentation={diagnostic}
@@ -134,21 +132,23 @@ export function ReviewCheckMatrixPanel({
                   {copy("admin:auto.reviewCheckMatrixPanel.inConclusion")}{conclusion.label}
                 </Badge>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pending || action.disabled}
-                onClick={() => onRun(check.check_id)}
-              >
-                {pending || check.execution_state === "running" ? (
-                  <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-                ) : check.conclusion == null ? (
-                  <Play className="mr-2 h-4 w-4" />
-                ) : (
-                  <RotateCcw className="mr-2 h-4 w-4" />
-                )}
-                {pending ? copy("admin:auto.reviewCheckMatrixPanel.joiningTheQueue") : action.label}
-              </Button>
+              {action && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pending || action.disabled}
+                  onClick={() => onRun(check.check_id)}
+                >
+                  {pending ? (
+                    <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
+                  ) : check.conclusion == null ? (
+                    <Play className="mr-2 h-4 w-4" />
+                  ) : (
+                    <RotateCcw className="mr-2 h-4 w-4" />
+                  )}
+                  {pending ? copy("admin:auto.reviewCheckMatrixPanel.joiningTheQueue") : action.label}
+                </Button>
+              )}
             </div>
           );
         })}

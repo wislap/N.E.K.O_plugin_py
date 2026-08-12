@@ -66,16 +66,13 @@ export function reviewCheckBadgePresentation(
 export function reviewCheckAction(
   executionState: ReviewCheckExecutionState,
   conclusion: ReviewCheckConclusion | null,
-  refreshRequiresRevision = false,
+  refreshAudience: "none" | "author" | "reviewer" = "reviewer",
 ) {
-  if (executionState === "queued") return { label: copy("admin:auto.reviewCheckPresentation.waitingForReadingResults"), disabled: true };
-  if (executionState === "running") return { label: copy("admin:auto.reviewCheckPresentation.readingResults"), disabled: true };
-  if (refreshRequiresRevision) {
-    return { label: copy("admin:auto.reviewCheckPresentation.waitingForTheAuthorToSubmitANew"), disabled: true };
-  }
+  if (executionState === "queued" || executionState === "running") return null;
+  if (refreshAudience !== "reviewer") return null;
   return conclusion == null
     ? { label: copy("admin:auto.reviewCheckPresentation.readVerificationStatus"), disabled: false }
-    : { label: copy("admin:auto.reviewCheckPresentation.rereadVerificationStatus"), disabled: false };
+    : { label: copy("review:auto.submissionReviewPresentation.retryProcessing"), disabled: false };
 }
 
 type ReviewCheckRetryState = {

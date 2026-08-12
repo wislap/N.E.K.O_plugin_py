@@ -54,6 +54,15 @@ EVIDENCE_CONTRACT_DIAGNOSTICS = frozenset({
     "workflow_evidence_mismatch",
 })
 
+AUTHOR_ACTION_DIAGNOSTICS = frozenset({
+    "github_request_rejected",
+    "workflow_failed",
+})
+
+
+def is_author_action_diagnostic(diagnostic_code: str | None) -> bool:
+    return diagnostic_code in AUTHOR_ACTION_DIAGNOSTICS
+
 
 @dataclass(frozen=True)
 class _CheckCandidate:

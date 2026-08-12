@@ -28,6 +28,7 @@ from app.services.review_finding_diff_service import (
     ReviewFindingDiffService,
     review_finding_diff_service,
 )
+from app.services.review_check_matrix import is_author_action_diagnostic
 from app.services.review_timeline_service import ReviewTimelineService, review_timeline_service
 
 
@@ -214,7 +215,17 @@ class SubmissionWorkspaceService:
             for check in checks
         )
         automatic_author_action_count = sum(
-            check.required and check.conclusion == ReviewCheckConclusion.FAILED
+            check.required
+            and (
+                (
+                    check.conclusion == ReviewCheckConclusion.FAILED
+                    and is_author_action_diagnostic(check.diagnostic_code)
+                )
+                or (
+                    check.conclusion == ReviewCheckConclusion.ERROR
+                    and is_author_action_diagnostic(check.diagnostic_code)
+                )
+            )
             for check in checks
         )
         unresolved_feedback_count = sum(not item.is_resolved for item in feedback)

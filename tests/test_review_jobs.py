@@ -727,7 +727,7 @@ async def test_final_check_failure_notifies_author_and_infrastructure_failure_no
     assert "插件自动检查已通过" not in owner_titles
 
 
-async def test_verification_contract_failure_notification_does_not_claim_code_failed(
+async def test_verification_contract_failure_informs_author_and_assigned_reviewer(
     client: AsyncClient,
     db_session: AsyncSession,
 ):
@@ -742,6 +742,18 @@ async def test_verification_contract_failure_notification_does_not_claim_code_fa
         slug="contract_notice",
         commit_sha="6" * 40,
     )
+    reviewer = await create_test_user(
+        db_session,
+        "contract_notice_reviewer",
+        "contract-notice-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submission_id}/start",
+        headers=auth(reviewer.username),
+        json={"note": "Take responsibility for this review."},
+    )
+    assert started.status_code == 200
 
     await ReviewNotificationService().automated_check_finished(
         db_session,
@@ -753,13 +765,32 @@ async def test_verification_contract_failure_notification_does_not_claim_code_fa
     )
     await db_session.commit()
 
-    notification = await db_session.scalar(
-        select(Notification).where(Notification.user_id == owner.id)
+    author_notification = await db_session.scalar(
+        select(Notification).where(
+            Notification.user_id == owner.id,
+            Notification.title == "自动检查配置需要更新",
+        )
     )
-    assert notification is not None
-    assert notification.title == "插件标准验证接入不完整"
-    assert "接入标准 Workflow" in notification.content
-    assert "代码未通过" not in notification.content
+    reviewer_notification = await db_session.scalar(
+        select(Notification).where(
+            Notification.user_id == reviewer.id,
+            Notification.title == "自动检查配置需要审核员处理",
+        )
+    )
+    assert author_notification is not None
+    assert author_notification.title == "自动检查配置需要更新"
+    assert author_notification.content == (
+        "当前自动检查方式不能用于插件审核。管理员会协助处理；"
+        "你暂时不用修改代码或重复提交。"
+    )
+    assert author_notification.target_url == f"/my/plugins?submission={submission_id}"
+    assert reviewer_notification is not None
+    assert reviewer_notification.content == (
+        "你负责的投稿出现了自动检查配置或证据问题，请在审核工作区查看。"
+    )
+    assert reviewer_notification.target_url == (
+        f"/admin/review/workspace?submission={submission_id}"
+    )
 
 
 async def test_expired_job_lease_can_be_reclaimed_without_accepting_stale_results(

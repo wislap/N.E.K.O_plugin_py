@@ -75,9 +75,9 @@ test("queue rows make the author, wait time, findings, and next owner visible", 
   });
 
   assert.deepEqual(presentation, {
-    title: "GitHub Actions 验证未通过",
-    description: "插件仓库的 GitHub Actions 验证未通过；等待作者修复并提交新 commit 后更新申请快照。",
-    nextActorLabel: "下一步：等待作者修复 · 可接手查看",
+    title: "插件检查发现问题",
+    description: "自动检查发现了具体问题。请查看问题列表，修复后提交新版本。",
+    nextActorLabel: "需要作者处理",
     tone: "warning",
     actionLabel: null,
     findingLabel: "2 项发现",
@@ -102,11 +102,11 @@ test("system failures offer an explicit rerun action", () => {
       },
     },
   }), {
-    title: "GitHub 验证状态异常",
-    description: "Market 未能读取当前 commit 的可信 GitHub Actions 验证结论；请查看检查矩阵诊断后重新读取状态。",
-    nextActorLabel: "下一步：管理员处理",
+    title: "系统读取检查结果失败",
+    description: "这是 Market 的处理异常，不代表插件代码有问题。作者暂时无需修改或重新提交。",
+    nextActorLabel: "由管理员协助处理",
     tone: "danger",
-    actionLabel: "重新读取验证状态",
+    actionLabel: "重新处理",
     findingLabel: null,
   });
 });
@@ -127,11 +127,11 @@ test("an idle system-attention application offers an evidence status read", () =
   });
 
   assert.equal(presentation.actionLabel, "读取验证状态");
-  assert.equal(presentation.title, "等待读取仓库验证状态");
-  assert.equal(presentation.nextActorLabel, "下一步：读取当前 commit 验证状态");
+  assert.equal(presentation.title, "尚未获取自动检查状态");
+  assert.equal(presentation.nextActorLabel, "由管理员协助，或由审核员继续人工审核");
   assert.equal(
     presentation.description,
-    "标准 Verify CI 是可选增强；请读取当前 commit 的验证状态，无运行结果时将降级为人工审核。",
+    "当前版本还没有检查结果。审核员可以读取状态；如果仓库未配置自动检查，可以继续人工审核。",
   );
 });
 
@@ -165,13 +165,13 @@ test("admin progress describes reading repository evidence instead of running ch
 
   assert.equal(
     checking.description,
-    "Market 正在读取当前 commit 的 GitHub Actions 验证证据，你暂时无需操作。",
+    "Market 正在读取当前 commit 的 GitHub Actions 验证状态，你暂时无需操作。",
   );
   assert.equal(
     passed.description,
-    "当前 commit 的 GitHub Actions 验证已通过，可以进入人工审核。",
+    "当前版本已通过自动检查，正在等待审核员开始人工审核。",
   );
-  assert.doesNotMatch(`${checking.description} ${passed.description}`, /系统正在检查|自动检查/);
+  assert.doesNotMatch(`${checking.description} ${passed.description}`, /系统正在检查/);
 });
 
 test("missing optional workflow degrades to manual review", () => {
@@ -197,10 +197,10 @@ test("missing optional workflow degrades to manual review", () => {
     }],
   });
 
-  assert.equal(presentation.title, "未接入标准 GitHub Actions");
-  assert.equal(presentation.nextActorLabel, "下一步：审核员人工审核");
-  assert.match(presentation.description, /降级为人工审核/);
-  assert.equal(presentation.actionLabel, null);
+  assert.equal(presentation.title, "需要配置自动检查");
+  assert.equal(presentation.nextActorLabel, "由管理员协助，或由审核员继续人工审核");
+  assert.match(presentation.description, /管理员会协助配置/);
+  assert.equal(presentation.actionLabel, "接手人工审核");
 });
 
 test("queue progress keeps degraded review visible before matrix details load", () => {
@@ -218,9 +218,80 @@ test("queue progress keeps degraded review visible before matrix details load", 
     },
   });
 
-  assert.equal(presentation.title, "未自动验证 · 人工审核");
-  assert.equal(presentation.nextActorLabel, "下一步：审核员人工核对");
-  assert.match(presentation.description, /没有 GitHub Actions 验证背书/);
+  assert.equal(presentation.title, "需要配置自动检查");
+  assert.equal(presentation.nextActorLabel, "由管理员协助，或由审核员继续人工审核");
+  assert.match(presentation.description, /作者暂时不用重复提交/);
+});
+
+test("queue progress keeps configuration responsibility with reviewers before matrix details load", () => {
+  const presentation = reviewProgressPresentation({
+    progress: {
+      phase: "system_attention",
+      next_actor: "reviewer",
+      title: "标准验证接入不完整",
+      description: "Workflow 没有调用标准验证器。",
+      diagnostic_code: "workflow_not_standard",
+      automated_check: {
+        execution_state: "idle",
+        conclusion: "failed",
+        finding_count: 0,
+      },
+    },
+  });
+
+  assert.equal(presentation.title, "自动检查配置需要更新");
+  assert.equal(presentation.nextActorLabel, "由管理员协助处理");
+  assert.match(presentation.description, /作者暂时不用修改代码或重复提交/);
+});
+
+test("dangerous diagnostics keep their severity in the reviewer workspace", () => {
+  const presentation = reviewProgressPresentation({
+    progress: {
+      phase: "system_attention",
+      next_actor: "reviewer",
+      title: "自动检查配置需要更新",
+      description: "证据与当前 commit 不匹配。",
+      diagnostic_code: "workflow_evidence_mismatch",
+      automated_check: {
+        execution_state: "idle",
+        conclusion: "failed",
+        finding_count: 0,
+      },
+    },
+    matrixChecks: [{
+      check_id: "plugin.verify",
+      execution_state: "idle",
+      conclusion: "failed",
+      finding_count: 0,
+      diagnostic_code: "workflow_evidence_mismatch",
+      diagnostic_message: "Market 验证证据与当前 commit 不匹配",
+    }],
+  });
+
+  assert.equal(presentation.tone, "danger");
+
+  const invalidEvidence = reviewProgressPresentation({
+    progress: {
+      phase: "system_attention",
+      next_actor: "reviewer",
+      title: "自动检查配置需要更新",
+      description: "证据文件无效或损坏。",
+      diagnostic_code: "workflow_evidence_invalid",
+      automated_check: {
+        execution_state: "idle",
+        conclusion: "failed",
+        finding_count: 0,
+      },
+    },
+    matrixChecks: [{
+      check_id: "plugin.verify",
+      execution_state: "idle",
+      conclusion: "failed",
+      finding_count: 0,
+      diagnostic_code: "workflow_evidence_invalid",
+    }],
+  });
+  assert.equal(invalidEvidence.tone, "danger");
 });
 
 test("selected detail falls back to the existing check matrix while progress is unavailable", () => {
@@ -231,9 +302,9 @@ test("selected detail falls back to the existing check matrix while progress is 
       finding_count: 10,
     }],
   }), {
-    title: "GitHub Actions 验证未通过",
-    description: "发现 10 项问题。等待作者修复后提交新版本，也可以先接手查看详情。",
-    nextActorLabel: "下一步：等待作者修复 · 可接手查看",
+    title: "插件检查发现问题",
+    description: "自动检查发现了具体问题。请查看问题列表，修复后提交新版本。",
+    nextActorLabel: "需要作者处理",
     tone: "warning",
     actionLabel: null,
     findingLabel: "10 项发现",
@@ -241,7 +312,7 @@ test("selected detail falls back to the existing check matrix while progress is 
 });
 
 test("passed checks clearly hand the application to a human reviewer", () => {
-  assert.equal(reviewProgressPresentation({
+  const presentation = reviewProgressPresentation({
     progress: {
       phase: "awaiting_human",
       next_actor: "reviewer",
@@ -253,7 +324,10 @@ test("passed checks clearly hand the application to a human reviewer", () => {
         finding_count: 0,
       },
     },
-  }).nextActorLabel, "下一步：可接手人工审核");
+  });
+  assert.equal(presentation.nextActorLabel, "等待审核员处理");
+  assert.equal(presentation.actionLabel, "接手人工审核");
+  assert.equal(presentation.tone, "success");
 });
 
 test("final application state is not replaced by a historical verification diagnostic", () => {

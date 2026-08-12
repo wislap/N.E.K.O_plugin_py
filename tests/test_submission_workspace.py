@@ -140,6 +140,73 @@ async def test_author_workspace_exposes_the_evidence_contract_diagnostic(
     assert check["conclusion"] == "failed"
     assert check["diagnostic_code"] == "workflow_not_standard"
     assert check["finding_count"] == 0
+    assert workspace["overview"]["automatic_action_count"] == 0
+
+
+@pytest.mark.parametrize(
+    "diagnostic_code",
+    [
+        "workflow_missing",
+        "workflow_disabled",
+        "workflow_not_run",
+        "workflow_not_standard",
+        "workflow_evidence_missing",
+        "workflow_evidence_invalid",
+        "workflow_evidence_mismatch",
+    ],
+)
+async def test_platform_owned_check_failure_stays_out_of_author_todos(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    diagnostic_code: str,
+):
+    owner = await create_test_user(
+        db_session,
+        "workspace_contract_feedback_owner",
+        "workspace-contract-feedback@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "workspace_contract_feedback_reviewer",
+        "workspace-contract-feedback-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    submitted = await create_submitted_review(client, owner.username)
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(reviewer.username),
+        json={"note": "Review the current revision."},
+    )
+    assert started.status_code == 200
+    comment = await client.post(
+        f"/api/v1/admin/review/cases/{started.json()['current_review_case_id']}/comments",
+        headers=auth(reviewer.username),
+        json={
+            "severity": "major",
+            "target_area": "docs",
+            "body": "Please clarify the installation instructions.",
+        },
+    )
+    assert comment.status_code == 201
+    await record_deterministic_review_evidence(
+        db_session,
+        submitted["current_snapshot_id"],
+        status=ReviewEvidenceStatus.FAILED,
+        external_run_id=f"workspace-contract-feedback-{diagnostic_code}",
+        diagnostic_code=diagnostic_code,
+    )
+
+    response = await client.get(
+        f"/api/v1/review/submissions/{submitted['id']}/workspace",
+        headers=auth(owner.username),
+    )
+
+    assert response.status_code == 200
+    overview = response.json()["overview"]
+    assert overview["next_actor"] == "author"
+    assert overview["action_count"] == 1
+    assert overview["current_feedback_action_count"] == 1
+    assert overview["automatic_action_count"] == 0
 
 
 async def test_workspace_timestamps_include_an_explicit_utc_offset(
@@ -247,6 +314,36 @@ async def test_workspace_state_matrix_failed_check_then_withdrawn(
     assert closed["overview"]["next_actor"] == "none"
     assert closed["overview"]["action_required"] is False
     assert closed["overview"]["action_count"] == 0
+
+
+async def test_workspace_counts_repository_access_recovery_as_an_author_action(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    owner = await create_test_user(
+        db_session,
+        "workspace_repository_access_owner",
+        "workspace-repository-access@example.com",
+    )
+    submitted = await create_submitted_review(client, owner.username)
+    await record_deterministic_review_evidence(
+        db_session,
+        submitted["current_snapshot_id"],
+        status=ReviewEvidenceStatus.ERROR,
+        external_run_id="workspace-repository-access-error",
+        diagnostic_code="github_request_rejected",
+    )
+
+    response = await client.get(
+        f"/api/v1/review/submissions/{submitted['id']}/workspace",
+        headers=auth(owner.username),
+    )
+    assert response.status_code == 200
+    workspace = response.json()
+    assert workspace["submission"]["review_progress"]["next_actor"] == "author"
+    assert workspace["overview"]["action_required"] is True
+    assert workspace["overview"]["action_count"] == 1
+    assert workspace["overview"]["automatic_action_count"] == 1
 
 
 async def test_workspace_collapses_repeated_unchanged_check_results(
