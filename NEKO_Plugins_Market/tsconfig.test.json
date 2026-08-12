@@ -25,6 +25,7 @@
     "src/lib/submission-review-presentation.ts",
     "src/i18n/locale.ts",
     "src/i18n/format.ts",
+    "src/i18n/index.ts",
     "src/services/reviewTimeline.ts",
     "src/services/auth-session.ts",
     "src/services/http/errors.ts",

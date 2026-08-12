@@ -47,6 +47,7 @@ const standardTagKeys = [
 ] satisfies TranslationKey[];
 
 export function Upload() {
+  const preparationCopy = submissionPreparationCopy();
   const location = useLocation();
   const navigate = useNavigate();
   const [githubUrl, setGithubUrl] = useState('');
@@ -239,15 +240,15 @@ export function Upload() {
             <div className="min-w-0">
               <h3 className="text-blue-300 font-medium mb-1">{copy("submission:auto.upload.preparationBeforeSubmission")}</h3>
               <p className="text-sm leading-6 text-slate-300">
-                {submissionPreparationCopy.intro}
+                {preparationCopy.intro}
               </p>
               <ul className="mt-3 space-y-1 text-sm text-slate-400">
-                {submissionPreparationCopy.requirements.map((requirement) => (
+                {preparationCopy.requirements.map((requirement) => (
                   <li key={requirement}>• {requirement}</li>
                 ))}
               </ul>
               <p className="mt-3 text-sm text-slate-300">
-                {submissionPreparationCopy.localCheck}
+                {preparationCopy.localCheck}
               </p>
               <div className="mt-3 rounded-lg border border-blue-400/15 bg-[#0F0F1A]/60 px-3 py-2 text-xs text-slate-400">
                 <p>{copy("submission:auto.upload.creatingAPluginRepositoryForTheFirstTime")}</p>
@@ -527,10 +528,10 @@ export function Upload() {
         <div className="rounded-2xl border border-slate-800/50 bg-[#1A1A2E] p-6">
           <h3 className="text-lg font-semibold text-white">{copy("submission:auto.upload.whatHappensAfterSubmission")}</h3>
           <p className="mt-1 text-sm leading-6 text-slate-400">
-            {submissionPreparationCopy.afterSubmitIntro}
+            {preparationCopy.afterSubmitIntro}
           </p>
           <ol className="mt-5 grid gap-3 md:grid-cols-2">
-            {submissionPreparationCopy.afterSubmit.map((step, index) => (
+            {preparationCopy.afterSubmit.map((step, index) => (
               <li
                 key={step.title}
                 className="rounded-xl border border-slate-800 bg-[#0F0F1A]/55 p-4"

@@ -7,7 +7,7 @@ import { ChevronDown, ChevronRight, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { canAccessAdminPermission } from "@/services/adminApi";
-import { adminMenuItems, type AdminMenuItem } from "@/admin/navigation";
+import { getAdminMenuItems, type AdminMenuItem } from "@/admin/navigation";
 import { useAdminSession } from "@/admin/session";
 
 const groupPanelVariants: Variants = {
@@ -51,6 +51,7 @@ function isGroupActive(item: AdminMenuItem, pathname: string) {
 }
 
 export function AdminSidebar({ onNavigate, onLogout, onPreloadRoute }: AdminSidebarProps) {
+  const adminMenuItems = getAdminMenuItems();
   const location = useLocation();
   const prefersReducedMotion = useReducedMotion();
   const { user, permissions } = useAdminSession();

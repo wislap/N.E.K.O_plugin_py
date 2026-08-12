@@ -8,13 +8,12 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { adminApi, type LogStats } from "@/services/adminApi";
 import { getErrorMessage, notifySuccess, reportError } from "@/lib/error-reporting";
 
-const logTypes = [
-  { value: "all", label: copy("admin:auto.logs.allLogs") },
-  { value: "review", label: copy("admin:auto.logs.auditLog") },
-  { value: "permission", label: copy("admin:auto.logs.permissionAuditLog") }
-];
-
 export default function AdminLogs() {
+  const logTypes = [
+    { value: "all", label: copy("admin:auto.logs.allLogs") },
+    { value: "review", label: copy("admin:auto.logs.auditLog") },
+    { value: "permission", label: copy("admin:auto.logs.permissionAuditLog") }
+  ];
   const [stats, setStats] = useState<LogStats>({});
   const [retention, setRetention] = useState<Record<string, number>>({});
   const [logType, setLogType] = useState("all");

@@ -20,12 +20,6 @@ import { getErrorMessage, notifySuccess, reportError } from "@/lib/error-reporti
 
 type EditableValue = string | number | boolean | null;
 
-const groupLabels: Record<string, string> = {
-  general: copy("admin:auto.settings.generalSettings"),
-  security: copy("admin:auto.settings.securitySettings"),
-  review: copy("admin:auto.settings.auditSettings")
-};
-
 function normalizeValue(setting: SystemSetting): EditableValue {
   if (setting.value === "true") return true;
   if (setting.value === "false") return false;
@@ -44,6 +38,11 @@ function formatUpdatedAt(value?: string) {
 }
 
 export default function AdminSettings() {
+  const groupLabels: Record<string, string> = {
+    general: copy("admin:auto.settings.generalSettings"),
+    security: copy("admin:auto.settings.securitySettings"),
+    review: copy("admin:auto.settings.auditSettings")
+  };
   const [settings, setSettings] = useState<SystemSetting[]>([]);
   const [drafts, setDrafts] = useState<Record<string, EditableValue>>({});
   const [message, setMessage] = useState("");

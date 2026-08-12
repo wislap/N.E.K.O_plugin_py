@@ -26,10 +26,11 @@ import { isDebugAuthEnabled } from "@/lib/debug";
 import { getErrorMessage, reportError } from "@/lib/error-reporting";
 import { presentSubmissionReviewProgress } from "@/lib/submission-review-presentation";
 
-const statusMeta: Record<
+function statusMeta(): Record<
   string,
   { label: string; className: string; icon: typeof Clock }
-> = {
+> {
+  return {
   draft: {
     label: copy("submission:auto.submissionDetailWorkspace.draft"),
     className: "border-slate-500/20 bg-slate-500/10 text-slate-300",
@@ -60,7 +61,8 @@ const statusMeta: Record<
     className: "border-slate-500/20 bg-slate-500/10 text-slate-300",
     icon: ShieldOff,
   },
-};
+  };
+}
 
 function formatDate(value?: string | null) {
   if (!value) {
@@ -208,6 +210,7 @@ export function MyPlugins() {
   const selectedSubmission =
     submissions.find((submission) => submission.id === selectedDetailId) ??
     null;
+  const localizedStatusMeta = statusMeta();
   return (
     <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -301,8 +304,8 @@ export function MyPlugins() {
             {visibleSubmissions.map((submission) => {
               const snapshot = submission.current_snapshot;
               const meta =
-                statusMeta[submissionStatusKey(submission)] ??
-                statusMeta.submitted;
+                localizedStatusMeta[submissionStatusKey(submission)] ??
+                localizedStatusMeta.submitted;
               const progress = submission.review_progress
                 ? presentSubmissionReviewProgress(submission.review_progress)
                 : null;

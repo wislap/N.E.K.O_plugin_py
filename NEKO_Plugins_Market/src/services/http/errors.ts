@@ -26,6 +26,17 @@ export class ApiError extends Error {
   }
 }
 
+export function createNetworkApiError(
+  cause: unknown,
+  options: { path: string; method: string; requestId: string },
+) {
+  return new ApiError(copy("common:errors.networkUnavailable"), {
+    ...options,
+    status: 0,
+    detail: cause,
+  });
+}
+
 export async function parseErrorResponse(response: Response) {
   let message = copy("catalog:auto.errors.requestFailedValue", { value1: response.status });
   let responseBody: unknown;

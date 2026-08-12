@@ -61,11 +61,6 @@ type StatusFilter = "all" | "approved" | "disabled";
 type FeaturedFilter = "all" | "featured";
 type SortValue = "created_at:desc" | "created_at:asc" | "download_count:desc" | "likes:desc" | "name:asc";
 
-const statusLabels: Record<string, string> = {
-  approved: copy("admin:auto.plugins.published"),
-  disabled: copy("admin:auto.plugins.disabled")
-};
-
 function formatDate(value?: string | null) {
   if (!value) return "-";
   return formatLocalizedDate(value, currentLocale());
@@ -78,7 +73,7 @@ function statusBadge(plugin: Plugin) {
   if (plugin.status === "disabled") {
     return <Badge variant="outline" className="border-red-500/20 bg-red-500/10 text-red-600">{copy("admin:auto.plugins.disabled")}</Badge>;
   }
-  return <Badge variant="outline">{statusLabels[plugin.status] ?? plugin.status}</Badge>;
+  return <Badge variant="outline">{plugin.status}</Badge>;
 }
 
 export default function AdminPlugins() {

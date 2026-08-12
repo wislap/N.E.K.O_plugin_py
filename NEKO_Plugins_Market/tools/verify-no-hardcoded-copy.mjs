@@ -70,18 +70,59 @@ export async function findHardcodedCjk(sourceRoot) {
   return violations;
 }
 
+export async function findModuleScopedCopyCalls(sourceRoot) {
+  const violations = [];
+  for (const file of await listSourceFiles(path.resolve(sourceRoot))) {
+    const sourceText = await readFile(file, "utf8");
+    const sourceFile = ts.createSourceFile(
+      file,
+      sourceText,
+      ts.ScriptTarget.Latest,
+      true,
+      file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    function visit(node, insideFunction = false) {
+      const nextInsideFunction = insideFunction || ts.isFunctionLike(node);
+      if (
+        !insideFunction
+        && ts.isCallExpression(node)
+        && ts.isIdentifier(node.expression)
+        && node.expression.text === "copy"
+      ) {
+        const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+        violations.push({
+          file,
+          line: position.line + 1,
+          column: position.character + 1,
+        });
+      }
+      ts.forEachChild(node, (child) => visit(child, nextInsideFunction));
+    }
+    visit(sourceFile);
+  }
+  return violations;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const sourceRoot = path.resolve(process.argv[2] ?? "src");
   const violations = await findHardcodedCjk(sourceRoot);
-  if (violations.length) {
+  const staticCopyViolations = await findModuleScopedCopyCalls(sourceRoot);
+  if (violations.length || staticCopyViolations.length) {
     for (const violation of violations) {
       process.stderr.write(
         `${path.relative(process.cwd(), violation.file)}:${violation.line}:${violation.column} ${JSON.stringify(violation.text)}\n`,
       );
     }
-    process.stderr.write(`${violations.length} hardcoded CJK runtime strings found\n`);
+    for (const violation of staticCopyViolations) {
+      process.stderr.write(
+        `${path.relative(process.cwd(), violation.file)}:${violation.line}:${violation.column} module-scoped copy() result would become stale after a language change\n`,
+      );
+    }
+    process.stderr.write(
+      `${violations.length} hardcoded CJK runtime strings and ${staticCopyViolations.length} module-scoped copy() calls found\n`,
+    );
     process.exitCode = 1;
   } else {
-    process.stdout.write("no hardcoded CJK runtime strings found\n");
+    process.stdout.write("no hardcoded CJK runtime strings or module-scoped copy() calls found\n");
   }
 }

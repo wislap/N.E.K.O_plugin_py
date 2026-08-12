@@ -2,7 +2,7 @@ import { logError } from "@/lib/error-reporting";
 import { getStoredAccessToken } from "@/services/auth-session";
 import { refreshOryAccessToken } from "@/services/oauth";
 import type { RequestBody } from "@/services/types";
-import { ApiError, parseErrorResponse } from "./errors";
+import { ApiError, createNetworkApiError, parseErrorResponse } from "./errors";
 import { copy, currentLocale } from "@/i18n";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
@@ -61,16 +61,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
       headers
     });
   } catch (error) {
-    const networkError = new ApiError(
-      error instanceof Error ? error.message : copy("common:errors.networkUnavailable"),
-      {
-        status: 0,
-        path,
-        method,
-        requestId,
-        detail: error
-      }
-    );
+    const networkError = createNetworkApiError(error, { path, method, requestId });
     logError(networkError, {
       severity: "error",
       title: copy("common:errors.networkRequestFailed"),

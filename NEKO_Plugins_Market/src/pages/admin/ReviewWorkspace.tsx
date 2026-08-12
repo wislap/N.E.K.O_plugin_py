@@ -68,17 +68,19 @@ const severityOptions: Array<{ value: ReviewComment["severity"]; label: string }
   { value: "nitpick", label: "Nitpick" }
 ];
 
-const areaOptions: Array<{ value: ReviewComment["target_area"]; label: string }> = [
-  { value: "ownership", label: copy("admin:auto.reviewWorkspace.ownership") },
-  { value: "metadata", label: copy("admin:auto.reviewWorkspace.metadata") },
-  { value: "code", label: copy("admin:auto.reviewWorkspace.code") },
-  { value: "security", label: copy("admin:auto.reviewWorkspace.safety") },
-  { value: "packaging", label: copy("admin:auto.reviewWorkspace.pack") },
-  { value: "license", label: copy("admin:auto.reviewWorkspace.protocol") },
-  { value: "docs", label: copy("admin:auto.reviewWorkspace.document") },
-  { value: "release", label: copy("admin:auto.reviewWorkspace.release") },
-  { value: "other", label: copy("admin:auto.reviewWorkspace.other") }
-];
+function areaOptions(): Array<{ value: ReviewComment["target_area"]; label: string }> {
+  return [
+    { value: "ownership", label: copy("admin:auto.reviewWorkspace.ownership") },
+    { value: "metadata", label: copy("admin:auto.reviewWorkspace.metadata") },
+    { value: "code", label: copy("admin:auto.reviewWorkspace.code") },
+    { value: "security", label: copy("admin:auto.reviewWorkspace.safety") },
+    { value: "packaging", label: copy("admin:auto.reviewWorkspace.pack") },
+    { value: "license", label: copy("admin:auto.reviewWorkspace.protocol") },
+    { value: "docs", label: copy("admin:auto.reviewWorkspace.document") },
+    { value: "release", label: copy("admin:auto.reviewWorkspace.release") },
+    { value: "other", label: copy("admin:auto.reviewWorkspace.other") }
+  ];
+}
 
 function severityClass(severity: ReviewComment["severity"]) {
   if (severity === "critical") return "border-red-500/30 bg-red-500/10 text-red-300";
@@ -811,7 +813,7 @@ export default function ReviewWorkspace() {
                 >
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {areaOptions.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+                    {areaOptions().map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>

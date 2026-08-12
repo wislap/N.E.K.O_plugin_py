@@ -10,7 +10,7 @@ import { canAccessAdminPermission, hasAnyAdminAccess } from "@/services/adminApi
 import { logError } from "@/lib/error-reporting";
 import { AdminSidebar } from "@/admin/AdminSidebar";
 import { useAdminSession } from "@/admin/session";
-import { flatAdminMenuItems, getAdminTitle } from "@/admin/navigation";
+import { getAdminTitle, getFlatAdminMenuItems } from "@/admin/navigation";
 import { preloadAdminRoute, preloadAdminRouteData, warmCommonAdminRoutes } from "@/admin/preload";
 
 function AdminLoadingScreen() {
@@ -69,6 +69,7 @@ export function AdminShell() {
       navigate("/", { replace: true });
       return;
     }
+    const flatAdminMenuItems = getFlatAdminMenuItems();
     const currentItem = flatAdminMenuItems.find((item) => item.path === location.pathname);
     if (currentItem && !canAccessAdminPermission(session.permissions, currentItem.permission)) {
       const firstAllowed = flatAdminMenuItems.find((item) => canAccessAdminPermission(session.permissions, item.permission));

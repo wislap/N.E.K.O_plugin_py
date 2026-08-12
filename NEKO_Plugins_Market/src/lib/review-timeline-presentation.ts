@@ -15,18 +15,22 @@ export interface ReviewTimelinePresentation {
   tone: ReviewTimelineTone;
 }
 
-const actorLabels: Record<ReviewTimelineActorRole, string> = {
-  author: copy("review:auto.reviewTimelinePresentation.contributor"),
-  reviewer: copy("review:auto.reviewTimelinePresentation.auditor"),
-  system: copy("review:auto.reviewTimelinePresentation.system"),
-};
+function actorLabel(role: ReviewTimelineActorRole) {
+  return {
+    author: copy("review:auto.reviewTimelinePresentation.contributor"),
+    reviewer: copy("review:auto.reviewTimelinePresentation.auditor"),
+    system: copy("review:auto.reviewTimelinePresentation.system"),
+  }[role];
+}
 
-const nextActorLabels: Record<ReviewTimelineNextActor, string> = {
-  author: copy("review:auto.reviewTimelinePresentation.theNextStepIsHandledByTheContributor"),
-  reviewer: copy("review:auto.reviewTimelinePresentation.theNextStepIsHandledByTheAuditor"),
-  system: copy("review:auto.reviewTimelinePresentation.theNextStepIsHandledByTheSystem"),
-  none: copy("review:auto.reviewTimelinePresentation.processHasEnded"),
-};
+function nextActorLabel(role: ReviewTimelineNextActor) {
+  return {
+    author: copy("review:auto.reviewTimelinePresentation.theNextStepIsHandledByTheContributor"),
+    reviewer: copy("review:auto.reviewTimelinePresentation.theNextStepIsHandledByTheAuditor"),
+    system: copy("review:auto.reviewTimelinePresentation.theNextStepIsHandledByTheSystem"),
+    none: copy("review:auto.reviewTimelinePresentation.processHasEnded"),
+  }[role];
+}
 
 function checkCompletedPresentation(item: ReviewTimelineItem): ReviewTimelinePresentation {
   const checkLabel = reviewTimelineCheckLabel(item);
@@ -60,8 +64,8 @@ function basePresentation(
   return {
     title,
     description,
-    actorLabel: actorLabels[item.actor_role],
-    nextActorLabel: item.next_actor ? nextActorLabels[item.next_actor] : null,
+    actorLabel: actorLabel(item.actor_role),
+    nextActorLabel: item.next_actor ? nextActorLabel(item.next_actor) : null,
     tone,
   };
 }

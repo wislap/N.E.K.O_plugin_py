@@ -100,15 +100,11 @@ export function currentLocale(): MarketLocale {
 }
 
 export async function setLocale(locale: MarketLocale) {
-  const changed = locale !== currentLocale();
   if (typeof window !== "undefined") {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   }
   await i18next.changeLanguage(locale);
   applyDocumentLocale(locale);
-  if (changed && typeof window !== "undefined") {
-    window.location.reload();
-  }
 }
 
 export function copy(key: TranslationKey, options?: TOptions): string {

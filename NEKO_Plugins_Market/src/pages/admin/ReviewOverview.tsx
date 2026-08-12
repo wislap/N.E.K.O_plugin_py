@@ -5,16 +5,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ReviewWorkerOperationsPanel } from "@/components/admin/ReviewWorkerOperationsPanel";
 import { useReviewOperations, useReviewOverview } from "@/admin/reviewQueries";
 
-const overviewCards = [
-  { key: "submitted", label: copy("admin:auto.reviewOverview.awaitingReview"), icon: ClipboardList },
-  { key: "in_review", label: copy("admin:auto.reviewOverview.underReview"), icon: Timer },
-  { key: "unresolved_critical", label: copy("admin:auto.reviewOverview.criticalUnresolved"), icon: ShieldAlert },
-  { key: "unresolved_major", label: copy("admin:auto.reviewOverview.majorUnresolved"), icon: MessageSquareWarning },
-  { key: "approved", label: copy("admin:auto.reviewArchivePresentation.passed"), icon: CheckCircle2 },
-  { key: "closed", label: copy("admin:auto.reviewOverview.archived"), icon: Archive }
-] as const;
-
 export default function ReviewOverview() {
+  const overviewCards = [
+    { key: "submitted", label: copy("admin:auto.reviewOverview.awaitingReview"), icon: ClipboardList },
+    { key: "in_review", label: copy("admin:auto.reviewOverview.underReview"), icon: Timer },
+    { key: "unresolved_critical", label: copy("admin:auto.reviewOverview.criticalUnresolved"), icon: ShieldAlert },
+    { key: "unresolved_major", label: copy("admin:auto.reviewOverview.majorUnresolved"), icon: MessageSquareWarning },
+    { key: "approved", label: copy("admin:auto.reviewArchivePresentation.passed"), icon: CheckCircle2 },
+    { key: "closed", label: copy("admin:auto.reviewOverview.archived"), icon: Archive }
+  ] as const;
   const { data: overview, isLoading, isFetching } = useReviewOverview();
   const operationsQuery = useReviewOperations();
 

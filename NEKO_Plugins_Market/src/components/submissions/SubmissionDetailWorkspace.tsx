@@ -92,10 +92,11 @@ interface SubmissionDetailWorkspaceProps {
   onSubmissionChanged: () => void;
 }
 
-const severityMeta: Record<
+function severityMeta(): Record<
   SubmissionWorkspaceFeedbackItem["severity"],
   { label: string; className: string }
-> = {
+> {
+  return {
   critical: {
     label: copy("submission:auto.submissionDetailWorkspace.mustBeRepaired"),
     className: "border-rose-500/30 bg-rose-500/10 text-rose-300",
@@ -112,12 +113,14 @@ const severityMeta: Record<
     label: copy("submission:auto.submissionDetailWorkspace.detailedSuggestions"),
     className: "border-slate-500/30 bg-slate-500/10 text-slate-300",
   },
-};
+  };
+}
 
-const targetAreaLabels: Record<
+function targetAreaLabels(): Record<
   SubmissionWorkspaceFeedbackItem["target_area"],
   string
-> = {
+> {
+  return {
   ownership: copy("submission:auto.submissionDetailWorkspace.ownership"),
   metadata: copy("submission:auto.submissionDetailWorkspace.metadata"),
   code: copy("submission:auto.submissionDetailWorkspace.code"),
@@ -127,12 +130,14 @@ const targetAreaLabels: Record<
   docs: copy("submission:auto.submissionDetailWorkspace.document"),
   release: copy("submission:auto.submissionDetailWorkspace.release"),
   other: copy("submission:auto.submissionDetailWorkspace.other"),
-};
+  };
+}
 
-const feedbackDispositionMeta: Record<
+function feedbackDispositionMeta(): Record<
   SubmissionWorkspaceFeedbackItem["disposition"],
   { label: string; className: string }
-> = {
+> {
+  return {
   current_action: {
     label: copy("submission:auto.submissionDetailWorkspace.currentlyPending"),
     className: "border-rose-500/30 bg-rose-500/10 text-rose-300",
@@ -149,7 +154,8 @@ const feedbackDispositionMeta: Record<
     label: copy("submission:auto.submissionDetailWorkspace.history"),
     className: "border-slate-500/30 bg-slate-500/10 text-slate-300",
   },
-};
+  };
+}
 
 function formatDateTime(value?: string | null) {
   if (!value) return "-";
@@ -1423,6 +1429,9 @@ function WorkspaceFeedback({
   workspace: SubmissionWorkspace;
   onSubmitRevision: () => void;
 }) {
+  const localizedSeverityMeta = severityMeta();
+  const localizedTargetAreaLabels = targetAreaLabels();
+  const localizedFeedbackDispositionMeta = feedbackDispositionMeta();
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<SubmissionFeedbackMode>("current");
   const [selectedId, setSelectedId] = useState(
@@ -1436,9 +1445,9 @@ function WorkspaceFeedback({
       is_current_action: item.actionable,
       search_text: [
         `Revision ${item.revision_number}`,
-        severityMeta[item.severity].label,
-        targetAreaLabels[item.target_area],
-        feedbackDispositionMeta[item.disposition].label,
+        localizedSeverityMeta[item.severity].label,
+        localizedTargetAreaLabels[item.target_area],
+        localizedFeedbackDispositionMeta[item.disposition].label,
       ].join(" "),
     };
   });
@@ -1524,15 +1533,15 @@ function WorkspaceFeedback({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-slate-500">
                     Revision {item.revision_number} ·{" "}
-                    {targetAreaLabels[item.target_area]}
+                    {localizedTargetAreaLabels[item.target_area]}
                   </span>
                   <Badge
                     variant="outline"
                     className={
-                      feedbackDispositionMeta[item.disposition].className
+                      localizedFeedbackDispositionMeta[item.disposition].className
                     }
                   >
-                    {feedbackDispositionMeta[item.disposition].label}
+                    {localizedFeedbackDispositionMeta[item.disposition].label}
                   </Badge>
                 </div>
                 <p className="mt-3 line-clamp-3 text-sm leading-6 text-slate-200">
@@ -1562,19 +1571,19 @@ function WorkspaceFeedback({
                 <Badge
                   variant="outline"
                   className={
-                    feedbackDispositionMeta[selected.disposition].className
+                    localizedFeedbackDispositionMeta[selected.disposition].className
                   }
                 >
-                  {feedbackDispositionMeta[selected.disposition].label}
+                  {localizedFeedbackDispositionMeta[selected.disposition].label}
                 </Badge>
                 <Badge
                   variant="outline"
-                  className={severityMeta[selected.severity].className}
+                  className={localizedSeverityMeta[selected.severity].className}
                 >
-                  {severityMeta[selected.severity].label}
+                  {localizedSeverityMeta[selected.severity].label}
                 </Badge>
                 <Badge variant="outline">
-                  {targetAreaLabels[selected.target_area]}
+                  {localizedTargetAreaLabels[selected.target_area]}
                 </Badge>
                 {selected.target_ref && (
                   <Badge variant="outline" className="font-mono">

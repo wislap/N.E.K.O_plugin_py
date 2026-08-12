@@ -14,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   canAccessAdminPermission,
 } from "@/services/adminApi";
-import { adminModules } from "@/lib/adminModules";
+import { getAdminModules } from "@/lib/adminModules";
 import type { AdminModule } from "@/lib/adminModules";
 import { useAdminSession } from "@/admin/session";
 import { useDashboardStats } from "@/admin/dashboardQueries";
@@ -23,11 +23,10 @@ function flattenModules(modules: AdminModule[]): AdminModule[] {
   return modules.flatMap((module) => [module, ...(module.children ? flattenModules(module.children) : [])]);
 }
 
-const adminModuleByKey = Object.fromEntries(
-  flattenModules(adminModules).map((module) => [module.key, module])
-);
-
 export default function AdminDashboard() {
+  const adminModuleByKey = Object.fromEntries(
+    flattenModules(getAdminModules()).map((module) => [module.key, module])
+  );
   const { permissions } = useAdminSession();
   const { data, isLoading } = useDashboardStats();
   const stats = data ?? {

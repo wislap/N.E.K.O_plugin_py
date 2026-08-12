@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { findHardcodedCjk } from "./verify-no-hardcoded-copy.mjs";
+import { findHardcodedCjk, findModuleScopedCopyCalls } from "./verify-no-hardcoded-copy.mjs";
 
 describe("Market source copy contract", () => {
   it("reports CJK in runtime strings, templates, and JSX while ignoring comments", async () => {
@@ -28,5 +28,20 @@ describe("Market source copy contract", () => {
     await writeFile(path.join(localeRoot, "common.ts"), `export const common = { title: "插件市场" };\n`);
 
     assert.deepEqual(await findHardcodedCjk(root), []);
+  });
+
+  it("rejects translations cached at module scope while allowing runtime lookup", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "neko-copy-contract-"));
+    await writeFile(path.join(root, "sample.ts"), `
+      const staleTitle = copy("common:title");
+      export function currentTitle() {
+        return copy("common:title");
+      }
+    `);
+
+    const violations = await findModuleScopedCopyCalls(root);
+
+    assert.equal(violations.length, 1);
+    assert.equal(violations[0].line, 2);
   });
 });

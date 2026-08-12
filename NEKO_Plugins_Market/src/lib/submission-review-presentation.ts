@@ -33,12 +33,14 @@ export interface VerificationCheckPresentationInput {
   diagnostic_message?: string | null;
 }
 
-const actorLabels: Record<SubmissionReviewProgress["next_actor"], string> = {
-  author: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
-  system: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
-  reviewer: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
-  none: copy("review:auto.submissionReviewPresentation.noProcessingRequired"),
-};
+function actorLabel(actor: SubmissionReviewProgress["next_actor"]) {
+  return {
+    author: copy("review:auto.submissionReviewPresentation.needYouToDealWith"),
+    system: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
+    reviewer: copy("review:auto.submissionReviewPresentation.waitingForReviewer"),
+    none: copy("review:auto.submissionReviewPresentation.noProcessingRequired"),
+  }[actor];
+}
 
 const degradedVerificationDiagnostics = new Set([
   "workflow_missing",
@@ -147,7 +149,7 @@ export function presentSubmissionReviewProgress(
         ? copy("review:auto.submissionReviewPresentation.waitingForStatusRead")
         : progress.phase === "system_attention"
           ? copy("review:auto.submissionReviewPresentation.requiresPlatformProcessing")
-          : actorLabels[progress.next_actor]),
+          : actorLabel(progress.next_actor)),
     action: progress.phase === "author_action" || (
       progress.phase === "human_review" && progress.next_actor === "author"
     ) ? "submit_revision" as const : "none" as const,
@@ -248,7 +250,17 @@ jobs:
       neko-ref: main`;
 }
 
-const diagnosticGuidance: Record<string, VerificationGuidance> = {
+let diagnosticGuidanceCache: {
+  locale: ReturnType<typeof currentLocale>;
+  value: Record<string, VerificationGuidance>;
+} | null = null;
+
+function diagnosticGuidance(): Record<string, VerificationGuidance> {
+  const locale = currentLocale();
+  if (diagnosticGuidanceCache?.locale === locale) {
+    return diagnosticGuidanceCache.value;
+  }
+  const value: Record<string, VerificationGuidance> = {
   workflow_missing: {
       reviewTitle: copy("review:auto.submissionReviewPresentation.notConnectedToStandardGithubActions"),
       nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepManualReviewByAuditors"),
@@ -382,7 +394,10 @@ const diagnosticGuidance: Record<string, VerificationGuidance> = {
       guidance: copy("review:auto.submissionReviewPresentation.theMarketFailedToReadTheCredibleVerification"),
       diagnosticTone: "danger",
   },
-};
+  };
+  diagnosticGuidanceCache = { locale, value };
+  return value;
+}
 
 function verificationGuidance(check: VerificationCheckPresentationInput): VerificationGuidance {
   if (
@@ -397,8 +412,9 @@ function verificationGuidance(check: VerificationCheckPresentationInput): Verifi
       diagnosticTone: "info",
     };
   }
-  if (check.diagnostic_code && diagnosticGuidance[check.diagnostic_code]) {
-    return diagnosticGuidance[check.diagnostic_code];
+  if (check.diagnostic_code) {
+    const guidance = diagnosticGuidance()[check.diagnostic_code];
+    if (guidance) return guidance;
   }
   if (check.execution_state === "queued" || check.execution_state === "running") {
     const previousConclusion = verificationConclusionLabel(check.conclusion);
@@ -563,30 +579,32 @@ export function duplicateSubmissionTarget(error: unknown) {
     : null;
 }
 
-export const submissionPreparationCopy = {
-  intro: copy("review:auto.submissionReviewPresentation.prepareAPubliclyAccessibleGithubPluginRepositoryAfter"),
-  requirements: [
-    copy("review:auto.submissionReviewPresentation.theWarehouseNameNeedsToMatchNekoPlugin"),
-    copy("review:auto.submissionReviewPresentation.theWarehouseRootDirectoryNeedsToHavePlugin"),
-  ],
-  localCheck: copy("review:auto.submissionReviewPresentation.itIsRecommendedToRunUvRunNeko"),
-  afterSubmitIntro: copy("review:auto.submissionReviewPresentation.theSystemWillAutomaticallyCheckFirstAndThen"),
-  afterSubmit: [
-    {
-      title: copy("review:auto.submissionReviewPresentation.confirmSubmission"),
-      description: copy("review:auto.submissionReviewPresentation.recordThePlugInCodeAndDisplayInformation"),
-    },
-    {
-      title: copy("review:auto.submissionReviewPresentation.automaticallyCheckPlugins"),
-      description: copy("review:auto.submissionReviewPresentation.checkPlugInStructureCodeSpecificationsAndPackaging"),
-    },
-    {
-      title: copy("review:auto.submissionReviewPresentation.auditorConfirms"),
-      description: copy("review:auto.submissionReviewPresentation.theContentThatNeedsToBeModifiedWill"),
-    },
-    {
-      title: copy("review:auto.submissionReviewPresentation.releaseAfterApproval"),
-      description: copy("review:auto.submissionReviewPresentation.followThePromptsOnThePageToCreate"),
-    },
-  ],
-} as const;
+export function submissionPreparationCopy() {
+  return {
+    intro: copy("review:auto.submissionReviewPresentation.prepareAPubliclyAccessibleGithubPluginRepositoryAfter"),
+    requirements: [
+      copy("review:auto.submissionReviewPresentation.theWarehouseNameNeedsToMatchNekoPlugin"),
+      copy("review:auto.submissionReviewPresentation.theWarehouseRootDirectoryNeedsToHavePlugin"),
+    ],
+    localCheck: copy("review:auto.submissionReviewPresentation.itIsRecommendedToRunUvRunNeko"),
+    afterSubmitIntro: copy("review:auto.submissionReviewPresentation.theSystemWillAutomaticallyCheckFirstAndThen"),
+    afterSubmit: [
+      {
+        title: copy("review:auto.submissionReviewPresentation.confirmSubmission"),
+        description: copy("review:auto.submissionReviewPresentation.recordThePlugInCodeAndDisplayInformation"),
+      },
+      {
+        title: copy("review:auto.submissionReviewPresentation.automaticallyCheckPlugins"),
+        description: copy("review:auto.submissionReviewPresentation.checkPlugInStructureCodeSpecificationsAndPackaging"),
+      },
+      {
+        title: copy("review:auto.submissionReviewPresentation.auditorConfirms"),
+        description: copy("review:auto.submissionReviewPresentation.theContentThatNeedsToBeModifiedWill"),
+      },
+      {
+        title: copy("review:auto.submissionReviewPresentation.releaseAfterApproval"),
+        description: copy("review:auto.submissionReviewPresentation.followThePromptsOnThePageToCreate"),
+      },
+    ],
+  } as const;
+}

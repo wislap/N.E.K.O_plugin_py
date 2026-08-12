@@ -9,28 +9,32 @@ import {
   type VerificationCheckPresentationInput,
 } from "../lib/submission-review-presentation.js";
 
-const executionPresentation: Record<ReviewCheckExecutionState, { label: string; className: string }> = {
-  idle: { label: copy("admin:auto.reviewCheckPresentation.idle"), className: "border-slate-500/30 bg-slate-500/10 text-slate-300" },
-  queued: { label: copy("admin:auto.reviewCheckPresentation.queuing"), className: "border-blue-500/30 bg-blue-500/10 text-blue-200" },
-  running: { label: copy("admin:auto.reviewCheckPresentation.running"), className: "border-blue-500/30 bg-blue-500/10 text-blue-200" }
-};
+function executionPresentation(): Record<ReviewCheckExecutionState, { label: string; className: string }> {
+  return {
+    idle: { label: copy("admin:auto.reviewCheckPresentation.idle"), className: "border-slate-500/30 bg-slate-500/10 text-slate-300" },
+    queued: { label: copy("admin:auto.reviewCheckPresentation.queuing"), className: "border-blue-500/30 bg-blue-500/10 text-blue-200" },
+    running: { label: copy("admin:auto.reviewCheckPresentation.running"), className: "border-blue-500/30 bg-blue-500/10 text-blue-200" }
+  };
+}
 
-const conclusionPresentation: Record<ReviewCheckConclusion, { label: string; className: string }> = {
-  passed: { label: copy("admin:auto.reviewCheckPresentation.pass"), className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" },
-  failed: { label: copy("admin:auto.reviewCheckPresentation.failed"), className: "border-red-500/30 bg-red-500/10 text-red-300" },
-  error: { label: copy("admin:auto.reviewCheckPresentation.abnormalOperation"), className: "border-red-500/30 bg-red-500/10 text-red-300" },
-  waived: { label: copy("admin:auto.reviewCheckPresentation.exempted"), className: "border-orange-500/30 bg-orange-500/10 text-orange-200" },
-  stale: { label: copy("admin:auto.reviewCheckPresentation.resultsHaveExpired"), className: "border-red-500/30 bg-red-500/10 text-red-300" }
-};
+function conclusionPresentation(): Record<ReviewCheckConclusion, { label: string; className: string }> {
+  return {
+    passed: { label: copy("admin:auto.reviewCheckPresentation.pass"), className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" },
+    failed: { label: copy("admin:auto.reviewCheckPresentation.failed"), className: "border-red-500/30 bg-red-500/10 text-red-300" },
+    error: { label: copy("admin:auto.reviewCheckPresentation.abnormalOperation"), className: "border-red-500/30 bg-red-500/10 text-red-300" },
+    waived: { label: copy("admin:auto.reviewCheckPresentation.exempted"), className: "border-orange-500/30 bg-orange-500/10 text-orange-200" },
+    stale: { label: copy("admin:auto.reviewCheckPresentation.resultsHaveExpired"), className: "border-red-500/30 bg-red-500/10 text-red-300" }
+  };
+}
 
 export function reviewCheckExecutionPresentation(state: ReviewCheckExecutionState) {
-  return executionPresentation[state];
+  return executionPresentation()[state];
 }
 
 export function reviewCheckConclusionPresentation(conclusion: ReviewCheckConclusion | null) {
   return conclusion == null
     ? { label: copy("admin:auto.reviewCheckPresentation.noConclusionYet"), className: "border-slate-500/30 bg-slate-500/10 text-slate-300" }
-    : conclusionPresentation[conclusion];
+    : conclusionPresentation()[conclusion];
 }
 
 export function reviewCheckBadgePresentation(
