@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { copy } from "@/i18n";
 
 export type ErrorSeverity = "debug" | "info" | "warn" | "error" | "fatal";
 
@@ -48,7 +49,7 @@ export function normalizeError(error: unknown): NormalizedError {
     ? error.message
     : typeof error === "string"
       ? error
-      : "未知错误";
+      : copy("common:errors.unknown");
 
   return {
     id: createErrorId(),
@@ -67,7 +68,7 @@ export function normalizeError(error: unknown): NormalizedError {
   };
 }
 
-export function getErrorMessage(error: unknown, fallback = "操作失败，请稍后重试。") {
+export function getErrorMessage(error: unknown, fallback = copy("common:errors.operationRetry")) {
   const normalized = normalizeError(error);
   return normalized.message || fallback;
 }
@@ -75,7 +76,7 @@ export function getErrorMessage(error: unknown, fallback = "操作失败，请�
 export function logError(error: unknown, options: ErrorReportOptions = {}) {
   const severity = options.severity ?? "error";
   const normalized = normalizeError(error);
-  const title = options.title ?? "前端错误";
+  const title = options.title ?? copy("common:errors.frontend");
   const method = normalized.method ? `${normalized.method} ` : "";
   const path = normalized.path ?? "";
   const status = normalized.status ? ` [${normalized.status}]` : "";
@@ -111,11 +112,17 @@ export function logError(error: unknown, options: ErrorReportOptions = {}) {
 export function reportError(error: unknown, options: ErrorReportOptions = {}) {
   const normalized = logError(error, options);
   if (options.toast !== false) {
-    const title = options.title ?? "操作失败";
+    const title = options.title ?? copy("common:errors.operationFailed");
     const description = options.userMessage ?? normalized.message;
-    const requestIdText = normalized.requestId ? `；请求编号：${normalized.requestId}` : "";
+    const requestIdText = normalized.requestId
+      ? copy("common:errors.requestNumber", { requestId: normalized.requestId })
+      : "";
     toast.error(title, {
-      description: `${description}（错误编号：${normalized.id}${requestIdText}）`
+      description: copy("common:errors.errorNumber", {
+        description,
+        errorId: normalized.id,
+        requestIdText,
+      })
     });
   }
   return normalized;
@@ -147,7 +154,7 @@ export function reloadForStaleAssets(reason: string) {
   }
 
   sessionStorage.setItem(staleAssetReloadKey, String(Date.now()));
-  console.info("[INFO] 检测到旧版本静态资源失效，正在刷新页面", {
+  console.info(copy("common:errors.staleAssetsReloading"), {
     reason,
     location: window.location.href
   });
@@ -182,8 +189,8 @@ export function installGlobalErrorHandlers() {
 
     reportError(event.error ?? event.message, {
       severity: "fatal",
-      title: "页面运行错误",
-      userMessage: "页面运行时出现异常，请查看控制台错误编号。",
+      title: copy("common:errors.pageRuntimeTitle"),
+      userMessage: copy("common:errors.pageRuntimeMessage"),
       context: {
         filename: event.filename,
         lineno: event.lineno,
@@ -201,8 +208,8 @@ export function installGlobalErrorHandlers() {
 
     reportError(event.reason, {
       severity: "fatal",
-      title: "未处理的异步错误",
-      userMessage: "后台请求或异步任务出现异常，请查看控制台错误编号。"
+      title: copy("common:errors.unhandledAsyncTitle"),
+      userMessage: copy("common:errors.unhandledAsyncMessage")
     });
   });
 }

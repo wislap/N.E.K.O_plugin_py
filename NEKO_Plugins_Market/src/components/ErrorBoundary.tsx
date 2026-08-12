@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isStaleAssetError, reloadForStaleAssets, reportError } from "@/lib/error-reporting";
+import { copy } from "@/i18n";
 
 interface Props {
   children: ReactNode;
@@ -26,8 +27,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
     const report = reportError(error, {
       severity: "fatal",
-      title: "页面渲染失败",
-      userMessage: "当前页面渲染失败，请刷新后重试。",
+      title: copy("common:errors.renderTitle"),
+      userMessage: copy("common:errors.renderMessage"),
       context: {
         componentStack: errorInfo.componentStack
       }
@@ -46,13 +47,13 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
             <AlertTriangle className="h-6 w-6 text-destructive" />
           </div>
-          <h1 className="text-xl font-semibold">页面出现错误</h1>
+          <h1 className="text-xl font-semibold">{copy("common:errors.pageError")}</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            请刷新页面后重试。错误编号：{this.state.errorId ?? "UNKNOWN"}
+            {copy("common:errors.refreshInstruction", { errorId: this.state.errorId ?? "UNKNOWN" })}
           </p>
           <Button className="mt-6" onClick={() => window.location.reload()}>
             <RotateCcw className="mr-2 h-4 w-4" />
-            刷新页面
+            {copy("common:errors.refreshPage")}
           </Button>
         </div>
       </div>

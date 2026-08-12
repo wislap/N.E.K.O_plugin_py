@@ -1,24 +1,25 @@
 import { Link } from 'react-router-dom';
 import { Cat, Github, MessageCircle, Heart } from 'lucide-react';
+import { copy } from '@/i18n';
 
 export function Footer() {
   const currentYear = new Date().getFullYear();
 
   const footerLinks = {
     product: [
-      { label: '插件市场', href: '/plugins' },
-      { label: '上传插件', href: '/upload' },
-      { label: '热门排行', href: '/plugins?sort=downloads' },
-      { label: '最新发布', href: '/plugins?sort=latest' },
+      { label: copy('common:footer.pluginMarket'), href: '/plugins' },
+      { label: copy('common:footer.uploadPlugin'), href: '/upload' },
+      { label: copy('common:footer.popular'), href: '/plugins?sort=downloads' },
+      { label: copy('common:footer.latest'), href: '/plugins?sort=latest' },
     ],
     resources: [
-      { label: '开发文档', href: 'https://project-neko.online/plugins/', external: true },
+      { label: copy('common:footer.developerDocs'), href: 'https://project-neko.online/plugins/', external: true },
       { label: 'GitHub', href: 'https://github.com/Project-N-E-K-O/N.E.K.O', external: true },
       { label: 'Steam', href: 'https://store.steampowered.com/app/4099310/Project_NEKO/', external: true },
     ],
     community: [
       { label: 'Discord', href: '#', external: true },
-      { label: 'QQ群', href: '#', external: true },
+      { label: copy('common:footer.qqGroup'), href: '#', external: true },
     ],
   };
 
@@ -37,7 +38,7 @@ export function Footer() {
               </span>
             </Link>
             <p className="text-slate-400 text-sm mb-4">
-              扩展你的 AI 伙伴，让 N.E.K.O. 更强大。发现、分享和安装社区创作的插件。
+              {copy('common:footer.tagline')}
             </p>
             <div className="flex items-center gap-3">
               <a
@@ -59,7 +60,7 @@ export function Footer() {
 
           {/* Product Links */}
           <div>
-            <h3 className="text-white font-semibold mb-4">产品</h3>
+            <h3 className="text-white font-semibold mb-4">{copy('common:footer.product')}</h3>
             <ul className="space-y-2">
               {footerLinks.product.map((link) => (
                 <li key={link.label}>
@@ -76,7 +77,7 @@ export function Footer() {
 
           {/* Resources Links */}
           <div>
-            <h3 className="text-white font-semibold mb-4">资源</h3>
+            <h3 className="text-white font-semibold mb-4">{copy('common:footer.resources')}</h3>
             <ul className="space-y-2">
               {footerLinks.resources.map((link) => (
                 <li key={link.label}>
@@ -95,7 +96,7 @@ export function Footer() {
 
           {/* Community Links */}
           <div>
-            <h3 className="text-white font-semibold mb-4">社区</h3>
+            <h3 className="text-white font-semibold mb-4">{copy('common:footer.community')}</h3>
             <ul className="space-y-2">
               {footerLinks.community.map((link) => (
                 <li key={link.label}>
