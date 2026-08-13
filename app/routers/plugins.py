@@ -7,7 +7,7 @@ from app.core.database import get_db
 from app.core.security import get_current_user, get_current_user_optional, require_verified_user
 from app.models.user import User
 from app.schemas.plugin import (
-    PluginUpdate, PluginList, PluginDetail,
+    PluginUpdate, PublicPluginList, PluginDetail,
     PluginSearchParams, Plugin as PluginSchema, PluginLikeState,
     PluginSortBy, PluginSortOrder,
 )
@@ -17,17 +17,22 @@ from app.services.plugin_projection import (
     attach_latest_version_single,
 )
 from app.services.plugin_service import PluginService
+from app.services.public_author_projection_service import attach_public_authors
 from app.models.plugin import PluginStatus
 
 router = APIRouter()
 LatestChannel = Literal["stable", "beta"]
 
 
-@router.get("/plugins", response_model=PaginatedResponse[PluginList])
+@router.get("/plugins", response_model=PaginatedResponse[PublicPluginList])
 async def list_plugins(
     q: Optional[str] = Query(None, description="搜索关键词"),
     category: Optional[str] = Query(None, description="分类slug"),
-    author: Optional[str] = Query(None, description="作者名"),
+    author: Optional[str] = Query(
+        None,
+        description="兼容筛选：Market 本地作者名；公开页面应优先使用 author_id",
+    ),
+    author_id: Optional[int] = Query(None, ge=1, description="作者 ID"),
     plugin_status: Optional[PluginStatus] = Query(None, alias="status", description="插件状态"),
     sort_by: PluginSortBy = Query("created_at", description="排序字段"),
     sort_order: PluginSortOrder = Query("desc", description="排序方向: asc/desc"),
@@ -53,6 +58,7 @@ async def list_plugins(
         q=q,
         category=category,
         author=author,
+        author_id=author_id,
         sort_by=sort_by,
         sort_order=sort_order,
         status=plugin_status,
@@ -61,13 +67,14 @@ async def list_plugins(
     
     result = await PluginService.get_plugins(db, params, page, page_size)
     await attach_latest_version(db, result.items, channel=channel)
+    await attach_public_authors(db, result.items)
     await PluginService.attach_liked_by_current_user(
         db, result.items, current_user.id if current_user else None
     )
     return result
 
 
-@router.get("/plugins/featured", response_model=List[PluginList])
+@router.get("/plugins/featured", response_model=List[PublicPluginList])
 async def get_featured_plugins(
     limit: int = Query(10, ge=1, le=50),
     channel: LatestChannel = Query("stable", description="latest_version channel"),
@@ -79,13 +86,14 @@ async def get_featured_plugins(
     """
     plugins = await PluginService.get_featured_plugins(db, limit)
     await attach_latest_version(db, plugins, channel=channel)
+    await attach_public_authors(db, plugins)
     await PluginService.attach_liked_by_current_user(
         db, plugins, current_user.id if current_user else None
     )
     return plugins
 
 
-@router.get("/plugins/popular", response_model=List[PluginList])
+@router.get("/plugins/popular", response_model=List[PublicPluginList])
 async def get_popular_plugins(
     limit: int = Query(10, ge=1, le=50),
     channel: LatestChannel = Query("stable", description="latest_version channel"),
@@ -97,13 +105,14 @@ async def get_popular_plugins(
     """
     plugins = await PluginService.get_popular_plugins(db, limit)
     await attach_latest_version(db, plugins, channel=channel)
+    await attach_public_authors(db, plugins)
     await PluginService.attach_liked_by_current_user(
         db, plugins, current_user.id if current_user else None
     )
     return plugins
 
 
-@router.get("/plugins/newest", response_model=List[PluginList])
+@router.get("/plugins/newest", response_model=List[PublicPluginList])
 async def get_newest_plugins(
     limit: int = Query(10, ge=1, le=50),
     channel: LatestChannel = Query("stable", description="latest_version channel"),
@@ -115,13 +124,14 @@ async def get_newest_plugins(
     """
     plugins = await PluginService.get_newest_plugins(db, limit)
     await attach_latest_version(db, plugins, channel=channel)
+    await attach_public_authors(db, plugins)
     await PluginService.attach_liked_by_current_user(
         db, plugins, current_user.id if current_user else None
     )
     return plugins
 
 
-@router.get("/plugins/mine", response_model=List[PluginList])
+@router.get("/plugins/mine", response_model=List[PublicPluginList])
 async def get_my_plugins(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -132,6 +142,7 @@ async def get_my_plugins(
     """
     plugins = await PluginService.get_plugins_by_author(db, current_user.id)
     await attach_latest_version(db, plugins, channel=channel)
+    await attach_public_authors(db, plugins)
     await PluginService.attach_liked_by_current_user(db, plugins, current_user.id)
     return plugins
 
@@ -153,6 +164,7 @@ async def get_plugin_by_slug(
             detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     await attach_latest_version_single(db, plugin, channel=channel)
+    await attach_public_authors(db, [plugin])
     await PluginService.attach_liked_by_current_user(
         db, [plugin], current_user.id if current_user else None
     )
@@ -176,6 +188,7 @@ async def get_plugin(
             detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     await attach_latest_version_single(db, plugin, channel=channel)
+    await attach_public_authors(db, [plugin])
     await PluginService.attach_liked_by_current_user(
         db, [plugin], current_user.id if current_user else None
     )

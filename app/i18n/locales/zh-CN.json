@@ -1,4 +1,5 @@
 {
+  "api.public.unknown_author": "未知作者",
   "notifications.approved.content": "你的插件申请已审核通过。",
   "notifications.approved.title": "插件申请已通过",
   "notifications.blocking_comment.content": "审核员提出了阻塞性意见，请查看详情并提交修订。",

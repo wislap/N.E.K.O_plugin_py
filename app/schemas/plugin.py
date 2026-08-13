@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from typing import Literal, Optional, List
 from datetime import datetime
 
@@ -101,7 +101,9 @@ class Plugin(BaseModel):
     slug: str
     short_description: Optional[str]
     author_id: int
-    author_name: str
+    author_name: str = Field(
+        validation_alias=AliasChoices("projected_author_name", "author_name")
+    )
     icon_url: Optional[str]
     repo_url: Optional[str]
     readme: Optional[str]
@@ -129,17 +131,29 @@ class PluginList(Plugin):
     categories: List[PluginCategory] = []
 
 
-class PluginDetail(PluginList):
+class PublicPluginList(PluginList):
+    model_config = ConfigDict(from_attributes=True)
+
+    author: Optional[PluginAuthor] = Field(
+        default=None,
+        validation_alias="projected_author",
+    )
+
+
+class PluginDetail(PublicPluginList):
     model_config = ConfigDict(from_attributes=True)
 
     description: Optional[str]
-    author: PluginAuthor
+    author: PluginAuthor = Field(
+        validation_alias=AliasChoices("projected_author", "author")
+    )
 
 
 class PluginSearchParams(BaseModel):
     q: Optional[str] = None
     category: Optional[str] = None
     author: Optional[str] = None
+    author_id: Optional[int] = None
     sort_by: PluginSortBy = "created_at"
     sort_order: PluginSortOrder = "desc"
     status: Optional[PluginStatus] = None

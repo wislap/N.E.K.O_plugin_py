@@ -115,7 +115,9 @@ class PluginService:
             filters.append(search_filter)
         
         # 作者筛选
-        if params.author:
+        if params.author_id is not None:
+            filters.append(Plugin.author_id == params.author_id)
+        elif params.author:
             filters.append(Plugin.author_name == params.author)
         if author_id is not None:
             filters.append(Plugin.author_id == author_id)

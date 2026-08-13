@@ -6,12 +6,16 @@ from sqlalchemy import and_, func, select
 from app.core.database import get_db
 from app.core.security import get_current_user, get_current_user_optional
 from app.schemas.common import PaginatedResponse
-from app.schemas.plugin import PluginList, PluginSearchParams
+from app.schemas.plugin import PublicPluginList, PluginSearchParams
 from app.schemas.user import PublicAuthor, PublicAuthorStats, User, UserUpdate
 from app.models.plugin import Plugin as PluginModel, PluginStatus
 from app.models.user import User as UserModel
 from app.services.plugin_projection import attach_latest_version
 from app.services.plugin_service import PluginService
+from app.services.public_author_projection_service import (
+    attach_public_authors,
+    resolve_public_authors,
+)
 
 router = APIRouter()
 
@@ -82,12 +86,32 @@ async def get_public_author(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=tr('api.auto.users.theAuthorDoesNotExistOrThereIs2'),
         )
-    return author
+    resolution = (
+        await resolve_public_authors(db, [author_id], include_bio=True)
+    ).get(author_id)
+    if resolution is None:
+        return author
+    projected = resolution.author
+    return author.model_copy(
+        update={
+            "username": projected.username,
+            "display_name": projected.display_name,
+            "avatar_url": projected.avatar_url,
+            "bio": (
+                None
+                if resolution.suppress_profile
+                else resolution.bio
+                if resolution.linked
+                else author.bio
+            ),
+            "website": None if resolution.suppress_profile else author.website,
+        }
+    )
 
 
 @router.get(
     "/authors/{author_id}/plugins",
-    response_model=PaginatedResponse[PluginList],
+    response_model=PaginatedResponse[PublicPluginList],
 )
 async def get_public_author_plugins(
     author_id: int,
@@ -109,6 +133,7 @@ async def get_public_author_plugins(
         author_id=author_id,
     )
     await attach_latest_version(db, result.items)
+    await attach_public_authors(db, result.items)
     await PluginService.attach_liked_by_current_user(
         db,
         result.items,
