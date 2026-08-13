@@ -1,4 +1,5 @@
 {
+  "api.public.unknown_author": "Unknown author",
   "notifications.approved.content": "Your plugin submission has been approved.",
   "notifications.approved.title": "Plugin submission approved",
   "notifications.blocking_comment.content": "A reviewer left blocking feedback. Review the details and submit a revision.",

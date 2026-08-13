@@ -17,6 +17,7 @@ from app.services.plugin_projection import (
     attach_latest_version_single,
 )
 from app.services.plugin_service import PluginService
+from app.services.public_author_projection_service import attach_public_authors
 from app.models.plugin import PluginStatus
 
 router = APIRouter()
@@ -61,6 +62,7 @@ async def list_plugins(
     
     result = await PluginService.get_plugins(db, params, page, page_size)
     await attach_latest_version(db, result.items, channel=channel)
+    await attach_public_authors(db, result.items)
     await PluginService.attach_liked_by_current_user(
         db, result.items, current_user.id if current_user else None
     )
@@ -79,6 +81,7 @@ async def get_featured_plugins(
     """
     plugins = await PluginService.get_featured_plugins(db, limit)
     await attach_latest_version(db, plugins, channel=channel)
+    await attach_public_authors(db, plugins)
     await PluginService.attach_liked_by_current_user(
         db, plugins, current_user.id if current_user else None
     )
@@ -97,6 +100,7 @@ async def get_popular_plugins(
     """
     plugins = await PluginService.get_popular_plugins(db, limit)
     await attach_latest_version(db, plugins, channel=channel)
+    await attach_public_authors(db, plugins)
     await PluginService.attach_liked_by_current_user(
         db, plugins, current_user.id if current_user else None
     )
@@ -115,6 +119,7 @@ async def get_newest_plugins(
     """
     plugins = await PluginService.get_newest_plugins(db, limit)
     await attach_latest_version(db, plugins, channel=channel)
+    await attach_public_authors(db, plugins)
     await PluginService.attach_liked_by_current_user(
         db, plugins, current_user.id if current_user else None
     )
@@ -132,6 +137,7 @@ async def get_my_plugins(
     """
     plugins = await PluginService.get_plugins_by_author(db, current_user.id)
     await attach_latest_version(db, plugins, channel=channel)
+    await attach_public_authors(db, plugins)
     await PluginService.attach_liked_by_current_user(db, plugins, current_user.id)
     return plugins
 
@@ -153,6 +159,7 @@ async def get_plugin_by_slug(
             detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     await attach_latest_version_single(db, plugin, channel=channel)
+    await attach_public_authors(db, [plugin])
     await PluginService.attach_liked_by_current_user(
         db, [plugin], current_user.id if current_user else None
     )
@@ -176,6 +183,7 @@ async def get_plugin(
             detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     await attach_latest_version_single(db, plugin, channel=channel)
+    await attach_public_authors(db, [plugin])
     await PluginService.attach_liked_by_current_user(
         db, [plugin], current_user.id if current_user else None
     )

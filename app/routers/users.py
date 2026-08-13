@@ -12,6 +12,10 @@ from app.models.plugin import Plugin as PluginModel, PluginStatus
 from app.models.user import User as UserModel
 from app.services.plugin_projection import attach_latest_version
 from app.services.plugin_service import PluginService
+from app.services.public_author_projection_service import (
+    attach_public_authors,
+    resolve_public_authors,
+)
 
 router = APIRouter()
 
@@ -82,7 +86,16 @@ async def get_public_author(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=tr('api.auto.users.theAuthorDoesNotExistOrThereIs2'),
         )
-    return author
+    projected = (await resolve_public_authors(db, [author_id])).get(author_id)
+    if projected is None:
+        return author
+    return author.model_copy(
+        update={
+            "username": projected.username,
+            "display_name": projected.display_name,
+            "avatar_url": projected.avatar_url,
+        }
+    )
 
 
 @router.get(
@@ -109,6 +122,7 @@ async def get_public_author_plugins(
         author_id=author_id,
     )
     await attach_latest_version(db, result.items)
+    await attach_public_authors(db, result.items)
     await PluginService.attach_liked_by_current_user(
         db,
         result.items,
