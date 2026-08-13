@@ -72,6 +72,42 @@ async def test_legacy_admin_paths_are_not_kept(client: AsyncClient):
         assert response.status_code in {404, 405}
 
 
+async def test_admin_plugin_author_filter_keeps_snapshot_name_semantics(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    operator = await create_test_user(
+        db_session,
+        "plugin_filter_operator",
+        "plugin-filter-operator@example.com",
+    )
+    author = await create_test_user(
+        db_session,
+        "current_author_name",
+        "current-author-name@example.com",
+    )
+    await grant_permission(db_session, operator, "plugin:manage")
+    plugin = await make_plugin(
+        author=author,
+        slug="snapshot-author-filter",
+        name="Snapshot Author Filter",
+    )
+    plugin.author_name = "historical_author_snapshot"
+    await db_session.commit()
+
+    response = await client.get(
+        "/api/v1/admin/plugins",
+        params={"author": "historical_author_snapshot"},
+        headers={"Authorization": f"Bearer {await login(client, operator.username)}"},
+    )
+
+    assert response.status_code == 200
+    assert [item["slug"] for item in response.json()["items"]] == [
+        "snapshot-author-filter"
+    ]
+
+
 async def test_zone_management_permission_allows_non_admin_operator(
     client: AsyncClient,
     db_session: AsyncSession,

@@ -37,6 +37,7 @@ from app.middleware.request_body_limit import RequestBodyLimitMiddleware
 from app.middleware.locale import LocaleMiddleware
 from app.middleware.sensitive_response import sensitive_response_middleware
 from app.services.readiness_service import check_readiness
+from app.services.personalization_projection_client import close_projection_client
 
 
 @asynccontextmanager
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI):
     yield
     
     # 关闭时清理资源
+    await close_projection_client()
     await engine.dispose()
 
 

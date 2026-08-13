@@ -153,6 +153,7 @@ class PluginSearchParams(BaseModel):
     q: Optional[str] = None
     category: Optional[str] = None
     author: Optional[str] = None
+    author_id: Optional[int] = None
     sort_by: PluginSortBy = "created_at"
     sort_order: PluginSortOrder = "desc"
     status: Optional[PluginStatus] = None

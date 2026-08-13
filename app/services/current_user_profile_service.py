@@ -5,10 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-import httpx
 from pydantic import EmailStr, TypeAdapter, ValidationError
 
 from app.core.config import settings
+from app.services.personalization_projection_client import (
+    AUTH_USER_STATES,
+    ProjectionSourceUnavailable,
+    query_projection,
+)
 
 
 AuthUserState = Literal["active", "deletion_scheduled", "disabled", "deleted"]
@@ -16,10 +20,7 @@ Source = Literal["auth", "community"]
 _EMAIL_ADAPTER = TypeAdapter(EmailStr)
 
 
-class PersonalizationSourceUnavailable(RuntimeError):
-    def __init__(self, source: Source) -> None:
-        self.source = source
-        super().__init__(f"{source} personalization source is unavailable")
+PersonalizationSourceUnavailable = ProjectionSourceUnavailable
 
 
 class AuthUserNotActive(RuntimeError):
@@ -38,81 +39,25 @@ class CurrentUserProfile:
     bio: str | None
 
 
-async def _post_json(
-    *,
-    client: httpx.AsyncClient,
-    url: str,
-    body: dict[str, Any],
-    header: str,
-    token: str,
-    source: Source,
-) -> dict[str, Any]:
-    try:
-        response = await client.post(
-            url,
-            json=body,
-            headers={header: token, "accept": "application/json"},
-        )
-        response.raise_for_status()
-        payload = response.json()
-        if not isinstance(payload, dict):
-            raise ValueError("response must be an object")
-        return payload
-    except (httpx.HTTPError, TypeError, ValueError) as exc:
-        raise PersonalizationSourceUnavailable(source) from exc
-
-
-def _single_projection(
-    payload: dict[str, Any],
-    *,
-    auth_user_id: str,
-    fields: tuple[str, ...],
-    source: Source,
-    collection: str,
-) -> dict[str, Any] | None:
-    try:
-        values = payload[collection]
-        missing = payload["missing"]
-        if not isinstance(values, dict) or not isinstance(missing, list):
-            raise ValueError("invalid response collection")
-        if set(values) | set(missing) != {auth_user_id} or set(values) & set(missing):
-            raise ValueError("response does not partition the request")
-        if len(missing) != len(set(missing)):
-            raise ValueError("duplicate missing identity")
-        if auth_user_id in missing:
-            return None
-        value = values[auth_user_id]
-        if not isinstance(value, dict) or set(value) != set(fields):
-            raise ValueError("projection is incomplete")
-        return value
-    except (KeyError, TypeError, ValueError) as exc:
-        raise PersonalizationSourceUnavailable(source) from exc
-
-
 async def _auth_projection(
-    client: httpx.AsyncClient,
     auth_user_id: str,
     fields: tuple[str, ...],
 ) -> dict[str, Any]:
-    payload = await _post_json(
-        client=client,
+    values = await query_projection(
+        source="auth",
         url=f"{settings.AUTH_DOMAIN_SERVICE_URL.rstrip('/')}/internal/identity/query",
-        body={"users": [auth_user_id], "fields": list(fields)},
         header="x-auth-domain-token",
         token=settings.AUTH_DOMAIN_MARKET_TOKEN,
-        source="auth",
-    )
-    value = _single_projection(
-        payload,
-        auth_user_id=auth_user_id,
-        fields=fields,
-        source="auth",
+        identities=[auth_user_id],
+        identity_field="users",
         collection="users",
+        fields=fields,
     )
+    value = values.get(auth_user_id)
     if value is None:
         raise PersonalizationSourceUnavailable("auth")
     state = value.get("state")
-    if state not in {"active", "deletion_scheduled", "disabled", "deleted"}:
+    if state not in AUTH_USER_STATES:
         raise PersonalizationSourceUnavailable("auth")
     return value
 
@@ -142,40 +87,35 @@ async def resolve_current_user_profile(auth_user_id: str) -> CurrentUserProfile:
     prevents combining values observed on opposite sides of a state change.
     """
 
-    async with httpx.AsyncClient(timeout=settings.PERSONALIZATION_TIMEOUT_SECONDS) as client:
-        identity, contact = await _resolve_auth_parts(client, auth_user_id)
-        state = identity["state"]
-        if state != contact["state"]:
-            raise PersonalizationSourceUnavailable("auth")
-        if state in {"disabled", "deleted"}:
-            raise AuthUserNotActive(state)
+    identity, contact = await _resolve_auth_parts(auth_user_id)
+    state = identity["state"]
+    if state != contact["state"]:
+        raise PersonalizationSourceUnavailable("auth")
+    if state in {"disabled", "deleted"}:
+        raise AuthUserNotActive(state)
 
-        username = _optional_string(identity.get("username"), source="auth")
-        email = _optional_email(contact.get("email"))
-        email_verified = contact.get("email_verified")
-        if not isinstance(email_verified, bool):
-            raise PersonalizationSourceUnavailable("auth")
+    username = _optional_string(identity.get("username"), source="auth")
+    email = _optional_email(contact.get("email"))
+    email_verified = contact.get("email_verified")
+    if not isinstance(email_verified, bool):
+        raise PersonalizationSourceUnavailable("auth")
 
-        profile = None
-        if settings.community_profile_enabled:
-            profile_payload = await _post_json(
-                client=client,
-                url=f"{settings.COMMUNITY_SERVICE_URL.rstrip('/')}/api/v1/profile-directory/query",
-                body={
-                    "auth_user_ids": [auth_user_id],
-                    "fields": ["display_name", "avatar_url", "bio"],
-                },
-                header="x-profile-directory-token",
-                token=settings.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN,
-                source="community",
-            )
-            profile = _single_projection(
-                profile_payload,
-                auth_user_id=auth_user_id,
-                fields=("display_name", "avatar_url", "bio"),
-                source="community",
-                collection="profiles",
-            )
+    profile = None
+    if settings.community_profile_enabled:
+        profiles = await query_projection(
+            source="community",
+            url=(
+                f"{settings.COMMUNITY_SERVICE_URL.rstrip('/')}"
+                "/api/v1/profile-directory/query"
+            ),
+            header="x-profile-directory-token",
+            token=settings.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN,
+            identities=[auth_user_id],
+            identity_field="auth_user_ids",
+            collection="profiles",
+            fields=("display_name", "avatar_url", "bio"),
+        )
+        profile = profiles.get(auth_user_id)
     if profile is None:
         profile = {"display_name": None, "avatar_url": None, "bio": None}
 
@@ -190,12 +130,10 @@ async def resolve_current_user_profile(auth_user_id: str) -> CurrentUserProfile:
 
 
 async def _resolve_auth_parts(
-    client: httpx.AsyncClient,
     auth_user_id: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    identity = await _auth_projection(client, auth_user_id, ("state", "username"))
+    identity = await _auth_projection(auth_user_id, ("state", "username"))
     contact = await _auth_projection(
-        client,
         auth_user_id,
         ("state", "email", "email_verified"),
     )

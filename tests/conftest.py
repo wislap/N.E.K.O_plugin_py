@@ -28,6 +28,7 @@ from app.main import app
 from app.models import User
 from app.routers import submissions as submissions_router
 from app.services.readiness_service import expected_migration_heads
+from app.services.personalization_projection_client import close_projection_client
 from app.services.repository_target_resolver import VerifiedRepositoryTarget
 from app.utils.plugin_validator import parse_github_repository
 
@@ -117,6 +118,7 @@ async def db_session() -> AsyncIterator[AsyncSession]:
 
 @pytest_asyncio.fixture()
 async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+    await close_projection_client()
     async def override_get_db() -> AsyncIterator[AsyncSession]:
         yield db_session
 
@@ -163,6 +165,7 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
         async with AsyncClient(app=app, base_url="http://test") as test_client:
             yield test_client
     finally:
+        await close_projection_client()
         submissions_router.service.repository_target_resolver = original_target_resolver
         app.dependency_overrides.clear()
 

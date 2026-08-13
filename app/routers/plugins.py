@@ -28,7 +28,11 @@ LatestChannel = Literal["stable", "beta"]
 async def list_plugins(
     q: Optional[str] = Query(None, description="搜索关键词"),
     category: Optional[str] = Query(None, description="分类slug"),
-    author: Optional[str] = Query(None, description="作者名"),
+    author: Optional[str] = Query(
+        None,
+        description="兼容筛选：Market 本地作者名；公开页面应优先使用 author_id",
+    ),
+    author_id: Optional[int] = Query(None, ge=1, description="作者 ID"),
     plugin_status: Optional[PluginStatus] = Query(None, alias="status", description="插件状态"),
     sort_by: PluginSortBy = Query("created_at", description="排序字段"),
     sort_order: PluginSortOrder = Query("desc", description="排序方向: asc/desc"),
@@ -54,6 +58,7 @@ async def list_plugins(
         q=q,
         category=category,
         author=author,
+        author_id=author_id,
         sort_by=sort_by,
         sort_order=sort_order,
         status=plugin_status,

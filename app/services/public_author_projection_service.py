@@ -8,7 +8,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +16,12 @@ from app.i18n import tr
 from app.models.plugin import Plugin
 from app.models.user import User
 from app.schemas.plugin import PluginAuthor
+from app.services.personalization_projection_client import (
+    ProjectionSource,
+    ProjectionSourceUnavailable,
+    public_projection_cache_ttl,
+    query_projection,
+)
 
 
 _AUTH_FIELDS = ("state", "username")
@@ -46,6 +51,7 @@ async def resolve_public_authors(
             await db.execute(
                 select(User).where(
                     User.id.in_(distinct_author_ids),
+                    User.is_active.is_(True),
                     User.deleted_at.is_(None),
                 )
             )
@@ -95,7 +101,6 @@ async def resolve_public_authors(
             "disabled",
             "deleted",
         }
-
         if not auth_user_exists or auth_user_inactive:
             username = unknown_author
             display_name = None
@@ -112,7 +117,7 @@ async def resolve_public_authors(
                 if not linked_author or auth_profiles is None
                 else unknown_author
             ) or unknown_author
-            if community_profile is not None:
+            if auth_profiles is not None and community_profile is not None:
                 display_name = _public_text(community_profile.get("display_name"))
                 avatar_url = community_profile.get("avatar_url")
                 if not isinstance(avatar_url, str):
@@ -162,58 +167,31 @@ def _is_auth_user_id(value: object) -> bool:
     return str(parsed) == value and parsed.version in range(1, 9)
 
 
-def _valid_partition(
-    payload: object,
-    *,
-    requested: list[str],
-    collection: str,
-    fields: tuple[str, ...],
-) -> dict[str, dict[str, Any]] | None:
-    if not isinstance(payload, dict):
-        return None
-    values = payload.get(collection)
-    missing = payload.get("missing")
-    if not isinstance(values, dict) or not isinstance(missing, list):
-        return None
-    if (
-        set(values) | set(missing) != set(requested)
-        or set(values) & set(missing)
-        or len(missing) != len(set(missing))
-    ):
-        return None
-    for auth_user_id, value in values.items():
-        if auth_user_id not in requested or not isinstance(value, dict):
-            return None
-        if set(value) != set(fields):
-            return None
-    return values
-
-
 async def _post_projection(
-    client: httpx.AsyncClient,
     *,
+    source: ProjectionSource,
     url: str,
     header: str,
     token: str,
-    body: dict[str, Any],
+    identity_field: str,
     requested: list[str],
     collection: str,
     fields: tuple[str, ...],
+    cache_ttl_seconds: float = 0,
 ) -> dict[str, dict[str, Any]] | None:
     try:
-        response = await client.post(
-            url,
-            headers={header: token, "accept": "application/json"},
-            json=body,
-        )
-        response.raise_for_status()
-        return _valid_partition(
-            response.json(),
-            requested=requested,
+        return await query_projection(
+            source=source,
+            url=url,
+            header=header,
+            token=token,
+            identities=requested,
+            identity_field=identity_field,
             collection=collection,
             fields=fields,
+            cache_ttl_seconds=cache_ttl_seconds,
         )
-    except (httpx.HTTPError, TypeError, ValueError):
+    except ProjectionSourceUnavailable:
         return None
 
 
@@ -224,38 +202,35 @@ async def _resolve_sources(
 ) -> tuple[dict[str, dict[str, Any]] | None, dict[str, dict[str, Any]] | None]:
     if not auth_user_ids:
         return {}, {}
-    async with httpx.AsyncClient(timeout=settings.PERSONALIZATION_TIMEOUT_SECONDS) as client:
-        auth_request = _post_projection(
-            client,
-            url=f"{settings.AUTH_DOMAIN_SERVICE_URL.rstrip('/')}/internal/identity/query",
-            header="x-auth-domain-token",
-            token=settings.AUTH_DOMAIN_MARKET_TOKEN,
-            body={"users": auth_user_ids, "fields": list(_AUTH_FIELDS)},
+    auth_request = _post_projection(
+        source="auth",
+        url=f"{settings.AUTH_DOMAIN_SERVICE_URL.rstrip('/')}/internal/identity/query",
+        header="x-auth-domain-token",
+        token=settings.AUTH_DOMAIN_MARKET_TOKEN,
+        identity_field="users",
+        requested=auth_user_ids,
+        collection="users",
+        fields=_AUTH_FIELDS,
+    )
+    community_request = (
+        _post_projection(
+            source="community",
+            url=(
+                f"{settings.COMMUNITY_SERVICE_URL.rstrip('/')}"
+                "/api/v1/profile-directory/query"
+            ),
+            header="x-profile-directory-token",
+            token=settings.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN,
+            identity_field="auth_user_ids",
             requested=auth_user_ids,
-            collection="users",
-            fields=_AUTH_FIELDS,
+            collection="profiles",
+            fields=community_fields,
+            cache_ttl_seconds=public_projection_cache_ttl(),
         )
-        community_request = (
-            _post_projection(
-                client,
-                url=(
-                    f"{settings.COMMUNITY_SERVICE_URL.rstrip('/')}"
-                    "/api/v1/profile-directory/query"
-                ),
-                header="x-profile-directory-token",
-                token=settings.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN,
-                body={
-                    "auth_user_ids": auth_user_ids,
-                    "fields": list(community_fields),
-                },
-                requested=auth_user_ids,
-                collection="profiles",
-                fields=community_fields,
-            )
-            if settings.community_profile_enabled
-            else asyncio.sleep(0, result=None)
-        )
-        return await asyncio.gather(auth_request, community_request)
+        if settings.community_profile_enabled
+        else asyncio.sleep(0, result=None)
+    )
+    return await asyncio.gather(auth_request, community_request)
 
 
 async def attach_public_authors(db: AsyncSession, plugins: Sequence[Plugin]) -> None:
