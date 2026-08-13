@@ -26,7 +26,7 @@ _COMMUNITY_FIELDS = ("display_name", "avatar_url")
 @dataclass(frozen=True, slots=True)
 class PublicAuthorResolution:
     author: PluginAuthor
-    inactive: bool
+    suppress_profile: bool
     linked: bool
     bio: str | None
 
@@ -88,6 +88,9 @@ async def resolve_public_authors(
         auth_user_exists = (
             not linked_author or auth_profiles is None or auth_profile is not None
         )
+        auth_user_authoritatively_missing = (
+            linked_author and auth_profiles is not None and auth_profile is None
+        )
         auth_user_inactive = auth_profile is not None and auth_profile.get("state") in {
             "disabled",
             "deleted",
@@ -131,7 +134,7 @@ async def resolve_public_authors(
                 display_name=display_name,
                 avatar_url=avatar_url,
             ),
-            inactive=auth_user_inactive,
+            suppress_profile=auth_user_inactive or auth_user_authoritatively_missing,
             linked=linked_author,
             bio=bio,
         )

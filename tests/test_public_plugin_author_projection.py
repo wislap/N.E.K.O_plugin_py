@@ -386,6 +386,55 @@ async def test_public_plugin_author_respects_authoritative_community_missing(
     assert profile_response.json()["bio"] is None
 
 
+async def test_public_author_hides_profile_when_auth_identity_is_missing(
+    client,
+    db_session,
+    make_plugin,
+    monkeypatch,
+) -> None:
+    configure_author_sources(monkeypatch)
+    author = User(
+        username="stale-user",
+        display_name="Stale Display",
+        avatar_url="https://stale.example/avatar.png",
+        bio="Stale biography",
+        website="https://stale.example/profile",
+        email="auth-missing@example.com",
+        auth_user_id=AUTH_USER_ID,
+        ory_subject="kratos-auth-missing",
+        hashed_password="",
+        is_active=True,
+    )
+    db_session.add(author)
+    await db_session.commit()
+    await db_session.refresh(author)
+    await make_plugin(author=author, slug="auth-missing", name="Auth Missing")
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://auth-domain:3000/internal/identity/query").mock(
+            return_value=Response(
+                200,
+                json={"users": {}, "missing": [AUTH_USER_ID]},
+            )
+        )
+        router.post("http://community:8000/api/v1/profile-directory/query").mock(
+            return_value=Response(
+                200,
+                json={"profiles": {}, "missing": [AUTH_USER_ID]},
+            )
+        )
+        response = await client.get(f"/api/v1/authors/{author.id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["username"] == "未知作者"
+    assert body["display_name"] is None
+    assert body["avatar_url"] is None
+    assert body["bio"] is None
+    assert body["website"] is None
+    assert "stale.example" not in response.text
+
+
 async def test_public_plugin_author_uses_auth_when_community_is_disabled(
     client,
     db_session,

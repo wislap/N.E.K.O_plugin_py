@@ -99,12 +99,12 @@ async def get_public_author(
             "avatar_url": projected.avatar_url,
             "bio": (
                 None
-                if resolution.inactive
+                if resolution.suppress_profile
                 else resolution.bio
                 if resolution.linked
                 else author.bio
             ),
-            "website": None if resolution.inactive else author.website,
+            "website": None if resolution.suppress_profile else author.website,
         }
     )
 
