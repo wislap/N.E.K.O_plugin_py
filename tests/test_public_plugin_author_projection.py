@@ -207,6 +207,47 @@ async def test_public_plugin_list_degrades_without_exposing_uuid(
     assert AUTH_USER_ID not in response.text
 
 
+async def test_public_plugin_list_keeps_safe_local_username_when_sources_are_down(
+    client,
+    db_session,
+    make_plugin,
+    monkeypatch,
+) -> None:
+    configure_author_sources(monkeypatch)
+    author = User(
+        username="last-known-good",
+        display_name="Stale Display Name",
+        avatar_url="https://stale.example/avatar.png",
+        email="last-known-good@example.com",
+        auth_user_id=AUTH_USER_ID,
+        ory_subject="kratos-last-known-good",
+        hashed_password="",
+        is_active=True,
+    )
+    db_session.add(author)
+    await db_session.commit()
+    await db_session.refresh(author)
+    await make_plugin(author=author, slug="safe-fallback", name="Safe Fallback")
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://auth-domain:3000/internal/identity/query").mock(
+            return_value=Response(503)
+        )
+        router.post("http://community:8000/api/v1/profile-directory/query").mock(
+            return_value=Response(503)
+        )
+        response = await client.get("/api/v1/plugins")
+
+    item = next(
+        item for item in response.json()["items"] if item["author_id"] == author.id
+    )
+    assert item["author_name"] == "last-known-good"
+    assert item["author"]["display_name"] is None
+    assert item["author"]["avatar_url"] is None
+    assert "Stale Display Name" not in response.text
+    assert "stale.example" not in response.text
+
+
 async def test_public_plugin_author_hides_disabled_auth_user(
     client,
     db_session,
@@ -218,6 +259,8 @@ async def test_public_plugin_author_hides_disabled_auth_user(
         username="stale-public-name",
         display_name="Stale Display Name",
         avatar_url="https://stale.example/avatar.png",
+        bio="Stale biography",
+        website="https://stale.example/profile",
         email="disabled-author@example.com",
         auth_user_id=AUTH_USER_ID,
         ory_subject="kratos-disabled-author",
@@ -259,6 +302,7 @@ async def test_public_plugin_author_hides_disabled_auth_user(
             )
         )
         response = await client.get("/api/v1/plugins")
+        profile_response = await client.get(f"/api/v1/authors/{author.id}")
 
     item = next(
         item for item in response.json()["items"] if item["author_id"] == author.id
@@ -268,6 +312,10 @@ async def test_public_plugin_author_hides_disabled_auth_user(
     assert item["author"]["avatar_url"] is None
     assert "canonical-disabled" not in response.text
     assert "Stale Display Name" not in response.text
+
+    profile = profile_response.json()
+    assert profile["bio"] is None
+    assert profile["website"] is None
 
 
 async def test_public_plugin_author_respects_authoritative_community_missing(

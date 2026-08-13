@@ -86,14 +86,17 @@ async def get_public_author(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=tr('api.auto.users.theAuthorDoesNotExistOrThereIs2'),
         )
-    projected = (await resolve_public_authors(db, [author_id])).get(author_id)
-    if projected is None:
+    resolution = (await resolve_public_authors(db, [author_id])).get(author_id)
+    if resolution is None:
         return author
+    projected = resolution.author
     return author.model_copy(
         update={
             "username": projected.username,
             "display_name": projected.display_name,
             "avatar_url": projected.avatar_url,
+            "bio": None if resolution.inactive else author.bio,
+            "website": None if resolution.inactive else author.website,
         }
     )
 

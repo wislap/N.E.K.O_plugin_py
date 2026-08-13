@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -22,10 +23,16 @@ _AUTH_FIELDS = ("state", "username")
 _COMMUNITY_FIELDS = ("display_name", "avatar_url")
 
 
+@dataclass(frozen=True, slots=True)
+class PublicAuthorResolution:
+    author: PluginAuthor
+    inactive: bool
+
+
 async def resolve_public_authors(
     db: AsyncSession,
     author_ids: Sequence[int],
-) -> dict[int, PluginAuthor]:
+) -> dict[int, PublicAuthorResolution]:
     """Resolve distinct Market author IDs to safe public identity fields."""
     distinct_author_ids = sorted(set(author_ids))
     if not distinct_author_ids:
@@ -51,7 +58,7 @@ async def resolve_public_authors(
     )
     auth_profiles, community_profiles = await _resolve_sources(linked_ids)
     unknown_author = tr("api.public.unknown_author")
-    resolved: dict[int, PluginAuthor] = {}
+    resolved: dict[int, PublicAuthorResolution] = {}
 
     for author in authors:
         auth_user_id = author.auth_user_id
@@ -86,28 +93,31 @@ async def resolve_public_authors(
                 if auth_profile is not None
                 else None
             )
-            username = (
-                canonical_username
-                or (local_username if not linked_author else None)
-                or unknown_author
-            )
+            username = canonical_username or (
+                local_username
+                if not linked_author or auth_profiles is None
+                else unknown_author
+            ) or unknown_author
             if community_profile is not None:
                 display_name = _public_text(community_profile.get("display_name"))
                 avatar_url = community_profile.get("avatar_url")
                 if not isinstance(avatar_url, str):
                     avatar_url = None
-            elif linked_author and community_profiles is not None:
+            elif linked_author:
                 display_name = None
                 avatar_url = None
             else:
                 display_name = local_display_name
                 avatar_url = author.avatar_url
 
-        resolved[author.id] = PluginAuthor(
-            id=author.id,
-            username=username,
-            display_name=display_name,
-            avatar_url=avatar_url,
+        resolved[author.id] = PublicAuthorResolution(
+            author=PluginAuthor(
+                id=author.id,
+                username=username,
+                display_name=display_name,
+                avatar_url=avatar_url,
+            ),
+            inactive=auth_user_inactive,
         )
     return resolved
 
@@ -237,14 +247,16 @@ async def attach_public_authors(db: AsyncSession, plugins: Sequence[Plugin]) -> 
     unknown_author = tr("api.public.unknown_author")
 
     for plugin in plugins:
-        projected = projected_authors.get(
-            plugin.author_id,
-            PluginAuthor(
+        resolution = projected_authors.get(plugin.author_id)
+        projected = (
+            resolution.author
+            if resolution is not None
+            else PluginAuthor(
                 id=plugin.author_id,
                 username=unknown_author,
                 display_name=None,
                 avatar_url=None,
-            ),
+            )
         )
         plugin.__dict__["projected_author"] = projected
         plugin.__dict__["projected_author_name"] = (
