@@ -145,19 +145,28 @@ async def test_public_author_profile_uses_the_same_authoritative_projection(
                 },
             )
         )
-        router.post("http://community:8000/api/v1/profile-directory/query").mock(
-            return_value=Response(
+        def profile_query(request: Request) -> Response:
+            assert json.loads(request.content)["fields"] == [
+                "display_name",
+                "avatar_url",
+                "bio",
+            ]
+            return Response(
                 200,
                 json={
                     "profiles": {
                         AUTH_USER_ID: {
                             "display_name": "猫娘",
                             "avatar_url": "https://community.example/avatar.webp",
+                            "bio": "Community bio",
                         }
                     },
                     "missing": [],
                 },
             )
+
+        router.post("http://community:8000/api/v1/profile-directory/query").mock(
+            side_effect=profile_query
         )
         response = await client.get(f"/api/v1/authors/{author.id}")
 
@@ -166,6 +175,7 @@ async def test_public_author_profile_uses_the_same_authoritative_projection(
     assert body["username"] == "StarrySerendipity"
     assert body["display_name"] == "猫娘"
     assert body["avatar_url"] == "https://community.example/avatar.webp"
+    assert body["bio"] == "Community bio"
     assert AUTH_USER_ID not in response.text
 
 
@@ -329,6 +339,7 @@ async def test_public_plugin_author_respects_authoritative_community_missing(
         username="stale-username",
         display_name="Stale Display Name",
         avatar_url="https://stale.example/avatar.png",
+        bio="Stale biography",
         email="missing-profile@example.com",
         auth_user_id=AUTH_USER_ID,
         ory_subject="kratos-missing-profile",
@@ -362,6 +373,7 @@ async def test_public_plugin_author_respects_authoritative_community_missing(
             )
         )
         response = await client.get("/api/v1/plugins")
+        profile_response = await client.get(f"/api/v1/authors/{author.id}")
 
     item = next(
         item for item in response.json()["items"] if item["author_id"] == author.id
@@ -371,6 +383,7 @@ async def test_public_plugin_author_respects_authoritative_community_missing(
     assert item["author"]["avatar_url"] is None
     assert "Stale Display Name" not in response.text
     assert "stale.example" not in response.text
+    assert profile_response.json()["bio"] is None
 
 
 async def test_public_plugin_author_uses_auth_when_community_is_disabled(

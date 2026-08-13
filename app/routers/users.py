@@ -86,7 +86,9 @@ async def get_public_author(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=tr('api.auto.users.theAuthorDoesNotExistOrThereIs2'),
         )
-    resolution = (await resolve_public_authors(db, [author_id])).get(author_id)
+    resolution = (
+        await resolve_public_authors(db, [author_id], include_bio=True)
+    ).get(author_id)
     if resolution is None:
         return author
     projected = resolution.author
@@ -95,7 +97,13 @@ async def get_public_author(
             "username": projected.username,
             "display_name": projected.display_name,
             "avatar_url": projected.avatar_url,
-            "bio": None if resolution.inactive else author.bio,
+            "bio": (
+                None
+                if resolution.inactive
+                else resolution.bio
+                if resolution.linked
+                else author.bio
+            ),
             "website": None if resolution.inactive else author.website,
         }
     )

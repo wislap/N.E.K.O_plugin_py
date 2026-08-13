@@ -27,11 +27,15 @@ _COMMUNITY_FIELDS = ("display_name", "avatar_url")
 class PublicAuthorResolution:
     author: PluginAuthor
     inactive: bool
+    linked: bool
+    bio: str | None
 
 
 async def resolve_public_authors(
     db: AsyncSession,
     author_ids: Sequence[int],
+    *,
+    include_bio: bool = False,
 ) -> dict[int, PublicAuthorResolution]:
     """Resolve distinct Market author IDs to safe public identity fields."""
     distinct_author_ids = sorted(set(author_ids))
@@ -56,7 +60,13 @@ async def resolve_public_authors(
             if _is_auth_user_id(author.auth_user_id)
         )
     )
-    auth_profiles, community_profiles = await _resolve_sources(linked_ids)
+    community_fields = (
+        (*_COMMUNITY_FIELDS, "bio") if include_bio else _COMMUNITY_FIELDS
+    )
+    auth_profiles, community_profiles = await _resolve_sources(
+        linked_ids,
+        community_fields=community_fields,
+    )
     unknown_author = tr("api.public.unknown_author")
     resolved: dict[int, PublicAuthorResolution] = {}
 
@@ -87,6 +97,7 @@ async def resolve_public_authors(
             username = unknown_author
             display_name = None
             avatar_url = None
+            bio = None
         else:
             canonical_username = (
                 _public_text(auth_profile.get("username"))
@@ -103,12 +114,15 @@ async def resolve_public_authors(
                 avatar_url = community_profile.get("avatar_url")
                 if not isinstance(avatar_url, str):
                     avatar_url = None
+                bio = _public_text(community_profile.get("bio")) if include_bio else None
             elif linked_author:
                 display_name = None
                 avatar_url = None
+                bio = None
             else:
                 display_name = local_display_name
                 avatar_url = author.avatar_url
+                bio = _public_text(author.bio) if include_bio else None
 
         resolved[author.id] = PublicAuthorResolution(
             author=PluginAuthor(
@@ -118,6 +132,8 @@ async def resolve_public_authors(
                 avatar_url=avatar_url,
             ),
             inactive=auth_user_inactive,
+            linked=linked_author,
+            bio=bio,
         )
     return resolved
 
@@ -200,6 +216,8 @@ async def _post_projection(
 
 async def _resolve_sources(
     auth_user_ids: list[str],
+    *,
+    community_fields: tuple[str, ...],
 ) -> tuple[dict[str, dict[str, Any]] | None, dict[str, dict[str, Any]] | None]:
     if not auth_user_ids:
         return {}, {}
@@ -225,11 +243,11 @@ async def _resolve_sources(
                 token=settings.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN,
                 body={
                     "auth_user_ids": auth_user_ids,
-                    "fields": list(_COMMUNITY_FIELDS),
+                    "fields": list(community_fields),
                 },
                 requested=auth_user_ids,
                 collection="profiles",
-                fields=_COMMUNITY_FIELDS,
+                fields=community_fields,
             )
             if settings.community_profile_enabled
             else asyncio.sleep(0, result=None)
