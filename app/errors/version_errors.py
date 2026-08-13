@@ -21,6 +21,7 @@ ERROR_CODE_TO_HTTP: dict[str, int] = {
     "release_asset_not_found": 400,
     "release_asset_too_large": 413,
     "release_publish_failed": 502,
+    "release_verification_rejected": 422,
     "version_already_exists": 409,
     "version_already_yanked": 409,
     "version_yanked_cannot_republish": 409,

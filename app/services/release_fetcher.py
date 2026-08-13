@@ -100,7 +100,7 @@ def _parse_repo_path(url: str) -> tuple[str, str]:
     return repository.comparison_key
 
 
-def _parse_release_url(url: str) -> GitHubReleaseReference:
+def parse_release_url(url: str) -> GitHubReleaseReference:
     """从 release_url 抠出 GitHub release 引用。
 
     `tag` 与 `release_id` 至少有一个非 None。
@@ -131,7 +131,7 @@ def parse_release_reference(
     plugin_repo_url: str,
 ) -> GitHubReleaseReference:
     """Parse a release URL and verify that it belongs to the plugin repo."""
-    reference = _parse_release_url(release_url)
+    reference = parse_release_url(release_url)
     plugin_owner, plugin_repo = _parse_repo_path(plugin_repo_url)
 
     if (
@@ -689,6 +689,9 @@ class ReleaseFetcher:
 
 __all__ = [
     "ALLOWED_ASSET_SUFFIXES",
+    "GitHubReleaseReference",
     "ReleaseFetcher",
     "ResolvedRelease",
+    "parse_release_reference",
+    "parse_release_url",
 ]

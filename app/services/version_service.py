@@ -1,7 +1,8 @@
 """版本服务（重构后）。
 
-只暴露 4 个对外方法：
+对外版本操作包括：
 - `publish_from_release` 作者发版（拉 GitHub release → 冻结 hash → 落库）
+- `publish_verified_release` 匿名标准 Release 自动发版
 - `yank` 撤回单向（自动晋级次新版本 + 写通知 + audit log）
 - `list_versions` 按 channel / yank 过滤的列表
 - `get_latest` (plugin, channel) 上 is_latest=true AND yanked_at IS NULL 的那条
@@ -23,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import utc_now
 from app.errors.version_errors import ReleaseFetchError, VersionDomainError
-from app.models.plugin import Plugin
+from app.models.plugin import Plugin, PluginStatus
 from app.models.user import User
 from app.models.version import Version
 from app.services.notification_service import NotificationService
@@ -256,12 +257,57 @@ class VersionService:
         """
         _ensure_channel_valid(channel)
         _ensure_can_manage_versions(plugin, actor)
+        version, _ = await VersionService._publish_release(
+            db,
+            plugin=plugin,
+            actor_id=actor.id,
+            release_url=release_url,
+            channel=channel,
+            changelog=changelog,
+            fetcher=fetcher,
+            require_verified=False,
+            idempotent=False,
+        )
+        return version
+
+    @staticmethod
+    async def publish_verified_release(
+        db: AsyncSession,
+        *,
+        plugin: Plugin,
+        release_url: str,
+        fetcher: Optional[ReleaseFetcher] = None,
+    ) -> tuple[Version, bool]:
+        """Publish a standard verified release without a Market actor."""
+        return await VersionService._publish_release(
+            db,
+            plugin=plugin,
+            actor_id=None,
+            release_url=release_url,
+            channel="stable",
+            changelog=None,
+            fetcher=fetcher,
+            require_verified=True,
+            idempotent=True,
+        )
+
+    @staticmethod
+    async def _publish_release(
+        db: AsyncSession,
+        *,
+        plugin: Plugin,
+        actor_id: int | None,
+        release_url: str,
+        channel: str,
+        changelog: Optional[str],
+        fetcher: Optional[ReleaseFetcher],
+        require_verified: bool,
+        idempotent: bool,
+    ) -> tuple[Version, bool]:
 
         plugin_id = plugin.id
         plugin_repo_url = plugin.repo_url
         plugin_slug = plugin.slug
-        actor_id = actor.id
-
         if not plugin_repo_url:
             # 只有 repo_url 已配置才允许发版（spec R3.3 校验前置条件）
             raise VersionDomainError(
@@ -294,6 +340,21 @@ class VersionService:
                     plugin_repo_url=plugin_repo_url,
                 )
                 if existing_normalized_url == requested_release_url:
+                    if (
+                        idempotent
+                        and existing_yanked_at is None
+                    ):
+                        existing_version = await db.scalar(
+                            select(Version).where(
+                                Version.plugin_id == plugin_id,
+                                Version.release_url == existing_release_url,
+                            )
+                        )
+                        if (
+                            existing_version is not None
+                            and existing_version.verification_status == "passed"
+                        ):
+                            return existing_version, True
                     raise _existing_version_conflict(
                         version_name=existing_version_name,
                         yanked_at=existing_yanked_at,
@@ -307,11 +368,46 @@ class VersionService:
             plugin_repo_url=plugin_repo_url,
             expected_plugin_id=plugin_slug,
         )
+        if require_verified and resolved.verification_status != "passed":
+            raise VersionDomainError(
+                "release_verification_rejected",
+                "GitHub release 未提供可验证的标准发布证据",
+            )
 
         new_version: Optional[Version] = None
+        already_published = False
         try:
             async with commit_or_rollback(db):
                 await _serialize_plugin_write(db, plugin_id)
+                if require_verified:
+                    current_plugin = (
+                        await db.execute(
+                            select(
+                                Plugin.status,
+                                Plugin.repo_url,
+                                Plugin.slug,
+                            ).where(Plugin.id == plugin_id)
+                        )
+                    ).one_or_none()
+                    if (
+                        current_plugin is None
+                        or current_plugin.status != PluginStatus.APPROVED
+                        or current_plugin.slug != plugin_slug
+                    ):
+                        raise VersionDomainError(
+                            "release_repo_mismatch",
+                            "插件审核状态或仓库绑定已变化，请重新发布",
+                        )
+                    try:
+                        parse_release_reference(
+                            release_url=release_url,
+                            plugin_repo_url=current_plugin.repo_url,
+                        )
+                    except ReleaseFetchError as error:
+                        raise VersionDomainError(
+                            "release_repo_mismatch",
+                            "插件审核状态或仓库绑定已变化，请重新发布",
+                        ) from error
                 existing_version = await db.scalar(
                     select(Version).where(
                         Version.plugin_id == plugin_id,
@@ -319,45 +415,61 @@ class VersionService:
                     )
                 )
                 if existing_version is not None:
-                    raise _existing_version_conflict(
-                        version_name=existing_version.version,
-                        yanked_at=existing_version.yanked_at,
-                        active_message=f"该版本号 {resolved.release_tag} 已存在",
+                    if (
+                        idempotent
+                        and existing_version.yanked_at is None
+                        and existing_version.verification_status == "passed"
+                        and _normalized_tag_release_url(
+                            release_url=existing_version.release_url,
+                            plugin_repo_url=plugin_repo_url,
+                        )
+                        == _normalized_tag_release_url(
+                            release_url=resolved.release_url_canonical,
+                            plugin_repo_url=plugin_repo_url,
+                        )
+                    ):
+                        new_version = existing_version
+                        already_published = True
+                    else:
+                        raise _existing_version_conflict(
+                            version_name=existing_version.version,
+                            yanked_at=existing_version.yanked_at,
+                            active_message=f"该版本号 {resolved.release_tag} 已存在",
+                        )
+                else:
+                    # 1) 把同 plugin + 同 channel 的旧 latest 置 false
+                    old_latest_q = select(Version).where(
+                        Version.plugin_id == plugin_id,
+                        Version.channel == channel,
+                        Version.is_latest.is_(True),
                     )
+                    for stale in (await db.execute(old_latest_q)).scalars().all():
+                        stale.is_latest = False
+                    # 让 partial unique index 在 flush 时看到 is_latest=false
+                    await db.flush()
 
-                # 1) 把同 plugin + 同 channel 的旧 latest 置 false
-                old_latest_q = select(Version).where(
-                    Version.plugin_id == plugin_id,
-                    Version.channel == channel,
-                    Version.is_latest.is_(True),
-                )
-                for stale in (await db.execute(old_latest_q)).scalars().all():
-                    stale.is_latest = False
-                # 让 partial unique index 在 flush 时看到 is_latest=false
-                await db.flush()
-
-                # 2) 插入新 Version 行
-                new_version = Version(
-                    plugin_id=plugin_id,
-                    version=resolved.release_tag,
-                    channel=channel,
-                    is_latest=True,
-                    yanked_at=None,
-                    changelog=changelog,
-                    download_url=resolved.package_url,
-                    package_url=resolved.package_url,
-                    package_sha256=resolved.package_sha256.lower(),
-                    payload_hash=resolved.payload_hash,
-                    release_tag=resolved.release_tag,
-                    release_url=resolved.release_url_canonical,
-                    source_commit=resolved.source_commit or None,
-                    source_repo_url=plugin_repo_url,
-                    published_by=actor_id,
-                    verification_status=resolved.verification_status,
-                    verification_summary=resolved.verification_summary,
-                )
-                db.add(new_version)
-                await db.flush()
+                    # 2) 插入新 Version 行
+                    new_version = Version(
+                        plugin_id=plugin_id,
+                        version=resolved.release_tag,
+                        channel=channel,
+                        is_latest=True,
+                        yanked_at=None,
+                        changelog=changelog,
+                        download_url=resolved.package_url,
+                        package_url=resolved.package_url,
+                        package_sha256=resolved.package_sha256.lower(),
+                        payload_hash=resolved.payload_hash,
+                        release_tag=resolved.release_tag,
+                        release_url=resolved.release_url_canonical,
+                        source_commit=resolved.source_commit or None,
+                        source_repo_url=plugin_repo_url,
+                        published_by=actor_id,
+                        verification_status=resolved.verification_status,
+                        verification_summary=resolved.verification_summary,
+                    )
+                    db.add(new_version)
+                    await db.flush()
         except IntegrityError as exc:
             # commit_or_rollback has already rolled back, so verify the domain
             # fact before translating a database error into a public conflict.
@@ -369,7 +481,7 @@ class VersionService:
             )
             if duplicate_version is not None:
                 logger.info(
-                    "version.publish_from_release outcome=failed plugin_id=%s "
+                    "version.publish_release outcome=failed plugin_id=%s "
                     "actor_id=%s release_url=%s channel=%s "
                     "error_kind=duplicate_version",
                     plugin_id, actor_id, release_url, channel,
@@ -381,7 +493,7 @@ class VersionService:
                 ) from exc
 
             logger.exception(
-                "version.publish_from_release outcome=failed plugin_id=%s "
+                "version.publish_release outcome=failed plugin_id=%s "
                 "actor_id=%s release_url=%s channel=%s "
                 "error_kind=unexpected_integrity",
                 plugin_id, actor_id, release_url, channel,
@@ -391,12 +503,12 @@ class VersionService:
         assert new_version is not None  # commit_or_rollback 没抛即代表 commit 成功
         await db.refresh(new_version)
         logger.info(
-            "version.publish_from_release outcome=success plugin_id=%s "
+            "version.publish_release outcome=success plugin_id=%s "
             "actor_id=%s release_url=%s channel=%s version=%s",
             plugin_id, actor_id, release_url, channel,
             resolved.release_tag,
         )
-        return new_version
+        return new_version, already_published
 
 
     @staticmethod

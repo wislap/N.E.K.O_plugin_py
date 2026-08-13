@@ -1,6 +1,7 @@
 """版本管理 HTTP 路由（重构后）。
 
 版本公开读取与受保护管理使用不同端点：
+- `POST /release-publications` 匿名通知并严格发布标准 GitHub Release
 - `POST /plugins/{id}/versions/publish-from-release` 作者发版
 - `POST /plugins/{id}/versions/{version_id}/yank` 撤回
 - `GET /plugins/{id}/versions` 公开列表（仅公开插件）
@@ -18,17 +19,20 @@ from app.i18n import tr
 from typing import List, Literal, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import require_verified_user
-from app.errors.version_errors import VersionDomainError
+from app.errors.version_errors import ReleaseFetchError, VersionDomainError
 from app.models.plugin import Plugin, PluginStatus
 from app.models.user import User
 from app.schemas.version import (
     Version as VersionSchema,
+    ReleasePublicationRequest,
+    ReleasePublicationResponse,
     VersionReleaseCandidate,
     VersionPublishRequest,
     VersionYankRequest,
@@ -36,6 +40,7 @@ from app.schemas.version import (
 )
 from app.services.plugin_service import PluginService
 from app.services.version_service import VersionService
+from app.services.release_fetcher import parse_release_reference, parse_release_url
 from app.utils.plugin_validator import parse_github_repository
 
 router = APIRouter()
@@ -86,6 +91,78 @@ def _github_headers() -> dict[str, str]:
     if settings.GITHUB_TOKEN:
         headers["Authorization"] = f"token {settings.GITHUB_TOKEN}"
     return headers
+
+
+async def _find_publication_plugin(
+    db: AsyncSession,
+    release_url: str,
+) -> Plugin:
+    reference = parse_release_url(release_url)
+    if reference.tag is None:
+        raise VersionDomainError(
+            "release_repo_mismatch",
+            "自动发布只接受 GitHub tag Release URL",
+        )
+    repository_url = (
+        f"https://github.com/{reference.owner}/{reference.repository}"
+    )
+    repository_url_candidates = (
+        repository_url,
+        f"{repository_url}.git",
+    )
+    plugins = list(
+        (
+            await db.execute(
+                select(Plugin).where(
+                    Plugin.status == PluginStatus.APPROVED,
+                    func.rtrim(func.lower(Plugin.repo_url), "/").in_(
+                        repository_url_candidates
+                    ),
+                )
+            )
+        ).scalars()
+    )
+    matches: list[Plugin] = []
+    for plugin in plugins:
+        try:
+            parse_release_reference(
+                release_url=release_url,
+                plugin_repo_url=plugin.repo_url,
+            )
+        except ReleaseFetchError:
+            continue
+        matches.append(plugin)
+    if len(matches) != 1:
+        raise VersionDomainError(
+            "release_repo_mismatch",
+            "GitHub release 未绑定到唯一的已通过插件",
+        )
+    return matches[0]
+
+
+@router.post(
+    "/release-publications",
+    response_model=ReleasePublicationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def publish_verified_release(
+    body: ReleasePublicationRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    """Verify and publish a release from an approved repository."""
+    plugin = await _find_publication_plugin(db, body.release_url)
+    version, already_published = await VersionService.publish_verified_release(
+        db,
+        plugin=plugin,
+        release_url=body.release_url,
+    )
+    if already_published:
+        response.status_code = status.HTTP_200_OK
+    return {
+        "status": "already_published" if already_published else "published",
+        "version": version,
+    }
 
 
 @router.get(

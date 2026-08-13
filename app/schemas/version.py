@@ -28,6 +28,14 @@ class VersionPublishRequest(BaseModel):
     changelog: Optional[str] = None
 
 
+class ReleasePublicationRequest(BaseModel):
+    """Public notification that a GitHub release is ready for verification."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    release_url: str = Field(..., max_length=500)
+
+
 class VersionReleaseCandidate(BaseModel):
     tag_name: str
     name: Optional[str] = None
@@ -78,6 +86,11 @@ class Version(BaseModel):
     min_app_version: Optional[str] = None
     max_app_version: Optional[str] = None
     created_at: datetime
+
+
+class ReleasePublicationResponse(BaseModel):
+    status: Literal["published", "already_published"]
+    version: Version
 
 
 class VersionYankResponse(BaseModel):

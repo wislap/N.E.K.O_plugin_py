@@ -11,7 +11,7 @@ import pytest
 import respx
 from sqlalchemy import select
 
-from app.models import Notification, Plugin, Version
+from app.models import Notification, Plugin, PluginStatus, Version
 from tests.conftest import build_zip_with_metadata
 from tests.test_real_sqlite_end_to_end import (
     RealSqliteMarket,
@@ -44,6 +44,17 @@ class _TwoReleaseResolveGate:
                 self.released_arrivals = tuple(self.arrivals)
                 self._ready.set()
         await asyncio.wait_for(self._ready.wait(), timeout=5)
+        return httpx.Response(200, json=payload)
+
+
+class _HeldReleaseResolveGate:
+    def __init__(self) -> None:
+        self.arrived = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def respond(self, *, tag: str, payload: dict) -> httpx.Response:
+        self.arrived.set()
+        await asyncio.wait_for(self.release.wait(), timeout=5)
         return httpx.Response(200, json=payload)
 
 
@@ -118,7 +129,7 @@ def gated_github_boundary():
 
 def _register_gated_release(
     router,
-    gate: _TwoReleaseResolveGate,
+    gate: _TwoReleaseResolveGate | _HeldReleaseResolveGate,
     *,
     asset_bytes: bytes,
     payload_hash: str,
@@ -376,6 +387,164 @@ async def test_same_release_concurrent_publish_has_one_frozen_latest_version(
     assert versions[0].yanked_at is None
     assert versions[0].package_sha256 == expected_sha256
     assert versions[0].package_url == expected_package_url
+    await assert_real_sqlite_is_healthy(system)
+
+
+async def test_concurrent_anonymous_release_notifications_are_idempotent(
+    real_sqlite_market: RealSqliteMarket,  # noqa: F811
+    mock_github_release,
+):
+    """Anonymous notifications converge on one version and successful result."""
+    system = real_sqlite_market
+    slug = "anonymous_publish_once"
+    repository = f"n.e.k.o_plugin_{slug}"
+    await create_draft(system, "anonymous_publish_owner")
+    plugin_id = await seed_approved_plugin(system, slug=slug)
+    release_url, _ = mock_github_release(
+        asset_bytes=build_zip_with_metadata(b"anonymous-concurrent-release"),
+        tag="v1.0.0",
+        owner="neko",
+        repo=repository,
+        asset_name=f"{slug}.neko-plugin",
+    )
+
+    responses = await asyncio.gather(
+        *(
+            system.client.post(
+                "/api/v1/release-publications",
+                json={"release_url": release_url},
+            )
+            for _ in range(5)
+        )
+    )
+
+    assert sorted(response.status_code for response in responses) == [
+        200,
+        200,
+        200,
+        200,
+        201,
+    ]
+    version_ids = {response.json()["version"]["id"] for response in responses}
+    assert len(version_ids) == 1
+    history = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions?include_yanked=true"
+    )
+    assert history.status_code == 200, history.text
+    assert len(history.json()) == 1
+    await assert_real_sqlite_is_healthy(system)
+
+
+async def test_anonymous_publication_rechecks_approval_before_commit(
+    gated_github_boundary,
+    real_sqlite_market: RealSqliteMarket,  # noqa: F811
+):
+    system = real_sqlite_market
+    slug = "approval_changed_during_publish"
+    repository = f"n.e.k.o_plugin_{slug}"
+    await create_draft(system, "approval_changed_owner")
+    plugin_id = await seed_approved_plugin(system, slug=slug)
+    payload_hash = "a" * 64
+    asset = build_zip_with_metadata(
+        b"approval-changed-release",
+        payload_hash=payload_hash,
+    )
+    gate = _HeldReleaseResolveGate()
+    release = _register_gated_release(
+        gated_github_boundary,
+        gate,
+        asset_bytes=asset,
+        payload_hash=payload_hash,
+        tag="v1.0.0",
+        owner="neko",
+        repository=repository,
+        asset_name=f"{slug}.neko-plugin",
+        source_commit="a" * 40,
+        workflow_run_id=12347,
+        artifact_id=9003,
+    )
+
+    publish = asyncio.create_task(
+        system.client.post(
+            "/api/v1/release-publications",
+            json={"release_url": release["release_url"]},
+        )
+    )
+    await asyncio.wait_for(gate.arrived.wait(), timeout=5)
+    async with system.sessions() as database:
+        plugin = await database.get(Plugin, plugin_id)
+        assert plugin is not None
+        plugin.status = PluginStatus.DISABLED
+        await database.commit()
+    gate.release.set()
+
+    response = await publish
+
+    assert response.status_code == 400, response.text
+    assert response.json()["code"] == "release_repo_mismatch"
+    managed = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions/manage",
+        headers=authorization(),
+    )
+    assert managed.status_code == 200, managed.text
+    assert managed.json() == []
+    await assert_real_sqlite_is_healthy(system)
+
+
+async def test_anonymous_publication_rechecks_repository_before_commit(
+    gated_github_boundary,
+    real_sqlite_market: RealSqliteMarket,  # noqa: F811
+):
+    system = real_sqlite_market
+    slug = "repository_changed_during_publish"
+    repository = f"n.e.k.o_plugin_{slug}"
+    await create_draft(system, "repository_changed_owner")
+    plugin_id = await seed_approved_plugin(system, slug=slug)
+    payload_hash = "b" * 64
+    asset = build_zip_with_metadata(
+        b"repository-changed-release",
+        payload_hash=payload_hash,
+    )
+    gate = _HeldReleaseResolveGate()
+    release = _register_gated_release(
+        gated_github_boundary,
+        gate,
+        asset_bytes=asset,
+        payload_hash=payload_hash,
+        tag="v1.0.0",
+        owner="neko",
+        repository=repository,
+        asset_name=f"{slug}.neko-plugin",
+        source_commit="b" * 40,
+        workflow_run_id=12348,
+        artifact_id=9004,
+    )
+
+    publish = asyncio.create_task(
+        system.client.post(
+            "/api/v1/release-publications",
+            json={"release_url": release["release_url"]},
+        )
+    )
+    await asyncio.wait_for(gate.arrived.wait(), timeout=5)
+    updated = await system.client.put(
+        f"/api/v1/plugins/{plugin_id}",
+        headers=authorization(),
+        json={"repo_url": "https://github.com/neko/n.e.k.o_plugin_rebound"},
+    )
+    assert updated.status_code == 200, updated.text
+    gate.release.set()
+
+    response = await publish
+
+    assert response.status_code == 400, response.text
+    assert response.json()["code"] == "release_repo_mismatch"
+    managed = await system.client.get(
+        f"/api/v1/plugins/{plugin_id}/versions/manage",
+        headers=authorization(),
+    )
+    assert managed.status_code == 200, managed.text
+    assert managed.json() == []
     await assert_real_sqlite_is_healthy(system)
 
 
