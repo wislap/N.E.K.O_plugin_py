@@ -205,3 +205,168 @@ async def test_public_plugin_list_degrades_without_exposing_uuid(
     assert item["author_name"] == "未知作者"
     assert item["author"]["username"] == "未知作者"
     assert AUTH_USER_ID not in response.text
+
+
+async def test_public_plugin_author_hides_disabled_auth_user(
+    client,
+    db_session,
+    make_plugin,
+    monkeypatch,
+) -> None:
+    configure_author_sources(monkeypatch)
+    author = User(
+        username="stale-public-name",
+        display_name="Stale Display Name",
+        avatar_url="https://stale.example/avatar.png",
+        email="disabled-author@example.com",
+        auth_user_id=AUTH_USER_ID,
+        ory_subject="kratos-disabled-author",
+        hashed_password="",
+        is_active=True,
+    )
+    db_session.add(author)
+    await db_session.commit()
+    await db_session.refresh(author)
+    await make_plugin(author=author, slug="disabled-author", name="Disabled Author")
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://auth-domain:3000/internal/identity/query").mock(
+            return_value=Response(
+                200,
+                json={
+                    "users": {
+                        AUTH_USER_ID: {
+                            "state": "disabled",
+                            "username": "canonical-disabled",
+                        }
+                    },
+                    "missing": [],
+                },
+            )
+        )
+        router.post("http://community:8000/api/v1/profile-directory/query").mock(
+            return_value=Response(
+                200,
+                json={
+                    "profiles": {
+                        AUTH_USER_ID: {
+                            "display_name": "Disabled Display",
+                            "avatar_url": "https://community.example/disabled.webp",
+                        }
+                    },
+                    "missing": [],
+                },
+            )
+        )
+        response = await client.get("/api/v1/plugins")
+
+    item = next(
+        item for item in response.json()["items"] if item["author_id"] == author.id
+    )
+    assert item["author_name"] == "未知作者"
+    assert item["author"]["display_name"] is None
+    assert item["author"]["avatar_url"] is None
+    assert "canonical-disabled" not in response.text
+    assert "Stale Display Name" not in response.text
+
+
+async def test_public_plugin_author_respects_authoritative_community_missing(
+    client,
+    db_session,
+    make_plugin,
+    monkeypatch,
+) -> None:
+    configure_author_sources(monkeypatch)
+    author = User(
+        username="stale-username",
+        display_name="Stale Display Name",
+        avatar_url="https://stale.example/avatar.png",
+        email="missing-profile@example.com",
+        auth_user_id=AUTH_USER_ID,
+        ory_subject="kratos-missing-profile",
+        hashed_password="",
+        is_active=True,
+    )
+    db_session.add(author)
+    await db_session.commit()
+    await db_session.refresh(author)
+    await make_plugin(author=author, slug="missing-profile", name="Missing Profile")
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://auth-domain:3000/internal/identity/query").mock(
+            return_value=Response(
+                200,
+                json={
+                    "users": {
+                        AUTH_USER_ID: {
+                            "state": "active",
+                            "username": "canonical-user",
+                        }
+                    },
+                    "missing": [],
+                },
+            )
+        )
+        router.post("http://community:8000/api/v1/profile-directory/query").mock(
+            return_value=Response(
+                200,
+                json={"profiles": {}, "missing": [AUTH_USER_ID]},
+            )
+        )
+        response = await client.get("/api/v1/plugins")
+
+    item = next(
+        item for item in response.json()["items"] if item["author_id"] == author.id
+    )
+    assert item["author_name"] == "canonical-user"
+    assert item["author"]["display_name"] is None
+    assert item["author"]["avatar_url"] is None
+    assert "Stale Display Name" not in response.text
+    assert "stale.example" not in response.text
+
+
+async def test_public_plugin_author_uses_auth_when_community_is_disabled(
+    client,
+    db_session,
+    make_plugin,
+    monkeypatch,
+) -> None:
+    configure_author_sources(monkeypatch)
+    monkeypatch.setattr(settings, "COMMUNITY_SERVICE_URL", "")
+    monkeypatch.setattr(settings, "PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN", "")
+    author = User(
+        username=AUTH_USER_ID,
+        email="auth-only-author@example.com",
+        auth_user_id=AUTH_USER_ID,
+        ory_subject="kratos-auth-only-author",
+        hashed_password="",
+        is_active=True,
+    )
+    db_session.add(author)
+    await db_session.commit()
+    await db_session.refresh(author)
+    await make_plugin(author=author, slug="auth-only-author", name="Auth Only Author")
+
+    with respx.mock(assert_all_called=True) as router:
+        router.post("http://auth-domain:3000/internal/identity/query").mock(
+            return_value=Response(
+                200,
+                json={
+                    "users": {
+                        AUTH_USER_ID: {
+                            "state": "active",
+                            "username": "canonical-auth-only",
+                        }
+                    },
+                    "missing": [],
+                },
+            )
+        )
+        response = await client.get("/api/v1/plugins")
+
+    item = next(
+        item for item in response.json()["items"] if item["author_id"] == author.id
+    )
+    assert item["author_name"] == "canonical-auth-only"
+    assert item["author"]["username"] == "canonical-auth-only"
+    assert AUTH_USER_ID not in response.text

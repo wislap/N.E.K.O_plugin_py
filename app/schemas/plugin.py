@@ -129,13 +129,18 @@ class PluginList(Plugin):
     model_config = ConfigDict(from_attributes=True)
 
     categories: List[PluginCategory] = []
+
+
+class PublicPluginList(PluginList):
+    model_config = ConfigDict(from_attributes=True)
+
     author: Optional[PluginAuthor] = Field(
         default=None,
         validation_alias="projected_author",
     )
 
 
-class PluginDetail(PluginList):
+class PluginDetail(PublicPluginList):
     model_config = ConfigDict(from_attributes=True)
 
     description: Optional[str]

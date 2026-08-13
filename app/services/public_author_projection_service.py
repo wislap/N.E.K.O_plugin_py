@@ -49,10 +49,7 @@ async def resolve_public_authors(
             if _is_auth_user_id(author.auth_user_id)
         )
     )
-    if settings.community_profile_enabled:
-        auth_profiles, community_profiles = await _resolve_sources(linked_ids)
-    else:
-        auth_profiles, community_profiles = None, None
+    auth_profiles, community_profiles = await _resolve_sources(linked_ids)
     unknown_author = tr("api.public.unknown_author")
     resolved: dict[int, PluginAuthor] = {}
 
@@ -70,24 +67,38 @@ async def resolve_public_authors(
         )
         local_username = _public_text(author.username)
         local_display_name = _public_text(author.display_name)
-        auth_user_exists = auth_profiles is None or auth_profile is not None
-        auth_user_deleted = auth_profile is not None and auth_profile.get("state") == "deleted"
+        linked_author = _is_auth_user_id(auth_user_id)
+        auth_user_exists = (
+            not linked_author or auth_profiles is None or auth_profile is not None
+        )
+        auth_user_inactive = auth_profile is not None and auth_profile.get("state") in {
+            "disabled",
+            "deleted",
+        }
 
-        if not auth_user_exists or auth_user_deleted:
+        if not auth_user_exists or auth_user_inactive:
             username = unknown_author
             display_name = None
             avatar_url = None
         else:
-            username = (
+            canonical_username = (
                 _public_text(auth_profile.get("username"))
                 if auth_profile is not None
                 else None
-            ) or local_username or unknown_author
+            )
+            username = (
+                canonical_username
+                or (local_username if not linked_author else None)
+                or unknown_author
+            )
             if community_profile is not None:
                 display_name = _public_text(community_profile.get("display_name"))
                 avatar_url = community_profile.get("avatar_url")
                 if not isinstance(avatar_url, str):
                     avatar_url = None
+            elif linked_author and community_profiles is not None:
+                display_name = None
+                avatar_url = None
             else:
                 display_name = local_display_name
                 avatar_url = author.avatar_url
@@ -193,21 +204,25 @@ async def _resolve_sources(
             collection="users",
             fields=_AUTH_FIELDS,
         )
-        community_request = _post_projection(
-            client,
-            url=(
-                f"{settings.COMMUNITY_SERVICE_URL.rstrip('/')}"
-                "/api/v1/profile-directory/query"
-            ),
-            header="x-profile-directory-token",
-            token=settings.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN,
-            body={
-                "auth_user_ids": auth_user_ids,
-                "fields": list(_COMMUNITY_FIELDS),
-            },
-            requested=auth_user_ids,
-            collection="profiles",
-            fields=_COMMUNITY_FIELDS,
+        community_request = (
+            _post_projection(
+                client,
+                url=(
+                    f"{settings.COMMUNITY_SERVICE_URL.rstrip('/')}"
+                    "/api/v1/profile-directory/query"
+                ),
+                header="x-profile-directory-token",
+                token=settings.PROFILE_DIRECTORY_MARKET_SERVICE_TOKEN,
+                body={
+                    "auth_user_ids": auth_user_ids,
+                    "fields": list(_COMMUNITY_FIELDS),
+                },
+                requested=auth_user_ids,
+                collection="profiles",
+                fields=_COMMUNITY_FIELDS,
+            )
+            if settings.community_profile_enabled
+            else asyncio.sleep(0, result=None)
         )
         return await asyncio.gather(auth_request, community_request)
 

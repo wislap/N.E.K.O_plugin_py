@@ -7,7 +7,7 @@ from app.core.database import get_db
 from app.core.security import get_current_user, get_current_user_optional, require_verified_user
 from app.models.user import User
 from app.schemas.plugin import (
-    PluginUpdate, PluginList, PluginDetail,
+    PluginUpdate, PublicPluginList, PluginDetail,
     PluginSearchParams, Plugin as PluginSchema, PluginLikeState,
     PluginSortBy, PluginSortOrder,
 )
@@ -24,7 +24,7 @@ router = APIRouter()
 LatestChannel = Literal["stable", "beta"]
 
 
-@router.get("/plugins", response_model=PaginatedResponse[PluginList])
+@router.get("/plugins", response_model=PaginatedResponse[PublicPluginList])
 async def list_plugins(
     q: Optional[str] = Query(None, description="搜索关键词"),
     category: Optional[str] = Query(None, description="分类slug"),
@@ -69,7 +69,7 @@ async def list_plugins(
     return result
 
 
-@router.get("/plugins/featured", response_model=List[PluginList])
+@router.get("/plugins/featured", response_model=List[PublicPluginList])
 async def get_featured_plugins(
     limit: int = Query(10, ge=1, le=50),
     channel: LatestChannel = Query("stable", description="latest_version channel"),
@@ -88,7 +88,7 @@ async def get_featured_plugins(
     return plugins
 
 
-@router.get("/plugins/popular", response_model=List[PluginList])
+@router.get("/plugins/popular", response_model=List[PublicPluginList])
 async def get_popular_plugins(
     limit: int = Query(10, ge=1, le=50),
     channel: LatestChannel = Query("stable", description="latest_version channel"),
@@ -107,7 +107,7 @@ async def get_popular_plugins(
     return plugins
 
 
-@router.get("/plugins/newest", response_model=List[PluginList])
+@router.get("/plugins/newest", response_model=List[PublicPluginList])
 async def get_newest_plugins(
     limit: int = Query(10, ge=1, le=50),
     channel: LatestChannel = Query("stable", description="latest_version channel"),
@@ -126,7 +126,7 @@ async def get_newest_plugins(
     return plugins
 
 
-@router.get("/plugins/mine", response_model=List[PluginList])
+@router.get("/plugins/mine", response_model=List[PublicPluginList])
 async def get_my_plugins(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
