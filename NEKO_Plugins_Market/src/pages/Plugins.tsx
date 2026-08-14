@@ -4,6 +4,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Search, Grid3X3, List, SlidersHorizontal } from 'lucide-react';
 import { PluginCard } from '@/components/PluginCard';
+import { PluginListItem } from '@/components/PluginListItem';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import {
@@ -251,7 +252,9 @@ export function Plugins() {
             }
           >
             {paginatedPlugins.map((plugin) => (
-              <PluginCard key={plugin.id} plugin={plugin} />
+              viewMode === 'grid'
+                ? <PluginCard key={plugin.id} plugin={plugin} />
+                : <PluginListItem key={plugin.id} plugin={plugin} />
             ))}
           </motion.div>
         ) : (
