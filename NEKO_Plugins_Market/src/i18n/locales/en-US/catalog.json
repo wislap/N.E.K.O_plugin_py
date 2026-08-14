@@ -28,6 +28,8 @@
       "safety": "Safety",
       "document": "document",
       "toBeRated": "To be rated",
+      "noVersionAvailable": "No version available",
+      "repositoryUnavailable": "Repository unavailable",
       "storehouse": "storehouse"
     },
     "ratingBadge": {
@@ -156,6 +158,8 @@
       "downloads": "Downloads",
       "numberOfLikes": "Number of likes",
       "latestReleases": "Latest releases",
+      "gridView": "Grid view",
+      "listView": "List view",
       "loadingPlugin": "Loading plugin...",
       "noMatchingPluginFound": "No matching plugin found",
       "previousPage": "Previous page",
