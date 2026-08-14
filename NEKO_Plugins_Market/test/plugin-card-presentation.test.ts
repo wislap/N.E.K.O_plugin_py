@@ -34,12 +34,11 @@ describe("plugin card presentation", () => {
         repositoryUrl: null,
         visibleTags: ["weather", "reminder", "efficiency"],
         hiddenTagCount: 1,
-        rating: null,
       },
     );
   });
 
-  it("keeps rating meanings and prefers the administrator assessment", () => {
+  it("does not expose rating data while cards have no real rating product", () => {
     const presentation = presentPluginCard(plugin({
       aiRating: {
         functionality: "B",
@@ -55,22 +54,17 @@ describe("plugin card presentation", () => {
       },
     }));
 
-    assert.deepEqual(presentation.rating, [
-      { kind: "functionality", grade: "S" },
-      { kind: "security", grade: "A" },
-      { kind: "documentation", grade: "B" },
-    ]);
+    assert.equal("rating" in presentation, false);
   });
 
-  it("does not invent tags or a rating when the API supplies none", () => {
+  it("keeps an empty tag collection empty", () => {
     const presentation = presentPluginCard(plugin({ tags: [], aiRating: null, adminRating: null }));
 
     assert.deepEqual(presentation.visibleTags, []);
     assert.equal(presentation.hiddenTagCount, 0);
-    assert.equal(presentation.rating, null);
   });
 
-  it("preserves recommendation state and falls back to the AI assessment", () => {
+  it("preserves recommendation state without surfacing an AI assessment", () => {
     const presentation = presentPluginCard(plugin({
       isRecommended: true,
       adminRating: null,
@@ -83,10 +77,6 @@ describe("plugin card presentation", () => {
     }));
 
     assert.equal(presentation.recommended, true);
-    assert.deepEqual(presentation.rating, [
-      { kind: "functionality", grade: "A" },
-      { kind: "security", grade: "B" },
-      { kind: "documentation", grade: "C" },
-    ]);
+    assert.equal("rating" in presentation, false);
   });
 });

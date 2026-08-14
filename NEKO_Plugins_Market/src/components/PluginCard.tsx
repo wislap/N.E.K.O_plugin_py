@@ -6,11 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { copy } from "@/i18n";
 import { localizedTag, localizedZone } from "@/i18n/taxonomy";
 import { listItem } from "@/lib/animations";
-import {
-  presentPluginCard,
-  type PluginRatingGrade,
-  type PluginRatingKind,
-} from "@/lib/plugin-card-presentation";
+import { presentPluginCard } from "@/lib/plugin-card-presentation";
 import { cn, formatNumber, getZoneById } from "@/lib/utils";
 import type { Plugin } from "@/types";
 
@@ -21,14 +17,6 @@ interface PluginCardProps {
   variant?: PluginCardVariant;
 }
 
-const ratingColors: Record<PluginRatingGrade, string> = {
-  S: "#FFD700",
-  A: "#C084FC",
-  B: "#60A5FA",
-  C: "#4ADE80",
-  D: "#9CA3AF",
-};
-
 const variantStyles = {
   grid: {
     hoverOffset: -4,
@@ -36,17 +24,15 @@ const variantStyles = {
     title: "min-h-14 text-xl",
     description: "line-clamp-3 min-h-[3.75rem]",
     meta: "mt-auto",
-    rating: "mt-4",
     footer: "mt-4",
     showRepositoryLabel: true,
   },
   list: {
     hoverOffset: -2,
-    body: "sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(18rem,auto)] sm:gap-x-6",
+    body: "sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(14rem,auto)] sm:gap-x-6",
     title: "text-lg sm:min-h-0",
     description: "line-clamp-2 sm:min-h-10",
     meta: "mt-auto sm:mt-0 sm:border-l sm:border-border/70 sm:pl-6",
-    rating: "mt-4 sm:mt-0",
     footer: "mt-4 sm:mt-auto",
     showRepositoryLabel: false,
   },
@@ -56,7 +42,6 @@ const variantStyles = {
   title: string;
   description: string;
   meta: string;
-  rating: string;
   footer: string;
   showRepositoryLabel: boolean;
 }>;
@@ -66,11 +51,6 @@ export function PluginCard({ plugin, variant = "grid" }: PluginCardProps) {
   const zone = rawZone ? localizedZone(rawZone) : undefined;
   const zoneColor = zone?.color ?? "#64748B";
   const presentation = presentPluginCard(plugin);
-  const ratingLabels: Record<PluginRatingKind, string> = {
-    functionality: copy("catalog:auto.pluginCard.function"),
-    security: copy("catalog:auto.pluginCard.safety"),
-    documentation: copy("catalog:auto.pluginCard.document"),
-  };
   const styles = variantStyles[variant];
 
   return (
@@ -182,29 +162,6 @@ export function PluginCard({ plugin, variant = "grid" }: PluginCardProps) {
               styles.meta,
             )}
           >
-            {presentation.rating ? (
-              <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted/70 p-2", styles.rating)}>
-                {presentation.rating.map(({ kind, grade }) => (
-                  <div key={kind} className="flex items-center gap-1.5">
-                    <span className="text-xs text-muted-foreground">{ratingLabels[kind]}</span>
-                    <span
-                      className="flex h-5 w-5 items-center justify-center rounded text-xs font-bold"
-                      style={{
-                        backgroundColor: `${ratingColors[grade]}20`,
-                        color: ratingColors[grade],
-                      }}
-                    >
-                      {grade}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className={cn("rounded-lg bg-muted/70 p-2 text-xs text-muted-foreground", styles.rating)}>
-                {copy("catalog:auto.pluginCard.toBeRated")}
-              </div>
-            )}
-
             <div
               className={cn(
                 "flex items-center justify-between border-t border-border/70 pt-3",
