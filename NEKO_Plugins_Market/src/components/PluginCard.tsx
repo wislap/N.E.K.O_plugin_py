@@ -71,25 +71,6 @@ export function PluginCard({ plugin }: PluginCardProps) {
             </h3>
           </div>
           <div className="flex flex-col items-end gap-1 ml-2 shrink-0">
-            <div className="flex items-center gap-1">
-              {plugin.tags.slice(0, 2).map((tag) => (
-                <Badge
-                  key={tag}
-                  variant="secondary"
-                  className="px-1.5 py-0 text-[10px] leading-4 bg-slate-800/40 text-slate-400"
-                >
-                  {localizedTag(tag)}
-                </Badge>
-              ))}
-              {plugin.tags.length > 2 && (
-                <Badge
-                  variant="secondary"
-                  className="px-1.5 py-0 text-[10px] leading-4 bg-slate-800/40 text-slate-400"
-                >
-                  +{plugin.tags.length - 2}
-                </Badge>
-              )}
-            </div>
             <span className="text-sm text-slate-500 font-mono">v{plugin.version}</span>
           </div>
         </div>
@@ -109,6 +90,32 @@ export function PluginCard({ plugin }: PluginCardProps) {
         <p className="text-sm text-slate-400 line-clamp-3 mb-4 min-h-[60px]">
           {plugin.description}
         </p>
+
+        {/* Tags */}
+        <div className="flex min-h-7 flex-wrap items-center gap-2 mb-4">
+          {plugin.tags.slice(0, 3).map((tag) => (
+            <Badge
+              key={tag}
+              variant="secondary"
+              className="border px-2 py-0.5 text-xs font-medium leading-4"
+              style={{
+                backgroundColor: `${zone?.color}18`,
+                borderColor: `${zone?.color}55`,
+                color: zone?.color,
+              }}
+            >
+              {localizedTag(tag)}
+            </Badge>
+          ))}
+          {plugin.tags.length > 3 && (
+            <Badge
+              variant="secondary"
+              className="border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-xs font-medium leading-4 text-slate-300"
+            >
+              +{plugin.tags.length - 3}
+            </Badge>
+          )}
+        </div>
 
         {/* Rating Summary */}
         {summaryRating ? (

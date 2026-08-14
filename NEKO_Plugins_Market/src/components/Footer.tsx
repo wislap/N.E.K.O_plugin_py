@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import { Cat, Github, MessageCircle, Heart } from 'lucide-react';
+import { Github, MessageCircle, Heart } from 'lucide-react';
 import { copy } from '@/i18n';
+import projectNekoWordmark from '@/assets/brand/project-neko-wordmark.webp';
 
 export function Footer() {
   const currentYear = new Date().getFullYear();
@@ -29,13 +30,12 @@ export function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
           {/* Brand */}
           <div className="lg:col-span-1">
-            <Link to="/" className="flex items-center gap-2 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center">
-                <Cat className="w-6 h-6 text-white" />
-              </div>
-              <span className="text-xl font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
-                N.E.K.O.
-              </span>
+            <Link to="/" className="mb-4 inline-flex items-center">
+              <img
+                src={projectNekoWordmark}
+                alt="N.E.K.O."
+                className="h-10 w-auto object-contain"
+              />
             </Link>
             <p className="text-slate-400 text-sm mb-4">
               {copy('common:footer.tagline')}
