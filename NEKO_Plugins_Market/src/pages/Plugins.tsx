@@ -207,6 +207,8 @@ export function Plugins() {
               variant="ghost"
               size="icon"
               onClick={() => setViewMode('grid')}
+              aria-label={copy("catalog:auto.plugins.gridView")}
+              aria-pressed={viewMode === 'grid'}
               className={
                 viewMode === 'grid'
                   ? 'bg-primary text-primary-foreground hover:bg-primary/90'
@@ -219,6 +221,8 @@ export function Plugins() {
               variant="ghost"
               size="icon"
               onClick={() => setViewMode('list')}
+              aria-label={copy("catalog:auto.plugins.listView")}
+              aria-pressed={viewMode === 'list'}
               className={
                 viewMode === 'list'
                   ? 'bg-primary text-primary-foreground hover:bg-primary/90'
@@ -251,7 +255,7 @@ export function Plugins() {
             }
           >
             {paginatedPlugins.map((plugin) => (
-              <PluginCard key={plugin.id} plugin={plugin} />
+              <PluginCard key={plugin.id} plugin={plugin} variant={viewMode} />
             ))}
           </motion.div>
         ) : (

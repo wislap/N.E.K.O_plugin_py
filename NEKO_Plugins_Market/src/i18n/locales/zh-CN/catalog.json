@@ -28,6 +28,8 @@
       "safety": "安全",
       "document": "文档",
       "toBeRated": "待评级",
+      "noVersionAvailable": "暂无版本",
+      "repositoryUnavailable": "仓库不可用",
       "storehouse": "仓库"
     },
     "ratingBadge": {
@@ -156,6 +158,8 @@
       "downloads": "下载量",
       "numberOfLikes": "点赞数",
       "latestReleases": "最新发布",
+      "gridView": "网格视图",
+      "listView": "列表视图",
       "loadingPlugin": "正在加载插件...",
       "noMatchingPluginFound": "没有找到匹配的插件",
       "previousPage": "上一页",

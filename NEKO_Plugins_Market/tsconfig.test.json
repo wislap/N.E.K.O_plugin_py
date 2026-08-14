@@ -15,6 +15,7 @@
     "src/lib/initial-route.ts",
     "src/lib/notification-dismissal.ts",
     "src/lib/plugin-list-state.ts",
+    "src/lib/plugin-card-presentation.ts",
     "src/lib/repository-preview-presentation.ts",
     "src/lib/release-candidate-presentation.ts",
     "src/lib/version-verification-presentation.ts",
