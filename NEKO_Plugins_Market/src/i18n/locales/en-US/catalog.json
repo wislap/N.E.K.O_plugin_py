@@ -189,6 +189,36 @@
       "unhideIssue": "Restore entire issue",
       "closedNotice": "This issue is closed. The issue author, plugin author, or an administrator can reopen it."
     },
+    "conversation": {
+      "thread": "Conversation",
+      "empty": "No messages yet.",
+      "reply": "Reply",
+      "replyingTo": "Replying to {{value1}}",
+      "cancelReply": "Cancel reply",
+      "hidden": "This message was hidden by an administrator",
+      "hide": "Hide",
+      "restore": "Restore",
+      "loadMore": "Load more messages",
+      "message": "Message",
+      "placeholder": "Add details or reply…",
+      "send": "Send message",
+      "login": "Log in to comment",
+      "readOnly": "This conversation is read-only."
+    },
+    "pluginComments": {
+      "loadFailed": "Failed to load comments",
+      "sendFailed": "Failed to send comment",
+      "moderationFailed": "Failed to update comment visibility",
+      "empty": "No comments yet. Start the conversation."
+    },
+    "reviewConversation": {
+      "title": "Review conversation",
+      "description": "Visible only to the plugin author and reviewers. Use it to clarify information; formal review findings remain separate.",
+      "loadFailed": "Failed to load review conversation",
+      "sendFailed": "Failed to send message",
+      "empty": "No review messages yet.",
+      "readOnly": "This submission is finished. The conversation is retained as read-only history."
+    },
     "plugins": {
       "pluginListLoadingFailed": "Plugin list loading failed",
       "allPlugins": "All plugins",

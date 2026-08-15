@@ -89,6 +89,56 @@ test('marketplace only shows approved seeded plugins', async ({ page }) => {
   await expect(page.getByText('旧版翻译助手')).toHaveCount(0);
 });
 
+test('published plugin comments support public reading, replies, and admin moderation', async ({ browser, page }) => {
+  test.setTimeout(90_000);
+  await loginThroughOry(page, accounts.bob, '/plugins');
+  await page.evaluate(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
+  await page.reload();
+  await page.getByRole('link', { name: '天气提醒助手' }).click();
+  await page.getByRole('tab', { name: '评论' }).click();
+
+  await page.getByLabel('留言内容').fill('重启后提醒仍然保留，使用体验不错。');
+  await page.getByRole('button', { name: '发送留言' }).click();
+  const firstComment = page.locator('article').filter({
+    hasText: '重启后提醒仍然保留，使用体验不错。',
+  });
+  await expect(firstComment).toBeVisible();
+  await firstComment.getByRole('button', { name: '回复' }).click();
+  await page.getByLabel('留言内容').fill('补充：当前使用的是稳定版。');
+  await page.getByRole('button', { name: '发送留言' }).click();
+  await expect(page.getByText('补充：当前使用的是稳定版。')).toBeVisible();
+  await expect(page.getByText('回复 bob')).toBeVisible();
+
+  const commentsUrl = page.url();
+  const anonymousContext = await browser.newContext();
+  const anonymousPage = await anonymousContext.newPage();
+  await anonymousPage.goto(commentsUrl);
+  await expect(anonymousPage.getByText('重启后提醒仍然保留，使用体验不错。').first()).toBeVisible();
+  await expect(anonymousPage.getByText('补充：当前使用的是稳定版。')).toBeVisible();
+
+  await ensurePluginAdminReviewer(browser, accounts.root, accounts.reviewer);
+  const adminContext = await browser.newContext();
+  const adminPage = await adminContext.newPage();
+  await loginThroughOry(adminPage, accounts.reviewer, '/plugins');
+  await adminPage.evaluate(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
+  await adminPage.goto(commentsUrl);
+  const moderatedComment = adminPage.locator('article').filter({
+    hasText: '重启后提醒仍然保留，使用体验不错。',
+  }).first();
+  await moderatedComment.getByRole('button', { name: /隐藏|Hide/i }).click();
+  await expect(moderatedComment.getByRole('button', { name: /恢复|Restore/i })).toBeVisible();
+
+  await anonymousPage.reload();
+  await expect(anonymousPage.getByText(/这条留言已被管理员隐藏|hidden by an administrator/i).first()).toBeVisible();
+  await expect(anonymousPage.getByText('重启后提醒仍然保留，使用体验不错。')).toHaveCount(0);
+
+  await moderatedComment.getByRole('button', { name: /恢复|Restore/i }).click();
+  await anonymousPage.reload();
+  await expect(anonymousPage.getByText('重启后提醒仍然保留，使用体验不错。').first()).toBeVisible();
+  await anonymousContext.close();
+  await adminContext.close();
+});
+
 test('plugin issue supports public reading, lifecycle, notification links, and moderation', async ({ browser, page }) => {
   test.setTimeout(90_000);
   await loginThroughOry(page, accounts.bob, '/plugins');
@@ -140,10 +190,33 @@ test('plugin issue supports public reading, lifecycle, notification links, and m
   await expect(page.getByText('回复 bob')).toBeVisible();
   await page.getByLabel('回复内容').fill('补充：当前使用的是最新稳定版。');
   await expect(page.getByLabel('回复内容')).toHaveAttribute('maxlength', '10000');
+
+  const replyRequestIds: string[] = [];
+  let failFirstReply = true;
+  await page.route('**/api/v1/plugins/*/issues/*/messages', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    const payload = route.request().postDataJSON() as { client_message_id: string };
+    replyRequestIds.push(payload.client_message_id);
+    if (failFirstReply) {
+      failFirstReply = false;
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"temporary"}' });
+      return;
+    }
+    await route.continue();
+  });
+  await page.getByRole('button', { name: '发送回复' }).click();
+  await expect(page.getByText(/回复失败|temporary/)).toBeVisible();
+  await expect(page.getByLabel('回复内容')).toHaveValue('补充：当前使用的是最新稳定版。');
+  await expect(page.getByText('回复 bob')).toBeVisible();
   await page.getByRole('button', { name: '发送回复' }).click();
 
   await expect(page.getByText('补充：当前使用的是最新稳定版。')).toBeVisible();
   await expect(page.getByText('回复 bob')).toBeVisible();
+  expect(replyRequestIds).toHaveLength(2);
+  expect(replyRequestIds[1]).toBe(replyRequestIds[0]);
 
   const issueUrl = page.url();
   const anonymousContext = await browser.newContext();
@@ -644,10 +717,13 @@ test('unverified Ory email cannot submit a plugin review request', async ({ page
 });
 
 test('upload creates a review submission visible in admin workspace', async ({ browser, page }) => {
+  test.setTimeout(90_000);
   const suffix = Date.now().toString(36);
   const pluginName = `E2E Plugin ${suffix}`;
 
   await loginThroughOry(page, accounts.alice, '/upload');
+  await page.evaluate(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
+  await page.reload();
   await fillUploadForm(page, pluginName);
   await page.getByRole('button', { name: '提交审核申请' }).click();
 
@@ -672,15 +748,28 @@ test('upload creates a review submission visible in admin workspace', async ({ b
   await page.getByLabel('插件简介').fill('Updated end to end submission for the Ory review workspace.');
   await page.getByRole('dialog').getByRole('button', { name: '确认提交新 Revision' }).click();
   await expect(page.getByRole('dialog').getByText('Revision 2').first()).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: '审核沟通' }).click();
+  await page.getByRole('dialog').getByLabel('留言内容').fill('Revision 2 已补充说明，请审核。');
+  await page.getByRole('dialog').getByRole('button', { name: '发送留言' }).click();
+  await expect(page.getByRole('dialog').getByText('Revision 2 已补充说明，请审核。')).toBeVisible();
 
   const adminPage = await loginAdminThroughOry(browser, accounts.reviewer);
+  await adminPage.evaluate(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
   await adminPage.goto('/#/admin/review/workspace');
 
-  await expect(adminPage.getByRole('heading', { name: '审核工作区' })).toBeVisible();
+  await expect(adminPage.getByRole('heading', { name: /审核工作区|Review workspace/i })).toBeVisible();
   const selectedSubmission = adminPage.locator('section').filter({
     has: adminPage.getByRole('heading', { name: pluginName, level: 3 }),
   });
   await expect(selectedSubmission.getByRole('heading', { name: pluginName, level: 3 })).toBeVisible();
-  await expect(selectedSubmission.getByText('已提交', { exact: true })).toBeVisible();
+  await expect(selectedSubmission.getByText(/^(已提交|Submitted)$/)).toBeVisible();
+  await expect(selectedSubmission.getByText('Revision 2 已补充说明，请审核。')).toBeVisible();
+  await selectedSubmission.getByLabel(/留言内容|Message/i).fill('收到，正在检查新的提交。');
+  await selectedSubmission.getByRole('button', { name: /发送留言|Send message/i }).click();
+  await expect(selectedSubmission.getByText('收到，正在检查新的提交。')).toBeVisible();
+
+  await page.getByRole('dialog').getByRole('button', { name: '概览' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '审核沟通' }).click();
+  await expect(page.getByRole('dialog').getByText('收到，正在检查新的提交。')).toBeVisible();
   await adminPage.close();
 });

@@ -189,6 +189,36 @@
       "unhideIssue": "恢复整个 Issue",
       "closedNotice": "这个 Issue 已关闭。如需继续讨论，Issue 作者、插件作者或管理员可以重新打开。"
     },
+    "conversation": {
+      "thread": "留言讨论",
+      "empty": "暂时还没有留言。",
+      "reply": "回复",
+      "replyingTo": "回复 {{value1}}",
+      "cancelReply": "取消回复",
+      "hidden": "这条留言已被管理员隐藏",
+      "hide": "隐藏",
+      "restore": "恢复显示",
+      "loadMore": "加载更多留言",
+      "message": "留言内容",
+      "placeholder": "补充信息或回复对方…",
+      "send": "发送留言",
+      "login": "登录后留言",
+      "readOnly": "当前讨论为只读状态。"
+    },
+    "pluginComments": {
+      "loadFailed": "评论加载失败",
+      "sendFailed": "评论发送失败",
+      "moderationFailed": "评论显示状态更新失败",
+      "empty": "暂时还没有评论，欢迎留下第一条留言。"
+    },
+    "reviewConversation": {
+      "title": "审核沟通",
+      "description": "仅插件作者和审核人员可见。这里用于补充说明和确认信息，不替代需要解决的正式审核意见。",
+      "loadFailed": "审核沟通加载失败",
+      "sendFailed": "留言发送失败",
+      "empty": "暂时还没有沟通留言。",
+      "readOnly": "该申请已经结束，历史沟通仅供查看。"
+    },
     "plugins": {
       "pluginListLoadingFailed": "插件列表加载失败",
       "allPlugins": "所有插件",

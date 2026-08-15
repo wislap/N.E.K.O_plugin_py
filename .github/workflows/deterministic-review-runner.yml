@@ -101,9 +101,11 @@ jobs:
             psql -v ON_ERROR_STOP=1 -U market -d market_schema_test \
             -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements" \
             -c "SELECT count(*) >= 1 AS collecting FROM pg_stat_statements"
+          uv run pytest -q tests/test_conversation_surface_migration.py
           uv run pytest -q tests/test_postgresql_schema.py
           uv run pytest -q tests/test_postgresql_data_migration.py
           uv run pytest -q tests/test_plugin_issues.py
+          uv run pytest -q tests/test_conversation_surfaces.py
           uv run pytest -q \
             tests/test_me_installs.py \
             tests/test_reviews_versions_permissions.py::test_plugin_like_toggle_updates_user_state_and_count \

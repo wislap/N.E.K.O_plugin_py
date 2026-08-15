@@ -11,7 +11,6 @@ import {
   Sparkles,
   Shield,
   Bot,
-  MessageSquare,
   Plug,
   Heart,
 } from 'lucide-react';
@@ -19,21 +18,20 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
 import { formatDate, formatNumber, getZoneById } from '@/lib/utils';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import 'highlight.js/styles/github-dark.css';
 import { pluginsApi } from '@/services/plugins';
-import { reviewsApi } from '@/services/reviews';
 import { meInstallsApi } from '@/services/meInstalls';
 import { authRoute, currentMarketPath } from '@/services/oauth';
 import { nekoBridge } from '@/lib/neko-bridge';
-import type { Plugin, Review } from '@/types';
+import type { Plugin } from '@/types';
 import type { CurrentUser as ApiUser, PluginVersion } from '@/services/types';
 import { getErrorMessage, logError, notifySuccess, reportError } from '@/lib/error-reporting';
 import { VersionList } from '@/components/versions/VersionList';
 import { PluginIssuesPanel } from '@/components/issues/PluginIssuesPanel';
+import { PluginCommentsPanel } from '@/components/conversations/PluginCommentsPanel';
 import { localizedTag, localizedZone } from '@/i18n/taxonomy';
 
 const ratingColors: Record<string, string> = {
@@ -54,17 +52,12 @@ export function PluginDetail() {
     ? requestedTab ?? 'readme'
     : 'readme';
   const autoOpenPublish = searchParams.get('action') === 'publish';
-  const [reviewContent, setReviewContent] = useState('');
-  const [reviewTitle, setReviewTitle] = useState('');
   const [plugin, setPlugin] = useState<Plugin | null>(null);
   const [pluginAuthorId, setPluginAuthorId] = useState<number | null>(null);
-  const [pluginReviews, setPluginReviews] = useState<Review[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [isTogglingLike, setIsTogglingLike] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [reviewError, setReviewError] = useState('');
   const [nekoOnline, setNekoOnline] = useState<boolean | null>(null);
   const [installStatus, setInstallStatus] = useState<'idle' | 'installing' | 'success' | 'error'>('idle');
   const [installMessage, setInstallMessage] = useState('');
@@ -111,13 +104,11 @@ export function PluginDetail() {
         setErrorMessage('');
         const rawData = await pluginsApi.getRawById(id);
         const data = await pluginsApi.getById(id);
-        const reviews = await reviewsApi.list(id);
         // 不再单独拉版本列表填充 latestVersion —— Plugin 对象顶层
         // 已经带 latest_version（由后端 attach_latest_version 投影）。
         if (isMounted) {
           setPlugin(data);
           setPluginAuthorId(rawData.author_id);
-          setPluginReviews(reviews.items);
           if (rawData.latest_version) {
             setLatestVersion({
               id: 0,
@@ -233,50 +224,6 @@ export function PluginDetail() {
           pluginId: plugin.id,
         },
       });
-    }
-  };
-
-  const submitReview = async () => {
-    if (!plugin || isSubmittingReview) {
-      return;
-    }
-
-    const token = localStorage.getItem('token');
-    if (!token) {
-      navigate(authRoute('login', currentMarketPath(location)));
-      return;
-    }
-
-    setReviewError('');
-    setIsSubmittingReview(true);
-    try {
-      const review = await reviewsApi.create(plugin.id, {
-        title: reviewTitle.trim() || undefined,
-        content: reviewContent.trim() || undefined
-      });
-      setPluginReviews((items) => [review, ...items]);
-      setReviewTitle('');
-      setReviewContent('');
-      notifySuccess(copy("catalog:auto.pluginDetail.commentSubmitted"), {
-        context: {
-          module: 'pluginDetail',
-          action: 'createReview',
-          pluginId: plugin.id
-        }
-      });
-    } catch (error) {
-      const message = getErrorMessage(error, copy("catalog:auto.pluginDetail.commentSubmissionFailed"));
-      setReviewError(message);
-      reportError(error, {
-        title: copy("catalog:auto.pluginDetail.commentSubmissionFailed"),
-        context: {
-          module: 'pluginDetail',
-          action: 'createReview',
-          pluginId: plugin.id,
-        }
-      });
-    } finally {
-      setIsSubmittingReview(false);
     }
   };
 
@@ -635,7 +582,7 @@ export function PluginDetail() {
               value="reviews"
               className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
             >
-              {copy("catalog:auto.pluginDetail.comment")}{pluginReviews.length})
+              {copy("catalog:auto.pluginDetail.comment")}
             </TabsTrigger>
           </TabsList>
 
@@ -770,95 +717,7 @@ export function PluginDetail() {
           </TabsContent>
 
           <TabsContent value="reviews" className="mt-0">
-            <div className="space-y-6">
-              {/* Write Review */}
-              <div className="bg-[#1A1A2E] border border-slate-800/50 rounded-2xl p-6">
-                <h3 className="text-lg font-semibold text-white mb-4">
-                  {copy("catalog:auto.pluginDetail.leaveAComment")}
-                </h3>
-                <div className="space-y-4">
-                  <div>
-                    <label className="text-sm text-slate-400 mb-2 block">
-                      {copy("catalog:auto.pluginDetail.title")}
-                    </label>
-                    <input
-                      value={reviewTitle}
-                      onChange={(e) => setReviewTitle(e.target.value)}
-                      placeholder={copy("catalog:auto.pluginDetail.sumUpTheExperienceInOneSentence")}
-                      className="w-full rounded-md border border-slate-700 bg-[#0F0F1A] px-3 py-2 text-sm text-slate-200 placeholder:text-slate-600 focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-sm text-slate-400 mb-2 block">
-                      {copy("catalog:auto.pluginDetail.commentContent")}
-                    </label>
-                    <Textarea
-                      value={reviewContent}
-                      onChange={(e) => setReviewContent(e.target.value)}
-                      placeholder={copy("catalog:auto.pluginDetail.shareYourExperienceWithThisPlugin")}
-                      className="bg-[#0F0F1A] border-slate-700 text-slate-200 placeholder:text-slate-600 min-h-[100px]"
-                    />
-                  </div>
-                  {reviewError && (
-                    <p className="text-sm text-red-400">{reviewError}</p>
-                  )}
-                  <Button
-                    className="bg-primary hover:bg-primary/90 text-primary-foreground"
-                    onClick={submitReview}
-                    disabled={isSubmittingReview || (!reviewTitle.trim() && !reviewContent.trim())}
-                  >
-                    <MessageSquare className="w-4 h-4 mr-2" />
-                    {isSubmittingReview ? copy("catalog:auto.pluginDetail.submitting") : copy("catalog:auto.pluginDetail.leaveAComment")}
-                  </Button>
-                </div>
-              </div>
-
-              {/* Reviews List */}
-              {pluginReviews.length > 0 ? (
-                pluginReviews.map((review) => (
-                  <div
-                    key={review.id}
-                    className="bg-[#1A1A2E] border border-slate-800/50 rounded-2xl p-6"
-                  >
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="flex items-center gap-3">
-                        <Avatar className="w-10 h-10">
-                          <AvatarImage
-                            src={review.user.avatar}
-                            alt={review.user.name}
-                          />
-                          <AvatarFallback className="bg-primary text-primary-foreground">
-                            {review.user.name[0]}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <span className="text-white font-medium">
-                            {review.user.name}
-                          </span>
-                          <p className="text-sm text-slate-500">
-                            {formatDate(review.createdAt)}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                    {review.title && (
-                      <h4 className="mb-2 font-medium text-white">{review.title}</h4>
-                    )}
-                    <p className="text-slate-300 mb-4">{review.content || copy("catalog:auto.pluginDetail.commentContentNotFilledIn")}</p>
-                    <div className="flex items-center gap-4">
-                      <span className="rounded-full bg-primary/10 px-2 py-1 text-xs text-primary">
-                        {copy("catalog:auto.pluginDetail.userComments")}
-                      </span>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="text-center py-12 bg-[#1A1A2E] border border-slate-800/50 rounded-2xl">
-                  <MessageSquare className="w-12 h-12 text-slate-600 mx-auto mb-4" />
-                  <p className="text-slate-400">{copy("catalog:auto.pluginDetail.thereAreNoCommentsYetBeTheFirst")}</p>
-                </div>
-              )}
-            </div>
+            <PluginCommentsPanel key={plugin.id} pluginId={Number(plugin.id)} />
           </TabsContent>
         </Tabs>
       </div>

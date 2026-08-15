@@ -94,7 +94,12 @@ async function prepareSubmissionScenario(
   scenarioSubmission: PluginSubmission,
   scenarioWorkspace: SubmissionWorkspace,
   token: string,
+  options: { failWorkspaceRefreshAfterWithdraw?: boolean } = {},
 ) {
+  const conversationMessages: Array<Record<string, unknown>> = [];
+  let currentSubmission = scenarioSubmission;
+  let currentWorkspace = scenarioWorkspace;
+  let withdrawn = false;
   await page.addInitScript(({ sessionToken }) => {
     localStorage.setItem('neko.market.locale', 'zh-CN');
     localStorage.setItem('oryAuthSessionSource', 'ory-hydra-pkce');
@@ -124,11 +129,64 @@ async function prepareSubmissionScenario(
       return;
     }
     if (path === '/api/v1/review/submissions/mine') {
-      await fulfillJson(route, { items: [scenarioSubmission], total: 1, page: 1, page_size: 100, pages: 1 });
+      await fulfillJson(route, { items: [currentSubmission], total: 1, page: 1, page_size: 100, pages: 1 });
       return;
     }
     if (path === '/api/v1/review/submissions/42/workspace') {
-      await fulfillJson(route, scenarioWorkspace);
+      if (withdrawn && options.failWorkspaceRefreshAfterWithdraw) {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'workspace refresh unavailable' }),
+        });
+        return;
+      }
+      await fulfillJson(route, currentWorkspace);
+      return;
+    }
+    if (path === '/api/v1/review/submissions/42/withdraw' && route.request().method() === 'POST') {
+      currentSubmission = { ...currentSubmission, status: 'closed', closed_at: now };
+      currentWorkspace = { ...currentWorkspace, submission: currentSubmission };
+      withdrawn = true;
+      await fulfillJson(route, currentSubmission);
+      return;
+    }
+    if (path === '/api/v1/review/submissions/42/conversation') {
+      await fulfillJson(route, {
+        messages: conversationMessages,
+        next_cursor: null,
+        can_reply: ['submitted', 'in_review'].includes(currentSubmission.status),
+        can_moderate: false,
+      });
+      return;
+    }
+    if (path === '/api/v1/review/submissions/42/conversation/messages') {
+      const payload = route.request().postDataJSON() as {
+        body: string;
+        reply_to_id?: number;
+      };
+      const message = {
+        id: conversationMessages.length + 1,
+        author: {
+          id: 7,
+          username: 'responsive-author',
+          display_name: 'Responsive Author',
+          avatar_url: null,
+        },
+        reply_to: null,
+        body: payload.body,
+        format: 'plain',
+        is_hidden: false,
+        created_at: now,
+        can_hide: false,
+        can_unhide: false,
+      };
+      conversationMessages.push(message);
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify(message),
+      });
       return;
     }
     await route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"not mocked"}' });
@@ -156,7 +214,7 @@ test('submission detail stays within narrow viewports and restores opener focus'
   }
 
   await page.setViewportSize({ width: 320, height: 900 });
-  for (const section of ['概览', '自动检查 -', '审核意见 0', '版本更新 1', '活动记录 0']) {
+  for (const section of ['概览', '自动检查 -', '审核意见 0', '审核沟通', '版本更新 1', '活动记录 0']) {
     const sectionButton = detailDialog.getByRole('button', { name: section, exact: true });
     await sectionButton.click();
     await expect(sectionButton).toBeFocused();
@@ -166,6 +224,63 @@ test('submission detail stays within narrow viewports and restores opener focus'
   await page.keyboard.press('Escape');
   await expect(detailDialog).toBeHidden();
   await expect(detailButton).toBeFocused();
+});
+
+test('author review conversation uses the shared message composer inside submission detail', async ({ page }) => {
+  await prepareSubmissionScenario(page, submission, workspace, 'conversation-e2e-token');
+  await page.goto('/#/my/plugins');
+  await page.locator('article').filter({ hasText: snapshot.plugin_name })
+    .getByRole('button', { name: '查看详情' }).click();
+
+  const detailDialog = page.getByRole('dialog');
+  await detailDialog.getByRole('button', { name: '审核沟通', exact: true }).click();
+  await expect(detailDialog.getByText('仅插件作者和审核人员可见')).toBeVisible();
+  await detailDialog.getByLabel('留言内容').fill('我已经补充了安装步骤，请帮忙确认。');
+  await detailDialog.getByRole('button', { name: '发送留言' }).click();
+  await expect(detailDialog.getByText('我已经补充了安装步骤，请帮忙确认。')).toBeVisible();
+});
+
+test('terminal submission keeps review conversation visible but read only', async ({ page }) => {
+  const closedSubmission: PluginSubmission = {
+    ...submission,
+    status: 'closed',
+    closed_at: now,
+  };
+  const closedWorkspace: SubmissionWorkspace = {
+    ...workspace,
+    submission: closedSubmission,
+  };
+  await prepareSubmissionScenario(page, closedSubmission, closedWorkspace, 'closed-conversation-e2e-token');
+  await page.goto('/#/my/plugins');
+  await page.locator('article').filter({ hasText: snapshot.plugin_name })
+    .getByRole('button', { name: '查看详情' }).click();
+
+  const detailDialog = page.getByRole('dialog');
+  await detailDialog.getByRole('button', { name: '审核沟通', exact: true }).click();
+  await expect(detailDialog.getByText('该申请已经结束，历史沟通仅供查看。')).toBeVisible();
+  await expect(detailDialog.getByLabel('留言内容')).toHaveCount(0);
+});
+
+test('withdrawing while review conversation is open refreshes it to read only', async ({ page }) => {
+  await prepareSubmissionScenario(
+    page,
+    submission,
+    workspace,
+    'withdraw-conversation-e2e-token',
+    { failWorkspaceRefreshAfterWithdraw: true },
+  );
+  await page.goto('/#/my/plugins');
+  await page.locator('article').filter({ hasText: snapshot.plugin_name })
+    .getByRole('button', { name: '查看详情' }).click();
+
+  const detailDialog = page.getByRole('dialog');
+  await detailDialog.getByRole('button', { name: '审核沟通', exact: true }).click();
+  await expect(detailDialog.getByLabel('留言内容')).toBeVisible();
+  await detailDialog.getByRole('button', { name: '撤回', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '确认撤回' }).click();
+
+  await expect(detailDialog.getByText('该申请已经结束，历史沟通仅供查看。')).toBeVisible();
+  await expect(detailDialog.getByLabel('留言内容')).toHaveCount(0);
 });
 
 test('nonstandard verification does not tell the author to change or resubmit code', async ({ page }) => {

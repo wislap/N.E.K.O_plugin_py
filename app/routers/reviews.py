@@ -1,16 +1,14 @@
 from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
-
 from app.core.database import get_db
 from app.core.security import require_verified_user
 from app.models.user import User
-from app.schemas.review import Review, ReviewCreate, ReviewUpdate
-from app.schemas.common import PaginatedResponse, MessageResponse
-from app.services.review_service import ReviewService
+from app.schemas.review import Review
+from app.schemas.common import PaginatedResponse
 from app.models.plugin import PluginStatus
 from app.services.plugin_service import PluginService
+from app.services.conversation_surface_service import conversation_surface_service
 
 router = APIRouter()
 
@@ -33,7 +31,12 @@ async def list_plugin_reviews(
             detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
     
-    result = await ReviewService.get_plugin_reviews(db, plugin_id, page, page_size)
+    result = await conversation_surface_service.legacy_plugin_reviews(
+        db,
+        plugin=plugin,
+        page=page,
+        page_size=page_size,
+    )
     return PaginatedResponse(**result)
 
 
@@ -59,94 +62,40 @@ async def get_rating_distribution(
     }
 
 
-@router.post("/plugins/{plugin_id}/reviews", response_model=Review, status_code=status.HTTP_201_CREATED)
+@router.post("/plugins/{plugin_id}/reviews", deprecated=True)
 async def create_review(
     plugin_id: int,
-    review_data: ReviewCreate,
     current_user: User = Depends(require_verified_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    为插件创建评论（需要登录，每个插件只能评论一次）
-    """
-    # 检查插件是否存在
-    plugin = await PluginService.get_plugin_by_id(db, plugin_id)
-    if not plugin or plugin.status != PluginStatus.APPROVED:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
-        )
-    
-    try:
-        # 临时使用固定用户ID
-        review = await ReviewService.create_review(
-            db,
-            plugin_id=plugin_id,
-            author_id=current_user.id,
-            title=review_data.title,
-            content=review_data.content
-        )
-        return review
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
+    """Retired write endpoint; use the shared plugin comments API."""
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail=tr("api.auto.reviews.legacyWriteRetired"),
+    )
 
 
-@router.put("/reviews/{review_id}", response_model=Review)
+@router.put("/reviews/{review_id}", deprecated=True)
 async def update_review(
     review_id: int,
-    update_data: ReviewUpdate,
     current_user: User = Depends(require_verified_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    更新评论（需要评论作者权限）
-    """
-    review = await ReviewService.get_review_by_id(db, review_id)
-    if not review:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=tr('api.auto.reviews.commentDoesNotExist2')
-        )
-    
-    if review.author_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=tr('api.auto.reviews.donTHavePermissionToEditThisComment')
-        )
-    
-    updated_review = await ReviewService.update_review(
-        db,
-        review,
-        title=update_data.title,
-        content=update_data.content
+    """Retired write endpoint; shared comments are immutable and moderatable."""
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail=tr("api.auto.reviews.legacyWriteRetired"),
     )
-    return updated_review
 
 
-@router.delete("/reviews/{review_id}", response_model=MessageResponse)
+@router.delete("/reviews/{review_id}", deprecated=True)
 async def delete_review(
     review_id: int,
     current_user: User = Depends(require_verified_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    删除评论（需要评论作者或管理员权限）
-    """
-    review = await ReviewService.get_review_by_id(db, review_id)
-    if not review:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=tr('api.auto.reviews.commentDoesNotExist2')
-        )
-    
-    if review.author_id != current_user.id and not current_user.has_permission("plugin:review"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=tr('api.auto.reviews.noPermissionToDeleteThisComment')
-        )
-    
-    await ReviewService.delete_review(db, review)
-    return MessageResponse(message=tr('api.auto.reviews.commentDeleted'))
+    """Retired write endpoint; administrators hide shared comments instead."""
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail=tr("api.auto.reviews.legacyWriteRetired"),
+    )

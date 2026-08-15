@@ -23,6 +23,8 @@ from app.core.time import utc_now
 
 class ConversationKind(str, enum.Enum):
     PLUGIN_ISSUE = "plugin_issue"
+    SUBMISSION_REVIEW = "submission_review"
+    PLUGIN_COMMENTS = "plugin_comments"
 
 
 class PluginIssueState(str, enum.Enum):
@@ -62,6 +64,16 @@ class Conversation(Base):
     )
     plugin_issue = relationship(
         "PluginIssue",
+        back_populates="conversation",
+        uselist=False,
+    )
+    submission_review = relationship(
+        "SubmissionReviewConversation",
+        back_populates="conversation",
+        uselist=False,
+    )
+    plugin_comments = relationship(
+        "PluginCommentThread",
         back_populates="conversation",
         uselist=False,
     )
@@ -174,6 +186,81 @@ class PluginIssue(Base):
         back_populates="issue",
         cascade="all, delete-orphan",
     )
+
+
+class SubmissionReviewConversation(Base):
+    __tablename__ = "submission_review_conversations"
+
+    id = Column(Integer, primary_key=True)
+    submission_id = Column(
+        Integer,
+        ForeignKey("plugin_submissions.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    conversation_id = Column(
+        Integer,
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+
+    submission = relationship("PluginSubmission")
+    conversation = relationship(
+        "Conversation",
+        back_populates="submission_review",
+        cascade="all, delete-orphan",
+        single_parent=True,
+    )
+
+
+class PluginCommentThread(Base):
+    __tablename__ = "plugin_comment_threads"
+
+    id = Column(Integer, primary_key=True)
+    plugin_id = Column(
+        Integer,
+        ForeignKey("plugins.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    conversation_id = Column(
+        Integer,
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+
+    plugin = relationship("Plugin")
+    conversation = relationship(
+        "Conversation",
+        back_populates="plugin_comments",
+        cascade="all, delete-orphan",
+        single_parent=True,
+    )
+
+
+class PluginCommentLegacyReview(Base):
+    __tablename__ = "plugin_comment_legacy_reviews"
+
+    review_id = Column(
+        Integer,
+        ForeignKey("reviews.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    message_id = Column(
+        Integer,
+        ForeignKey("conversation_messages.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+
+    review = relationship("Review")
+    message = relationship("ConversationMessage")
 
 
 class PluginIssueModerationEvent(Base):

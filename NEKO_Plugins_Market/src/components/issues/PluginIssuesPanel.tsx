@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
-import { ArrowLeft, Eye, EyeOff, Lock, MessageSquare, Plus, RotateCcw } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Lock, Plus, RotateCcw } from "lucide-react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ConversationThread } from "@/components/conversations/ConversationThread";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -54,8 +54,6 @@ export function PluginIssuesPanel({ pluginId }: { pluginId: number }) {
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [replyBody, setReplyBody] = useState("");
-  const [replyTo, setReplyTo] = useState<ConversationMessage | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const createRequest = useRef<PendingRequest | null>(null);
   const replyRequest = useRef<PendingRequest | null>(null);
@@ -68,8 +66,6 @@ export function PluginIssuesPanel({ pluginId }: { pluginId: number }) {
     const request = ++detailRequest.current;
     mutationRequest.current += 1;
     setSubmitting(false);
-    setReplyBody("");
-    setReplyTo(null);
     setLoading(true);
     setError("");
     try {
@@ -176,14 +172,14 @@ export function PluginIssuesPanel({ pluginId }: { pluginId: number }) {
     }
   };
 
-  const sendReply = async () => {
-    if (!selected || !replyBody.trim() || submitting) return;
+  const sendReply = async (body: string, replyToId?: number) => {
+    if (!selected || !body.trim() || submitting) return;
     if (!signedIn) {
       requireLogin();
       return;
     }
-    const normalizedBody = replyBody.trim();
-    const fingerprint = JSON.stringify([selected.id, replyTo?.id ?? null, normalizedBody]);
+    const normalizedBody = body.trim();
+    const fingerprint = JSON.stringify([selected.id, replyToId ?? null, normalizedBody]);
     const mutation = ++mutationRequest.current;
     const requestedIssueId = selected.id;
     setSubmitting(true);
@@ -191,7 +187,7 @@ export function PluginIssuesPanel({ pluginId }: { pluginId: number }) {
     try {
       const message = await pluginIssuesApi.reply(pluginId, selected.id, {
         body: normalizedBody,
-        reply_to_id: replyTo?.id,
+        reply_to_id: replyToId,
         client_message_id: idempotencyKey(replyRequest, fingerprint),
       });
       if (
@@ -206,11 +202,10 @@ export function PluginIssuesPanel({ pluginId }: { pluginId: number }) {
         message_count: current.message_count + (current.messages.some((item) => item.id === message.id) ? 0 : 1),
         last_message_at: message.created_at,
       } : current);
-      setReplyBody("");
-      setReplyTo(null);
     } catch (caught) {
       if (mutation !== mutationRequest.current) return;
       setError(getErrorMessage(caught, copy("catalog:auto.pluginIssues.replyFailed")));
+      throw caught;
     } finally {
       if (mutation === mutationRequest.current) {
         setSubmitting(false);
@@ -358,8 +353,6 @@ export function PluginIssuesPanel({ pluginId }: { pluginId: number }) {
     setLoading(false);
     setSubmitting(false);
     setSelected(null);
-    setReplyBody("");
-    setReplyTo(null);
     const next = new URLSearchParams(searchParams);
     next.delete("issue");
     setSearchParams(next, { replace: true });
@@ -414,104 +407,27 @@ export function PluginIssuesPanel({ pluginId }: { pluginId: number }) {
           </p>
         </div>
 
-        <div className="space-y-4">
-          {selected.messages.map((message) => (
-            <article key={message.id} className="rounded-2xl border border-border bg-card p-5 text-card-foreground">
-              <header className="mb-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <Avatar className="h-9 w-9">
-                    <AvatarImage src={message.author.avatar_url ?? undefined} />
-                    <AvatarFallback>{actorName(message.author).slice(0, 1).toUpperCase()}</AvatarFallback>
-                  </Avatar>
-                  <div>
-                    <p className="font-medium">{actorName(message.author)}</p>
-                    <p className="text-xs text-muted-foreground">{formatDate(message.created_at)}</p>
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  {selected.capabilities.can_reply && !message.is_hidden && (
-                    <Button size="sm" variant="ghost" onClick={() => setReplyTo(message)}>
-                      {copy("catalog:auto.pluginIssues.reply")}
-                    </Button>
-                  )}
-                  {(message.can_hide || message.can_unhide) && (
-                    <Button size="sm" variant="ghost" onClick={() => void moderate(message)} disabled={submitting}>
-                      {message.is_hidden ? <Eye className="mr-1 h-4 w-4" /> : <EyeOff className="mr-1 h-4 w-4" />}
-                      {message.is_hidden
-                        ? copy("catalog:auto.pluginIssues.unhide")
-                        : copy("catalog:auto.pluginIssues.hide")}
-                    </Button>
-                  )}
-                </div>
-              </header>
-              {message.reply_to && (
-                <div className="mb-3 border-l-2 border-primary/50 bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                  <p className="mb-1 font-medium">
-                    {copy("catalog:auto.pluginIssues.replyingTo", { value1: actorName(message.reply_to.author) })}
-                  </p>
-                  <p className="line-clamp-2">
-                    {message.reply_to.body ?? copy("catalog:auto.pluginIssues.hiddenMessage")}
-                  </p>
-                </div>
-              )}
-              <p className={message.is_hidden ? "italic text-muted-foreground" : "whitespace-pre-wrap"}>
-                {message.body ?? copy("catalog:auto.pluginIssues.hiddenMessage")}
-              </p>
-            </article>
-          ))}
-        </div>
-
-        {selected.next_message_cursor && (
-          <div className="text-center">
-            <Button variant="outline" onClick={() => void loadMoreMessages()} disabled={loading}>
-              {copy("catalog:auto.pluginIssues.loadMoreMessages")}
-            </Button>
-          </div>
-        )}
-
-        {selected.capabilities.can_reply ? (
-          <div className="rounded-2xl border border-border bg-card p-5">
-            {replyTo && (
-              <div className="mb-3 flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
-                <span>{copy("catalog:auto.pluginIssues.replyingTo", { value1: actorName(replyTo.author) })}</span>
-                <Button size="sm" variant="ghost" onClick={() => setReplyTo(null)}>
-                  {copy("catalog:auto.pluginIssues.cancelReply")}
-                </Button>
-              </div>
-            )}
-            <label htmlFor="plugin-issue-reply" className="mb-2 block text-sm font-medium">
-              {copy("catalog:auto.pluginIssues.replyContent")}
-            </label>
-            <Textarea
-              id="plugin-issue-reply"
-              value={replyBody}
-              onChange={(event) => setReplyBody(event.target.value)}
-              placeholder={copy("catalog:auto.pluginIssues.replyPlaceholder")}
-              maxLength={10_000}
-              className="min-h-28"
-            />
-            <Button className="mt-3" onClick={() => void sendReply()} disabled={submitting || !replyBody.trim()}>
-              <MessageSquare className="mr-2 h-4 w-4" />
-              {copy("catalog:auto.pluginIssues.sendReply")}
-            </Button>
-          </div>
-        ) : selected.is_hidden ? (
-          <p className="rounded-xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-            {copy("catalog:auto.pluginIssues.hiddenIssueNotice")}
-          </p>
-        ) : selected.state === "open" && !signedIn ? (
-          <Button variant="outline" onClick={requireLogin}>
-            {copy("catalog:auto.pluginIssues.loginToReply")}
-          </Button>
-        ) : selected.state === "open" ? (
-          <p className="rounded-xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-            {copy("catalog:auto.pluginIssues.writeUnavailable")}
-          </p>
-        ) : (
-          <p className="rounded-xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-            {copy("catalog:auto.pluginIssues.closedNotice")}
-          </p>
-        )}
+        <ConversationThread
+          key={selected.id}
+          messages={selected.messages}
+          canReply={selected.capabilities.can_reply}
+          signedIn={signedIn}
+          nextCursor={selected.next_message_cursor}
+          busy={submitting || loading}
+          readOnlyText={selected.is_hidden
+            ? copy("catalog:auto.pluginIssues.hiddenIssueNotice")
+            : selected.state === "closed"
+              ? copy("catalog:auto.pluginIssues.closedNotice")
+              : copy("catalog:auto.pluginIssues.writeUnavailable")}
+          messageLabel={copy("catalog:auto.pluginIssues.replyContent")}
+          messagePlaceholder={copy("catalog:auto.pluginIssues.replyPlaceholder")}
+          sendLabel={copy("catalog:auto.pluginIssues.sendReply")}
+          loginLabel={copy("catalog:auto.pluginIssues.loginToReply")}
+          onSend={sendReply}
+          onLoadMore={loadMoreMessages}
+          onModerate={moderate}
+          onLogin={requireLogin}
+        />
         {error && <p className="text-sm text-destructive">{error}</p>}
       </section>
     );

@@ -54,6 +54,13 @@ class ConversationMessageList(BaseModel):
     next_cursor: int | None = None
 
 
+class ConversationThreadRead(BaseModel):
+    messages: list[ConversationMessageRead]
+    next_cursor: int | None = None
+    can_reply: bool
+    can_moderate: bool
+
+
 class MessageHideRequest(BaseModel):
     reason: str | None = Field(None, max_length=500)
 

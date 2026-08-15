@@ -3,8 +3,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Plugin, PluginLike, Review
-from app.services.notification_service import NotificationService
+from app.models import PluginLike
 from tests.conftest import create_test_user
 from tests.review_test_helpers import record_deterministic_review_evidence
 
@@ -69,18 +68,16 @@ async def create_plugin(
     return plugin_response.json()
 
 
-async def test_reviews_require_login_and_owner_for_mutations(
+async def test_legacy_review_mutations_require_login_and_are_retired(
     client: AsyncClient,
     db_session: AsyncSession,
 ):
     await create_test_user(db_session, "owner", "review-owner@example.com")
     await create_test_user(db_session, "reviewer", "reviewer@example.com")
-    await create_test_user(db_session, "other", "review-other@example.com")
     await create_test_user(db_session, "admin", "review-admin@example.com", is_admin=True)
 
     owner_token = await login(client, "owner")
     reviewer_token = await login(client, "reviewer")
-    other_token = await login(client, "other")
     admin_token = await login(client, "admin")
     plugin = await create_plugin(client, db_session, owner_token, admin_token, "review-target")
 
@@ -90,111 +87,25 @@ async def test_reviews_require_login_and_owner_for_mutations(
     )
     assert anonymous_create.status_code in {401, 403}
 
-    create_response = await client.post(
+    retired_create = await client.post(
         f"/api/v1/plugins/{plugin['id']}/reviews",
         headers={"Authorization": f"Bearer {reviewer_token}"},
         json={"title": "Nice", "content": "Works well"},
     )
-    assert create_response.status_code == 201
-    review = create_response.json()
-    assert review["author_id"] != 1
+    assert retired_create.status_code == 410
 
-    other_update = await client.put(
-        f"/api/v1/reviews/{review['id']}",
-        headers={"Authorization": f"Bearer {other_token}"},
+    retired_update = await client.put(
+        "/api/v1/reviews/123456",
+        headers={"Authorization": f"Bearer {reviewer_token}"},
         json={"title": "Changed"},
     )
-    assert other_update.status_code == 403
+    assert retired_update.status_code == 410
 
-    owner_update = await client.put(
-        f"/api/v1/reviews/{review['id']}",
-        headers={"Authorization": f"Bearer {reviewer_token}"},
-        json={"title": "Still nice"},
-    )
-    assert owner_update.status_code == 200
-    assert owner_update.json()["title"] == "Still nice"
-
-    other_delete = await client.delete(
-        f"/api/v1/reviews/{review['id']}",
-        headers={"Authorization": f"Bearer {other_token}"},
-    )
-    assert other_delete.status_code == 403
-
-    admin_delete = await client.delete(
-        f"/api/v1/reviews/{review['id']}",
+    retired_delete = await client.delete(
+        "/api/v1/reviews/123456",
         headers={"Authorization": f"Bearer {admin_token}"},
     )
-    assert admin_delete.status_code == 200
-
-
-async def test_review_create_rolls_back_when_notification_fails(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    await create_test_user(db_session, "atomic_review_owner", "atomic-review-owner@example.com")
-    await create_test_user(db_session, "atomic_reviewer", "atomic-reviewer@example.com")
-    await create_test_user(db_session, "atomic_review_admin", "atomic-review-admin@example.com", is_admin=True)
-
-    owner_token = await login(client, "atomic_review_owner")
-    reviewer_token = await login(client, "atomic_reviewer")
-    admin_token = await login(client, "atomic_review_admin")
-    plugin = await create_plugin(client, db_session, owner_token, admin_token, "atomic-review-create")
-
-    def fail_add(*args, **kwargs):
-        raise RuntimeError("notification boom")
-
-    monkeypatch.setattr(NotificationService, "add", fail_add)
-
-    with pytest.raises(RuntimeError, match="notification boom"):
-        await client.post(
-            f"/api/v1/plugins/{plugin['id']}/reviews",
-            headers={"Authorization": f"Bearer {reviewer_token}"},
-            json={"title": "Should rollback"},
-        )
-
-    assert await db_session.scalar(
-        select(Review.id).where(Review.plugin_id == plugin["id"])
-    ) is None
-    db_plugin = await db_session.get(Plugin, plugin["id"])
-    assert db_plugin is not None
-    assert db_plugin.rating_count == 0
-    assert db_plugin.rating_average == 0
-
-
-async def test_review_update_keeps_comment_text_without_rating(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    await create_test_user(db_session, "atomic_update_owner", "atomic-update-owner@example.com")
-    await create_test_user(db_session, "atomic_update_reviewer", "atomic-update-reviewer@example.com")
-    await create_test_user(db_session, "atomic_update_admin", "atomic-update-admin@example.com", is_admin=True)
-
-    owner_token = await login(client, "atomic_update_owner")
-    reviewer_token = await login(client, "atomic_update_reviewer")
-    admin_token = await login(client, "atomic_update_admin")
-    plugin = await create_plugin(client, db_session, owner_token, admin_token, "atomic-review-update")
-
-    create_response = await client.post(
-        f"/api/v1/plugins/{plugin['id']}/reviews",
-        headers={"Authorization": f"Bearer {reviewer_token}"},
-        json={"title": "Original"},
-    )
-    assert create_response.status_code == 201
-    review = create_response.json()
-
-    update_response = await client.put(
-        f"/api/v1/reviews/{review['id']}",
-        headers={"Authorization": f"Bearer {reviewer_token}"},
-        json={"title": "Updated"},
-    )
-    assert update_response.status_code == 200
-
-    db_review = await db_session.get(Review, review["id"])
-    assert db_review is not None
-    assert db_review.rating is None
-    assert db_review.title == "Updated"
+    assert retired_delete.status_code == 410
 
 
 async def test_plugin_like_toggle_updates_user_state_and_count(

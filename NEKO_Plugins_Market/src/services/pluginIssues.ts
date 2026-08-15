@@ -1,36 +1,13 @@
 import { post, request } from "./http/client";
+import type { ConversationActor, ConversationMessage } from "./conversations";
 
-export interface ConversationActor {
-  id: number;
-  username: string;
-  display_name: string | null;
-  avatar_url: string | null;
-}
+export type { ConversationActor, ConversationMessage } from "./conversations";
 
 export interface PluginIssueCapabilities {
   can_reply: boolean;
   can_close: boolean;
   can_reopen: boolean;
   can_moderate: boolean;
-  can_hide: boolean;
-  can_unhide: boolean;
-}
-
-export interface ReplyPreview {
-  id: number;
-  author: ConversationActor;
-  body: string | null;
-  is_hidden: boolean;
-}
-
-export interface ConversationMessage {
-  id: number;
-  author: ConversationActor;
-  reply_to: ReplyPreview | null;
-  body: string | null;
-  format: "plain";
-  is_hidden: boolean;
-  created_at: string;
   can_hide: boolean;
   can_unhide: boolean;
 }

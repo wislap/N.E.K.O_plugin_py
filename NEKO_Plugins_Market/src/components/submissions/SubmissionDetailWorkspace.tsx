@@ -50,6 +50,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ReviewFindingDiffPanel } from "@/components/review/ReviewFindingDiffPanel";
 import { VerificationDiagnosticGuide } from "@/components/review/VerificationDiagnosticGuide";
+import { SubmissionConversationPanel } from "@/components/conversations/SubmissionConversationPanel";
 import {
   getErrorMessage,
   notifySuccess,
@@ -84,7 +85,7 @@ import {
 } from "@/services/submissions";
 
 type WorkspaceSection =
-  "overview" | "checks" | "feedback" | "revisions" | "activity";
+  "overview" | "checks" | "feedback" | "messages" | "revisions" | "activity";
 
 interface SubmissionDetailWorkspaceProps {
   submissionId: number | null;
@@ -486,6 +487,11 @@ export function SubmissionDetailWorkspace({
       badge: workspace?.overview.current_feedback_action_count ?? 0,
     },
     {
+      key: "messages" as const,
+      label: copy("catalog:auto.reviewConversation.title"),
+      icon: MessageSquareText,
+    },
+    {
       key: "revisions" as const,
       label: copy("submission:auto.submissionDetailWorkspace.versionUpdate"),
       icon: GitBranch,
@@ -528,11 +534,19 @@ export function SubmissionDetailWorkspace({
     if (!submissionId) return;
     setWithdrawing(true);
     try {
-      await submissionsApi.withdraw(submissionId, copy("submission:auto.submissionDetailWorkspace.contributorWithdrawsFromApplicationWorkbench"));
-      await loadWorkspace(submissionId, true);
+      const withdrawnSubmission = await submissionsApi.withdraw(
+        submissionId,
+        copy("submission:auto.submissionDetailWorkspace.contributorWithdrawsFromApplicationWorkbench"),
+      );
+      setWorkspace((current) =>
+        current?.submission.id === withdrawnSubmission.id
+          ? { ...current, submission: withdrawnSubmission }
+          : current,
+      );
       onSubmissionChanged();
       setWithdrawOpen(false);
       notifySuccess(copy("submission:auto.submissionDetailWorkspace.applicationHasBeenWithdrawn"));
+      void loadWorkspace(submissionId, true);
     } catch (withdrawError) {
       setError(getErrorMessage(withdrawError, copy("submission:auto.submissionDetailWorkspace.failedToWithdrawApplication")));
       reportError(withdrawError, {
@@ -794,6 +808,13 @@ export function SubmissionDetailWorkspace({
                       <WorkspaceFeedback
                         workspace={workspace}
                         onSubmitRevision={() => setSection("revisions")}
+                      />
+                    )}
+                    {section === "messages" && submissionId && (
+                      <SubmissionConversationPanel
+                        key={`${submissionId}:${workspace.submission.status}`}
+                        submissionId={submissionId}
+                        admin={false}
                       />
                     )}
                     {section === "revisions" && (

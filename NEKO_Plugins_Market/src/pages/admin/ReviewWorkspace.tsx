@@ -28,6 +28,7 @@ import { ReviewCheckMatrixPanel } from "@/components/admin/ReviewCheckMatrixPane
 import { ReviewApprovalGatePanel } from "@/components/admin/ReviewApprovalGatePanel";
 import { ReviewFindingDiffPanel } from "@/components/review/ReviewFindingDiffPanel";
 import { ReviewTimeline } from "@/components/review/ReviewTimeline";
+import { SubmissionConversationPanel } from "@/components/conversations/SubmissionConversationPanel";
 import type { ReviewComment, ReviewCommentPayload, ReviewOperations, ReviewSubmission } from "@/services/adminApi";
 import { notifySuccess, reportError } from "@/lib/error-reporting";
 import {
@@ -675,6 +676,16 @@ export default function ReviewWorkspace() {
                 isLoading={timelineQuery.isLoading}
                 isError={timelineQuery.isError}
               />
+
+              <Card>
+                <CardContent className="p-4">
+                  <SubmissionConversationPanel
+                    key={detail.id}
+                    submissionId={detail.id}
+                    admin
+                  />
+                </CardContent>
+              </Card>
 
               <Card>
                 <CardHeader>
