@@ -119,6 +119,36 @@ class NotificationService:
         return notification
 
     @staticmethod
+    async def redact_plugin_issue(
+        db: AsyncSession,
+        *,
+        target_url: str,
+    ) -> int:
+        """Remove issue-authored copy from notifications when an issue is hidden."""
+        title_key = "notifications.plugin_issue_hidden.title"
+        content_key = "notifications.plugin_issue_hidden.content"
+        result = await db.execute(
+            update(Notification)
+            .where(
+                Notification.target_url == target_url,
+                Notification.type.in_(("plugin_issue.created", "plugin_issue.message")),
+            )
+            .values(
+                title=NotificationService._message(
+                    None, title_key, None, required=True
+                ),
+                title_key=title_key,
+                title_params=None,
+                content=NotificationService._message(
+                    None, content_key, None, required=False
+                ),
+                content_key=content_key,
+                content_params=None,
+            )
+        )
+        return result.rowcount or 0
+
+    @staticmethod
     def _message(
         fallback: str | None,
         key: str | None,

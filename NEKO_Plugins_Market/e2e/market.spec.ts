@@ -1,5 +1,7 @@
 import { expect, type Browser, type Page, test } from '@playwright/test';
 
+import { ensurePluginAdminReviewer } from './market-auth-helpers';
+
 type DemoAccount = {
   email: string;
   password: string;
@@ -8,6 +10,10 @@ type DemoAccount = {
 const accounts = {
   alice: {
     email: 'alice@neko-demo.com',
+    password: 'password123',
+  },
+  bob: {
+    email: 'bob@neko-demo.com',
     password: 'password123',
   },
   pending: {
@@ -33,13 +39,15 @@ async function submitOryLogin(page: Page, account: DemoAccount) {
   await page.locator('form').first().locator('button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname !== '/auth');
   if (new URL(page.url()).pathname === '/oauth2/consent') {
-    await page.getByRole('button', { name: '确认授权' }).click();
+    await page.getByRole('button', { name: /确认授权|Allow access/i }).click();
   }
 }
 
 async function loginThroughOry(page: Page, account: DemoAccount, next = '/my/plugins') {
   await page.goto(`/#/login?next=${encodeURIComponent(next)}`);
-  await page.getByRole('button', { name: /继续(?:登录|授权)/ }).click();
+  await page.getByRole('button', {
+    name: /继续(?:登录|授权)|Continue to (?:sign in|authorize)/i,
+  }).click();
   await submitOryLogin(page, account);
   await expect(page).toHaveURL(new RegExp(`#${next.replace(/\//g, '\\/')}`));
   await expect.poll(
@@ -51,10 +59,12 @@ async function loginThroughOry(page: Page, account: DemoAccount, next = '/my/plu
 async function loginAdminThroughOry(browser: Browser, account: DemoAccount) {
   const page = await browser.newPage();
   await page.goto('/#/admin/login');
-  await page.getByRole('button', { name: /继续(?:登录|授权)/ }).click();
+  await page.getByRole('button', {
+    name: /继续(?:登录|授权)|Continue to (?:log in|sign in|authorize)/i,
+  }).click();
   await submitOryLogin(page, account);
   await expect(page).toHaveURL(/#\/admin$/);
-  await expect(page.getByRole('heading', { name: '仪表盘' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /仪表盘|Dashboard/i })).toBeVisible();
   return page;
 }
 
@@ -77,6 +87,405 @@ test('marketplace only shows approved seeded plugins', async ({ page }) => {
   await expect(page.getByText('音乐点歌面板')).toHaveCount(0);
   await expect(page.getByText('不安全命令执行测试')).toHaveCount(0);
   await expect(page.getByText('旧版翻译助手')).toHaveCount(0);
+});
+
+test('plugin issue supports public reading, lifecycle, notification links, and moderation', async ({ browser, page }) => {
+  test.setTimeout(90_000);
+  await loginThroughOry(page, accounts.bob, '/plugins');
+  await page.evaluate(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
+  await page.reload();
+  await page.getByRole('link', { name: '天气提醒助手' }).click();
+
+  await page.getByRole('tab', { name: 'Issue' }).click();
+  await page.getByRole('button', { name: '已关闭' }).click();
+  await page.getByRole('button', { name: '新建 Issue' }).click();
+  await page.getByLabel('Issue 标题').fill('天气提醒在重启后没有恢复');
+  await page.getByLabel('问题描述').fill('重新启动 N.E.K.O 后需要再次开启提醒。');
+
+  const createRequestIds: string[] = [];
+  let loseFirstCommittedResponse = true;
+  await page.route('**/api/v1/plugins/*/issues', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    const payload = route.request().postDataJSON() as { client_request_id: string };
+    createRequestIds.push(payload.client_request_id);
+    if (!loseFirstCommittedResponse) {
+      await route.continue();
+      return;
+    }
+    loseFirstCommittedResponse = false;
+    const committed = await route.fetch();
+    expect(committed.status(), await committed.text()).toBe(201);
+    await route.abort('connectionreset');
+  });
+
+  const submitIssue = page.getByRole('button', { name: '提交 Issue' });
+  await submitIssue.click();
+  await expect(page.getByText(/网络请求失败|Issue 创建失败/)).toBeVisible();
+  await expect(submitIssue).toBeEnabled();
+  await submitIssue.click();
+
+  await expect(page.getByRole('heading', { name: '天气提醒在重启后没有恢复' })).toBeVisible();
+  await page.getByRole('button', { name: '返回 Issue 列表' }).click();
+  await expect(page.getByText('天气提醒在重启后没有恢复')).toBeVisible();
+  await page.getByRole('button', { name: /天气提醒在重启后没有恢复/ }).click();
+  expect(createRequestIds).toHaveLength(2);
+  expect(createRequestIds[1]).toBe(createRequestIds[0]);
+  const firstMessage = page.locator('article').filter({
+    hasText: '重新启动 N.E.K.O 后需要再次开启提醒。',
+  });
+  await firstMessage.getByRole('button', { name: '回复' }).click();
+  await expect(page.getByText('回复 bob')).toBeVisible();
+  await page.getByLabel('回复内容').fill('补充：当前使用的是最新稳定版。');
+  await expect(page.getByLabel('回复内容')).toHaveAttribute('maxlength', '10000');
+  await page.getByRole('button', { name: '发送回复' }).click();
+
+  await expect(page.getByText('补充：当前使用的是最新稳定版。')).toBeVisible();
+  await expect(page.getByText('回复 bob')).toBeVisible();
+
+  const issueUrl = page.url();
+  const anonymousContext = await browser.newContext();
+  const anonymousPage = await anonymousContext.newPage();
+  await anonymousPage.goto(issueUrl);
+  await expect(anonymousPage.getByRole('heading', { name: '天气提醒在重启后没有恢复' })).toBeVisible();
+  await expect(anonymousPage.getByText('重新启动 N.E.K.O 后需要再次开启提醒。').first()).toBeVisible();
+
+  await page.getByRole('button', { name: '关闭 Issue' }).click();
+  await expect(page.getByText(/这个 Issue 已关闭/)).toBeVisible();
+  await page.getByRole('button', { name: '重新打开' }).click();
+  await expect(page.getByRole('button', { name: '关闭 Issue' })).toBeVisible();
+
+  const authorContext = await browser.newContext();
+  const authorPage = await authorContext.newPage();
+  await loginThroughOry(authorPage, accounts.alice, '/plugins');
+  await authorPage.evaluate(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
+  await authorPage.reload();
+  await authorPage.getByRole('button', { name: /打开通知|Open notifications/ }).click();
+  const issueNotification = authorPage.getByRole('menuitem').filter({
+    hasText: '天气提醒在重启后没有恢复',
+  });
+  await expect(issueNotification.first()).toBeVisible();
+  await issueNotification.first().click();
+  await expect(authorPage.getByRole('heading', { name: '天气提醒在重启后没有恢复' })).toBeVisible();
+
+  await ensurePluginAdminReviewer(browser, accounts.root, accounts.reviewer);
+  const adminContext = await browser.newContext();
+  const adminPage = await adminContext.newPage();
+  await loginThroughOry(adminPage, accounts.reviewer, '/plugins');
+  await adminPage.evaluate(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
+  await adminPage.goto(issueUrl);
+  await adminPage.getByRole('button', { name: /隐藏整个 Issue|Hide entire issue/i }).click();
+  await expect(adminPage.getByRole('button', { name: /恢复整个 Issue|Restore entire issue/i })).toBeVisible();
+
+  await authorPage.goto('/#/plugins');
+  await authorPage.getByRole('button', { name: /打开通知|Open notifications/ }).click();
+  const redactedNotification = authorPage.getByRole('menuitem').filter({
+    hasText: /Issue 已被管理员隐藏|Issue hidden by an administrator/i,
+  });
+  await expect(redactedNotification.first()).toBeVisible();
+  await expect(redactedNotification.first()).not.toContainText('天气提醒在重启后没有恢复');
+
+  await anonymousPage.reload();
+  await expect(anonymousPage.getByRole('heading', {
+    name: /该 Issue 已被管理员隐藏|This issue was hidden by an administrator/i,
+  })).toBeVisible();
+  await expect(anonymousPage.getByText('重新启动 N.E.K.O 后需要再次开启提醒。')).toHaveCount(0);
+  await expect(anonymousPage.getByText(
+    /这条留言已被管理员隐藏|This message was hidden by an administrator/i,
+  ).first()).toBeVisible();
+
+  await adminPage.getByRole('button', { name: /恢复整个 Issue|Restore entire issue/i }).click();
+  await expect(adminPage.getByRole('heading', { name: '天气提醒在重启后没有恢复' })).toBeVisible();
+  await Promise.all([
+    anonymousContext.close(),
+    authorContext.close(),
+    adminContext.close(),
+  ]);
+});
+
+test('issue list pagination appends the next cursor page', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
+  const actor = { id: 1, username: 'reader', display_name: 'Reader', avatar_url: null };
+  const summary = (id: number, title: string) => ({
+    id,
+    plugin_id: 1,
+    title,
+    state: 'open',
+    is_hidden: false,
+    author: actor,
+    message_count: 1,
+    last_message_at: '2026-08-15T00:00:00',
+    created_at: '2026-08-15T00:00:00',
+    updated_at: '2026-08-15T00:00:00',
+    capabilities: {
+      can_reply: false,
+      can_close: false,
+      can_reopen: false,
+      can_moderate: false,
+      can_hide: false,
+      can_unhide: false,
+    },
+  });
+  await page.route(/\/api\/v1\/plugins\/[^/]+\/issues(?:\/[^?]+)?(?:\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const url = new URL(route.request().url());
+    if (!url.pathname.endsWith('/issues')) return route.continue();
+    const nextPage = url.searchParams.has('before_id');
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify(nextPage
+        ? { items: [summary(1, '分页中的较早 Issue')], next_cursor: null, can_create: false }
+        : { items: [summary(2, '第一页 Issue')], next_cursor: 2, can_create: false }),
+    });
+  });
+
+  await page.goto('/#/plugins');
+  await page.getByRole('link', { name: '天气提醒助手' }).click();
+  await page.getByRole('tab', { name: 'Issue' }).click();
+  await expect(page.getByText('第一页 Issue')).toBeVisible();
+  await page.getByRole('button', { name: '加载更多 Issue' }).click();
+  await expect(page.getByText('分页中的较早 Issue')).toBeVisible();
+  await expect(page.getByText('第一页 Issue')).toBeVisible();
+});
+
+test('late issue-list response cannot overwrite the selected filter', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
+  const actor = { id: 1, username: 'reader', display_name: 'Reader', avatar_url: null };
+  const summary = (id: number, title: string, state: 'open' | 'closed') => ({
+    id,
+    plugin_id: 1,
+    title,
+    state,
+    is_hidden: false,
+    author: actor,
+    message_count: 1,
+    last_message_at: '2026-08-15T00:00:00',
+    created_at: '2026-08-15T00:00:00',
+    updated_at: '2026-08-15T00:00:00',
+    capabilities: {
+      can_reply: false,
+      can_close: false,
+      can_reopen: false,
+      can_moderate: false,
+      can_hide: false,
+      can_unhide: false,
+    },
+  });
+  let releaseOpen: (() => void) | undefined;
+  const openGate = new Promise<void>((resolve) => { releaseOpen = resolve; });
+  await page.route('**/api/v1/plugins/*/issues*', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const url = new URL(route.request().url());
+    if (!url.pathname.endsWith('/issues')) return route.continue();
+    if (url.searchParams.get('state') === 'open') {
+      await openGate;
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [summary(2, '迟到的进行中 Issue', 'open')], next_cursor: null, can_create: false }),
+      });
+      return;
+    }
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [summary(1, '当前已关闭 Issue', 'closed')], next_cursor: null, can_create: false }),
+    });
+  });
+
+  await page.goto('/#/plugins');
+  await page.getByRole('link', { name: '天气提醒助手' }).click();
+  await page.getByRole('tab', { name: 'Issue' }).click();
+  await page.getByRole('button', { name: '已关闭' }).click();
+  await expect(page.getByText('当前已关闭 Issue')).toBeVisible();
+  releaseOpen?.();
+  await page.waitForTimeout(100);
+  await expect(page.getByText('当前已关闭 Issue')).toBeVisible();
+  await expect(page.getByText('迟到的进行中 Issue')).toHaveCount(0);
+});
+
+test('late issue-detail response cannot replace the issue opened afterwards', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
+  const actor = { id: 1, username: 'reader', display_name: 'Reader', avatar_url: null };
+  const capabilities = {
+    can_reply: true,
+    can_close: false,
+    can_reopen: false,
+    can_moderate: false,
+    can_hide: false,
+    can_unhide: false,
+  };
+  const summary = (id: number, title: string) => ({
+    id,
+    plugin_id: 1,
+    title,
+    state: 'open',
+    is_hidden: false,
+    author: actor,
+    message_count: 1,
+    last_message_at: '2026-08-15T00:00:00',
+    created_at: '2026-08-15T00:00:00',
+    updated_at: '2026-08-15T00:00:00',
+    capabilities,
+  });
+  const detail = (id: number, title: string) => ({
+    ...summary(id, title),
+    messages: [{
+      id,
+      author: actor,
+      reply_to: null,
+      body: `${title} 正文`,
+      format: 'plain',
+      is_hidden: false,
+      created_at: '2026-08-15T00:00:00',
+      can_hide: false,
+      can_unhide: false,
+    }],
+    next_message_cursor: null,
+  });
+  let releaseFirst: (() => void) | undefined;
+  const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  let replyStarted = false;
+  let releaseReply: (() => void) | undefined;
+  const replyGate = new Promise<void>((resolve) => { releaseReply = resolve; });
+  await page.route(/\/api\/v1\/plugins\/[^/]+\/issues(?:\/[^?]+)?(?:\?.*)?$/, async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'POST' && url.pathname.endsWith('/issues/9002/messages')) {
+      replyStarted = true;
+      await replyGate;
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 9900,
+          author: actor,
+          reply_to: null,
+          body: '不应写入另一条 Issue 的迟到回复',
+          format: 'plain',
+          is_hidden: false,
+          created_at: '2026-08-15T00:00:00',
+          can_hide: false,
+          can_unhide: false,
+        }),
+      });
+      return;
+    }
+    if (route.request().method() !== 'GET') return route.continue();
+    if (url.pathname.endsWith('/issues')) {
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [summary(9002, '先点击但返回较慢'), summary(9001, '后点击且应保留')],
+          next_cursor: null,
+          can_create: false,
+        }),
+      });
+      return;
+    }
+    if (url.pathname.endsWith('/issues/9002')) {
+      await firstGate;
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(detail(9002, '先点击但返回较慢')) });
+      return;
+    }
+    if (url.pathname.endsWith('/issues/9001')) {
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(detail(9001, '后点击且应保留')) });
+      return;
+    }
+    await route.continue();
+  });
+
+  await loginThroughOry(page, accounts.bob, '/plugins');
+  await page.getByRole('link', { name: '天气提醒助手' }).click();
+  await page.getByRole('tab', { name: 'Issue' }).click();
+  await page.getByRole('button', { name: /先点击但返回较慢/ }).click();
+  await page.getByRole('button', { name: /后点击且应保留/ }).click();
+  await expect(page.getByRole('heading', { name: '后点击且应保留' })).toBeVisible();
+  releaseFirst?.();
+  await page.waitForTimeout(100);
+  await expect(page.getByRole('heading', { name: '后点击且应保留' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '先点击但返回较慢' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: '返回 Issue 列表' }).click();
+  await page.getByRole('button', { name: /先点击但返回较慢/ }).click();
+  await page.getByLabel('回复内容').fill('不应写入另一条 Issue 的迟到回复');
+  await page.getByRole('button', { name: '发送回复' }).click();
+  await expect.poll(() => replyStarted).toBe(true);
+  await page.getByRole('button', { name: '返回 Issue 列表' }).click();
+  await page.getByRole('button', { name: /后点击且应保留/ }).click();
+  releaseReply?.();
+  await expect(page.getByRole('heading', { name: '后点击且应保留' })).toBeVisible();
+  await expect(page.getByText('不应写入另一条 Issue 的迟到回复')).toHaveCount(0);
+  await expect(page.getByLabel('回复内容')).toHaveValue('');
+  await page.getByLabel('回复内容').fill('当前 Issue 的新回复');
+  await expect(page.getByRole('button', { name: '发送回复' })).toBeEnabled();
+});
+
+test('late issue response from the previous plugin cannot replace the current plugin', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
+  const actor = { id: 1, username: 'reader', display_name: 'Reader', avatar_url: null };
+  const summary = (pluginId: number, title: string) => ({
+    id: pluginId * 100,
+    plugin_id: pluginId,
+    title,
+    state: 'open',
+    is_hidden: false,
+    author: actor,
+    message_count: 1,
+    last_message_at: '2026-08-15T00:00:00',
+    created_at: '2026-08-15T00:00:00',
+    updated_at: '2026-08-15T00:00:00',
+    capabilities: {
+      can_reply: false,
+      can_close: false,
+      can_reopen: false,
+      can_moderate: false,
+      can_hide: false,
+      can_unhide: false,
+    },
+  });
+  let firstPluginId: number | undefined;
+  let releaseFirst: (() => void) | undefined;
+  const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  await page.route(/\/api\/v1\/plugins\/[^/]+\/issues(?:\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const match = new URL(route.request().url()).pathname.match(/\/plugins\/(\d+)\/issues$/);
+    if (!match) return route.continue();
+    const pluginId = Number(match[1]);
+    if (firstPluginId === undefined) {
+      firstPluginId = pluginId;
+      await firstGate;
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [summary(pluginId, '上一个插件迟到的 Issue')],
+          next_cursor: null,
+          can_create: false,
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [summary(pluginId, '当前插件的 Issue')],
+        next_cursor: null,
+        can_create: false,
+      }),
+    });
+  });
+
+  await page.goto('/#/plugins');
+  await page.getByRole('link', { name: '天气提醒助手' }).click();
+  await page.getByRole('tab', { name: 'Issue' }).click();
+  await expect.poll(() => firstPluginId).toBeDefined();
+  await page.goto('/#/plugins');
+  await page.getByRole('link', { name: '游戏资料查询' }).click();
+  await page.getByRole('tab', { name: 'Issue' }).click();
+  releaseFirst?.();
+  await expect(page.getByText('当前插件的 Issue')).toBeVisible();
+  await page.waitForTimeout(100);
+  await expect(page.getByText('当前插件的 Issue')).toBeVisible();
+  await expect(page.getByText('上一个插件迟到的 Issue')).toHaveCount(0);
 });
 
 test('alice logs in through Ory and sees the market account projection', async ({ page }) => {

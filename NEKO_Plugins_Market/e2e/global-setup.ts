@@ -29,6 +29,13 @@ const testIdentities = [
     emailVerified: true,
   },
   {
+    username: "bob",
+    email: "bob@neko-demo.com",
+    displayName: "Bob Demo",
+    password: "password123",
+    emailVerified: true,
+  },
+  {
     username: "pending",
     email: "pending@neko-demo.com",
     displayName: "Pending Demo",

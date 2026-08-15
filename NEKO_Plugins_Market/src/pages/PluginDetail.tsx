@@ -33,6 +33,7 @@ import type { Plugin, Review } from '@/types';
 import type { CurrentUser as ApiUser, PluginVersion } from '@/services/types';
 import { getErrorMessage, logError, notifySuccess, reportError } from '@/lib/error-reporting';
 import { VersionList } from '@/components/versions/VersionList';
+import { PluginIssuesPanel } from '@/components/issues/PluginIssuesPanel';
 import { localizedTag, localizedZone } from '@/i18n/taxonomy';
 
 const ratingColors: Record<string, string> = {
@@ -48,8 +49,10 @@ export function PluginDetail() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'versions' ? 'versions' : 'readme';
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const requestedTab = searchParams.get('tab');
+  const activeTab = ['readme', 'versions', 'ratings', 'reviews', 'issues'].includes(requestedTab ?? '')
+    ? requestedTab ?? 'readme'
+    : 'readme';
   const autoOpenPublish = searchParams.get('action') === 'publish';
   const [reviewContent, setReviewContent] = useState('');
   const [reviewTitle, setReviewTitle] = useState('');
@@ -589,7 +592,20 @@ export function PluginDetail() {
         </div>
 
         {/* Tabs */}
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => {
+            const next = new URLSearchParams(searchParams);
+            if (value === 'readme') {
+              next.delete('tab');
+              next.delete('issue');
+            } else {
+              next.set('tab', value);
+              if (value !== 'issues') next.delete('issue');
+            }
+            setSearchParams(next, { replace: true });
+          }}
+        >
           <TabsList className="bg-[#1A1A2E] border border-slate-800/50 p-1 mb-6">
             <TabsTrigger
               value="readme"
@@ -608,6 +624,12 @@ export function PluginDetail() {
               className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
             >
               {copy("catalog:auto.pluginDetail.rating")}
+            </TabsTrigger>
+            <TabsTrigger
+              value="issues"
+              className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
+            >
+              Issue
             </TabsTrigger>
             <TabsTrigger
               value="reviews"
@@ -741,6 +763,10 @@ export function PluginDetail() {
                 )}
               </div>
             </div>
+          </TabsContent>
+
+          <TabsContent value="issues" className="mt-0">
+            <PluginIssuesPanel key={plugin.id} pluginId={Number(plugin.id)} />
           </TabsContent>
 
           <TabsContent value="reviews" className="mt-0">

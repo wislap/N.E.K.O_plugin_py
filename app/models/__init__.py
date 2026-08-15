@@ -37,6 +37,18 @@ from app.models.review_evidence import (
 )
 from app.models.review_job import ReviewJob, ReviewJobStatus
 from app.models.review_worker import ReviewWorkerInstance
+from app.models.conversation import (
+    Conversation,
+    ConversationKind,
+    ConversationMessage,
+    MessageFormat,
+    MessageModerationEvent,
+    MessageModerationState,
+    ModerationAction,
+    PluginIssue,
+    PluginIssueModerationEvent,
+    PluginIssueState,
+)
 
 __all__ = [
     "Plugin", "PluginStatus",
@@ -65,4 +77,8 @@ __all__ = [
     "ReviewEvidenceWaiver",
     "ReviewJob", "ReviewJobStatus",
     "ReviewWorkerInstance",
+    "Conversation", "ConversationKind", "ConversationMessage",
+    "MessageFormat", "MessageModerationEvent", "MessageModerationState",
+    "ModerationAction", "PluginIssue", "PluginIssueModerationEvent",
+    "PluginIssueState",
 ]

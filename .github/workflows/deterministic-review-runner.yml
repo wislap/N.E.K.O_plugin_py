@@ -103,6 +103,7 @@ jobs:
             -c "SELECT count(*) >= 1 AS collecting FROM pg_stat_statements"
           uv run pytest -q tests/test_postgresql_schema.py
           uv run pytest -q tests/test_postgresql_data_migration.py
+          uv run pytest -q tests/test_plugin_issues.py
           uv run pytest -q \
             tests/test_me_installs.py \
             tests/test_reviews_versions_permissions.py::test_plugin_like_toggle_updates_user_state_and_count \

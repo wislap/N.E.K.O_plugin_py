@@ -30,7 +30,9 @@ async function submitOryLogin(page: Page, credentials: LoginCredentials) {
 
 export async function loginThroughOry(page: Page, credentials: LoginCredentials, next: string) {
   await page.goto(`/#/login?next=${encodeURIComponent(next)}`);
-  await page.getByRole('button', { name: /继续(?:登录|授权)/ }).click();
+  await page.getByRole('button', {
+    name: /继续(?:登录|授权)|Continue to (?:log in|sign in|authorize)/i,
+  }).click();
   await submitOryLogin(page, credentials);
   await expect(page).toHaveURL(new RegExp(`#${next.replace(/\//g, '\\/')}`));
   await expect.poll(() => page.evaluate(() => localStorage.getItem('token'))).toBeTruthy();
