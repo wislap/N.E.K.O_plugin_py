@@ -25,13 +25,16 @@ import httpx
 
 from app.core.config import settings
 from app.errors.version_errors import ReleaseFetchError
+from app.services.github_read_router import (
+    GitHubReadRouter,
+    GitHubReadUnavailable,
+    github_read_router,
+)
 from app.utils.plugin_validator import parse_github_repository
 
-GITHUB_API_BASE = "https://api.github.com"
 MAX_EVIDENCE_BYTES = 64 * 1024
 MAX_ACTION_EVIDENCE_ARTIFACT_BYTES = 128 * 1024
-DEFAULT_TIMEOUT = httpx.Timeout(60.0, connect=10.0)
-RETRY_BACKOFF_SECONDS = 0.5
+RELEASE_RESOLVE_TIMEOUT_SECONDS = 15.0
 ALLOWED_ASSET_SUFFIXES = (".neko-plugin", ".neko-bundle")
 STANDARD_RELEASE_WORKFLOW = (
     "Project-N-E-K-O/N.E.K.O/.github/workflows/plugin-market-release.yml@"
@@ -150,31 +153,42 @@ def normalize_release_tag(tag: str) -> str:
     return re.sub(r"^[vV]", "", tag)
 
 
+def _is_release_metadata_payload(payload: object) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    assets = payload.get("assets")
+    return isinstance(assets, list) and all(
+        isinstance(asset, dict) for asset in assets
+    )
+
+
+def _is_workflow_run_payload(payload: object) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    referenced = payload.get("referenced_workflows")
+    return referenced is None or (
+        isinstance(referenced, list)
+        and all(isinstance(workflow, dict) for workflow in referenced)
+    )
+
+
 
 class ReleaseFetcher:
     """Resolve GitHub release metadata without downloading plugin packages.
 
     构造参数:
-        http_client_factory: 注入自定义 httpx.AsyncClient 工厂（测试用）。
-            默认 `lambda: httpx.AsyncClient(timeout=DEFAULT_TIMEOUT, follow_redirects=True)`。
+        router: GitHub 只读健康路由池；默认使用应用共享实例。
         github_token: 优先使用此 token，否则从 settings.GITHUB_TOKEN 取。
     """
 
     def __init__(
         self,
         *,
-        http_client_factory=None,
+        router: GitHubReadRouter | None = None,
         github_token: str | None = None,
     ) -> None:
-        self._client_factory = http_client_factory or self._default_client_factory
+        self._router = router or github_read_router
         self._token = github_token or getattr(settings, "GITHUB_TOKEN", None)
-
-    @staticmethod
-    def _default_client_factory() -> httpx.AsyncClient:
-        return httpx.AsyncClient(
-            timeout=DEFAULT_TIMEOUT,
-            follow_redirects=True,
-        )
 
     def _api_headers(self) -> dict[str, str]:
         headers = {
@@ -205,6 +219,32 @@ class ReleaseFetcher:
         plugin_repo_url: str,
         expected_plugin_id: str,
     ) -> ResolvedRelease:
+        try:
+            return await asyncio.wait_for(
+                self._fetch_and_resolve(
+                    release_url=release_url,
+                    plugin_repo_url=plugin_repo_url,
+                    expected_plugin_id=expected_plugin_id,
+                ),
+                timeout=RELEASE_RESOLVE_TIMEOUT_SECONDS,
+            )
+        except (
+            TimeoutError,
+            httpx.RequestError,
+            GitHubReadUnavailable,
+        ) as error:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "GitHub API 暂时不可达，请稍后重试",
+            ) from error
+
+    async def _fetch_and_resolve(
+        self,
+        *,
+        release_url: str,
+        plugin_repo_url: str,
+        expected_plugin_id: str,
+    ) -> ResolvedRelease:
         """Resolve a release from GitHub metadata and optional Action evidence.
 
         The package itself is never downloaded by Market.
@@ -214,59 +254,56 @@ class ReleaseFetcher:
             plugin_repo_url=plugin_repo_url,
         )
 
-        async with self._client_factory() as client:
-            release_data = await self._fetch_release_metadata(
-                client,
+        release_data = await self._fetch_release_metadata(
+            owner=reference.owner,
+            repo=reference.repository,
+            tag=reference.tag,
+            release_id=reference.release_id,
+        )
+        asset = self._pick_asset(release_data)
+        evidence_asset = self._pick_evidence_asset(release_data)
+        if evidence_asset is not None:
+            evidence = await self._download_evidence(
                 owner=reference.owner,
                 repo=reference.repository,
-                tag=reference.tag,
-                release_id=reference.release_id,
+                asset=evidence_asset,
             )
-            asset = self._pick_asset(release_data)
-            evidence_asset = self._pick_evidence_asset(release_data)
-            if evidence_asset is not None:
-                evidence = await self._download_evidence(
-                    client,
-                    asset_url=evidence_asset["browser_download_url"],
+            resolved_evidence = self._validate_release_evidence(
+                evidence,
+                asset=asset,
+                release_tag=str(release_data.get("tag_name") or ""),
+                expected_plugin_id=expected_plugin_id,
+            )
+            await self._validate_release_workflow_run(
+                owner=reference.owner,
+                repo=reference.repository,
+                evidence=evidence,
+                release_tag=str(release_data.get("tag_name") or ""),
+            )
+            action_evidence = await self._download_run_evidence(
+                owner=reference.owner,
+                repo=reference.repository,
+                run_id=evidence["workflow_run_id"],
+                expected_plugin_id=expected_plugin_id,
+            )
+            if action_evidence != evidence:
+                raise ReleaseFetchError(
+                    "release_publish_failed",
+                    "Release evidence 与可信 Actions artifact 不一致",
                 )
-                resolved_evidence = self._validate_release_evidence(
-                    evidence,
-                    asset=asset,
-                    release_tag=str(release_data.get("tag_name") or ""),
-                    expected_plugin_id=expected_plugin_id,
-                )
-                await self._validate_release_workflow_run(
-                    client,
-                    owner=reference.owner,
-                    repo=reference.repository,
-                    evidence=evidence,
-                    release_tag=str(release_data.get("tag_name") or ""),
-                )
-                action_evidence = await self._download_run_evidence(
-                    client,
-                    owner=reference.owner,
-                    repo=reference.repository,
-                    run_id=evidence["workflow_run_id"],
-                    expected_plugin_id=expected_plugin_id,
-                )
-                if action_evidence != evidence:
-                    raise ReleaseFetchError(
-                        "release_publish_failed",
-                        "Release evidence 与可信 Actions artifact 不一致",
-                    )
-                verification_status = "passed"
-                verification_summary = "标准 GitHub Actions 发布证据已通过校验"
-            else:
-                resolved_evidence = self._resolve_legacy_release(
-                    release_data=release_data,
-                    asset=asset,
-                    expected_plugin_id=expected_plugin_id,
-                )
-                verification_status = "unverified"
-                verification_summary = (
-                    "未提供标准 GitHub Actions 发布证据；"
-                    "已按 GitHub Release 元数据降级发布"
-                )
+            verification_status = "passed"
+            verification_summary = "标准 GitHub Actions 发布证据已通过校验"
+        else:
+            resolved_evidence = self._resolve_legacy_release(
+                release_data=release_data,
+                asset=asset,
+                expected_plugin_id=expected_plugin_id,
+            )
+            verification_status = "unverified"
+            verification_summary = (
+                "未提供标准 GitHub Actions 发布证据；"
+                "已按 GitHub Release 元数据降级发布"
+            )
 
         release_tag_clean = normalize_release_tag(
             str(release_data.get("tag_name") or "")
@@ -294,7 +331,6 @@ class ReleaseFetcher:
 
     async def _fetch_release_metadata(
         self,
-        client: httpx.AsyncClient,
         *,
         owner: str,
         repo: str,
@@ -303,11 +339,16 @@ class ReleaseFetcher:
     ) -> dict:
         """GET /releases/tags/{tag} 或 /releases/{id}。404 视为致命错误。"""
         if tag is not None:
-            url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/releases/tags/{tag}"
+            path = f"/repos/{owner}/{repo}/releases/tags/{tag}"
         else:
-            url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/releases/{release_id}"
+            path = f"/repos/{owner}/{repo}/releases/{release_id}"
 
-        resp = await self._request_with_retry(client, "GET", url, headers=self._api_headers())
+        resp = await self._router.get(
+            path,
+            headers=self._api_headers(),
+            expected_json_type=dict,
+            json_validator=_is_release_metadata_payload,
+        )
         if resp.status_code == 404:
             raise ReleaseFetchError(
                 "release_publish_failed", "GitHub release 不存在"
@@ -389,15 +430,21 @@ class ReleaseFetcher:
 
     async def _download_evidence(
         self,
-        client: httpx.AsyncClient,
         *,
-        asset_url: str,
+        owner: str,
+        repo: str,
+        asset: dict,
     ) -> dict:
-        response = await self._request_with_retry(
-            client,
-            "GET",
-            asset_url,
+        asset_id = asset.get("id")
+        if not isinstance(asset_id, int) or asset_id < 1:
+            raise ReleaseFetchError(
+                "release_publish_failed",
+                "market-evidence.json 缺少 GitHub asset id",
+            )
+        response = await self._router.get(
+            f"/repos/{owner}/{repo}/releases/assets/{asset_id}",
             headers=self._asset_headers(),
+            expected_json_type=dict,
         )
         if response.status_code >= 400 or len(response.content) > MAX_EVIDENCE_BYTES:
             raise ReleaseFetchError(
@@ -469,7 +516,6 @@ class ReleaseFetcher:
 
     async def _validate_release_workflow_run(
         self,
-        client: httpx.AsyncClient,
         *,
         owner: str,
         repo: str,
@@ -477,12 +523,11 @@ class ReleaseFetcher:
         release_tag: str,
     ) -> None:
         run_id = evidence["workflow_run_id"]
-        url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/actions/runs/{run_id}"
-        response = await self._request_with_retry(
-            client,
-            "GET",
-            url,
+        response = await self._router.get(
+            f"/repos/{owner}/{repo}/actions/runs/{run_id}",
             headers=self._api_headers(),
+            expected_json_type=dict,
+            json_validator=_is_workflow_run_payload,
         )
         if response.status_code >= 400:
             raise ReleaseFetchError(
@@ -528,22 +573,20 @@ class ReleaseFetcher:
 
     async def _download_run_evidence(
         self,
-        client: httpx.AsyncClient,
         *,
         owner: str,
         repo: str,
         run_id: int,
         expected_plugin_id: str,
     ) -> dict:
-        artifacts_url = (
-            f"{GITHUB_API_BASE}/repos/{owner}/{repo}/actions/runs/{run_id}/artifacts"
+        artifacts_path = (
+            f"/repos/{owner}/{repo}/actions/runs/{run_id}/artifacts"
         )
-        response = await self._request_with_retry(
-            client,
-            "GET",
-            artifacts_url,
+        response = await self._router.get(
+            artifacts_path,
             headers=self._api_headers(),
             params={"per_page": "100"},
+            expected_json_type=dict,
         )
         if response.status_code >= 400:
             raise ReleaseFetchError(
@@ -595,13 +638,11 @@ class ReleaseFetcher:
                 "可信 Actions artifact 已过期或大小无效",
             )
 
-        download_url = (
-            f"{GITHUB_API_BASE}/repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip"
+        download_path = (
+            f"/repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip"
         )
-        archive_response = await self._request_with_retry(
-            client,
-            "GET",
-            download_url,
+        archive_response = await self._router.get(
+            download_path,
             headers=self._api_headers(),
         )
         archive_bytes = archive_response.content
@@ -646,46 +687,6 @@ class ReleaseFetcher:
                 "可信 Actions artifact 内容无效",
             )
         return evidence
-
-
-    async def _request_with_retry(
-        self,
-        client: httpx.AsyncClient,
-        method: str,
-        url: str,
-        *,
-        headers: dict[str, str],
-        params: dict[str, str] | None = None,
-    ) -> httpx.Response:
-        """对幂等的 GitHub API GET 请求重试一次（5xx / 429 / 网络错误）。"""
-        last_exc: Exception | None = None
-        for attempt in range(2):
-            try:
-                resp = await client.request(
-                    method,
-                    url,
-                    headers=headers,
-                    params=params,
-                )
-                if resp.status_code in (429,) or resp.status_code >= 500:
-                    if attempt == 0:
-                        await asyncio.sleep(RETRY_BACKOFF_SECONDS)
-                        continue
-                return resp
-            except (
-                httpx.ConnectError,
-                httpx.ReadTimeout,
-                httpx.RemoteProtocolError,
-            ) as exc:
-                last_exc = exc
-                if attempt == 0:
-                    await asyncio.sleep(RETRY_BACKOFF_SECONDS)
-                    continue
-                break
-        raise ReleaseFetchError(
-            "release_publish_failed",
-            f"GitHub API 不可达: {last_exc!s}" if last_exc else "GitHub API 不可达",
-        )
 
 __all__ = [
     "ALLOWED_ASSET_SUFFIXES",

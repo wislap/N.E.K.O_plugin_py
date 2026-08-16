@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 
 import httpx
 import pytest
 import respx
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Version
+from app.errors.version_errors import VersionDomainError
+from app.models import Plugin, PluginStatus, User, Version
+from app.services.release_fetcher import ResolvedRelease
+from app.services.version_service import VersionService
 from tests.conftest import (
     build_zip_with_metadata,
     create_test_user,
@@ -61,6 +65,319 @@ async def test_publish_from_release_success(
     assert body["payload_hash"] == "a" * 64
     assert body["release_tag"] == "1.0.0"  # 后端去前导 v
     assert body["verification_status"] == "passed"
+
+
+async def test_publish_reads_evidence_through_release_asset_api(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mock_github_release,
+    make_plugin,
+):
+    """标准 evidence 不依赖 github.com 的 browser download 路径。"""
+    author = await create_test_user(
+        db_session,
+        "asset_api_author",
+        "asset-api-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/asset-api-author/asset-api-plugin",
+        slug="asset-api-plugin",
+    )
+    token = await login(client, author.username)
+    release_url, _ = mock_github_release(
+        asset_bytes=build_zip_with_metadata(b"asset-api"),
+        tag="v1.0.0",
+        owner="asset-api-author",
+        repo="asset-api-plugin",
+    )
+
+    response = await client.post(
+        f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"release_url": release_url},
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["verification_status"] == "passed"
+
+
+async def test_publish_does_not_hold_database_transaction_during_github_read(
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "transaction_author",
+        "transaction-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/transaction-author/transaction-plugin",
+        slug="transaction-plugin",
+    )
+
+    class ObservingFetcher:
+        async def fetch_and_resolve(self, **_kwargs) -> ResolvedRelease:
+            assert db_session.in_transaction() is False
+            return ResolvedRelease(
+                package_url=(
+                    "https://github.com/transaction-author/transaction-plugin/"
+                    "releases/download/v1.0.0/transaction-plugin.neko-plugin"
+                ),
+                package_sha256="1" * 64,
+                payload_hash=None,
+                release_tag="1.0.0",
+                release_url_canonical=(
+                    "https://github.com/transaction-author/transaction-plugin/"
+                    "releases/tag/v1.0.0"
+                ),
+                source_commit="2" * 40,
+                asset_filename="transaction-plugin.neko-plugin",
+                asset_bytes_size=1,
+                verification_status="unverified",
+                verification_summary="legacy release",
+            )
+
+    version = await VersionService.publish_from_release(
+        db_session,
+        plugin=plugin,
+        actor=author,
+        release_url=(
+            "https://github.com/transaction-author/transaction-plugin/"
+            "releases/tag/v1.0.0"
+        ),
+        fetcher=ObservingFetcher(),
+    )
+
+    assert version.version == "1.0.0"
+
+
+async def test_publish_rejects_a_previously_flushed_caller_write(
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "flushed_write_author",
+        "flushed-write-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/flushed-write/transaction-plugin",
+        slug="flushed-write-plugin",
+    )
+    original_email = author.email
+    author_id = author.id
+    plugin_id = plugin.id
+    author.email = "must-not-be-committed@example.com"
+    await db_session.flush()
+
+    class ObservingFetcher:
+        async def fetch_and_resolve(self, **_kwargs) -> ResolvedRelease:
+            assert db_session.in_transaction() is False
+            return ResolvedRelease(
+                package_url=(
+                    "https://github.com/flushed-write/transaction-plugin/"
+                    "releases/download/v1.0.0/transaction-plugin.neko-plugin"
+                ),
+                package_sha256="5" * 64,
+                payload_hash=None,
+                release_tag="1.0.0",
+                release_url_canonical=(
+                    "https://github.com/flushed-write/transaction-plugin/"
+                    "releases/tag/v1.0.0"
+                ),
+                source_commit="6" * 40,
+                asset_filename="transaction-plugin.neko-plugin",
+                asset_bytes_size=1,
+                verification_status="unverified",
+                verification_summary="legacy release",
+            )
+
+    with pytest.raises(RuntimeError, match="pending database writes"):
+        await VersionService.publish_from_release(
+            db_session,
+            plugin=plugin,
+            actor=author,
+            release_url=(
+                "https://github.com/flushed-write/transaction-plugin/"
+                "releases/tag/v1.0.0"
+            ),
+            fetcher=ObservingFetcher(),
+        )
+
+    await db_session.rollback()
+    assert await db_session.scalar(
+        select(Plugin.author_id).where(Plugin.id == plugin_id)
+    ) == author_id
+    assert await db_session.scalar(
+        select(User.email).where(User.id == author_id)
+    ) == original_email
+
+
+async def test_publish_rejects_a_raw_sql_caller_write(
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "raw_sql_write_author",
+        "raw-sql-write-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/raw-sql-write/transaction-plugin",
+        slug="raw-sql-write-plugin",
+    )
+    author_id = author.id
+    original_email = author.email
+    await db_session.execute(
+        text("UPDATE users SET email = :email WHERE id = :user_id"),
+        {"email": "must-not-be-committed@example.com", "user_id": author_id},
+    )
+
+    class UnexpectedFetcher:
+        async def fetch_and_resolve(self, **_kwargs) -> ResolvedRelease:
+            raise AssertionError("GitHub must not be called after caller DML")
+
+    with pytest.raises(RuntimeError, match="pending database writes"):
+        await VersionService.publish_from_release(
+            db_session,
+            plugin=plugin,
+            actor=author,
+            release_url=(
+                "https://github.com/raw-sql-write/transaction-plugin/"
+                "releases/tag/v1.0.0"
+            ),
+            fetcher=UnexpectedFetcher(),
+        )
+
+    await db_session.rollback()
+    assert await db_session.scalar(
+        select(User.email).where(User.id == author_id)
+    ) == original_email
+
+
+async def test_manual_publish_revalidates_approved_status_after_github_read(
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "status_change_author",
+        "status-change-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/status-change/transaction-plugin",
+        slug="status-change-plugin",
+    )
+    plugin_id = plugin.id
+
+    class StatusChangingFetcher:
+        async def fetch_and_resolve(self, **_kwargs) -> ResolvedRelease:
+            await db_session.execute(
+                update(Plugin)
+                .where(Plugin.id == plugin_id)
+                .values(status=PluginStatus.DISABLED)
+            )
+            await db_session.commit()
+            return ResolvedRelease(
+                package_url=(
+                    "https://github.com/status-change/transaction-plugin/"
+                    "releases/download/v1.0.0/transaction-plugin.neko-plugin"
+                ),
+                package_sha256="7" * 64,
+                payload_hash=None,
+                release_tag="1.0.0",
+                release_url_canonical=(
+                    "https://github.com/status-change/transaction-plugin/"
+                    "releases/tag/v1.0.0"
+                ),
+                source_commit="8" * 40,
+                asset_filename="transaction-plugin.neko-plugin",
+                asset_bytes_size=1,
+                verification_status="unverified",
+                verification_summary="legacy release",
+            )
+
+    with pytest.raises(VersionDomainError) as caught:
+        await VersionService.publish_from_release(
+            db_session,
+            plugin=plugin,
+            actor=author,
+            release_url=(
+                "https://github.com/status-change/transaction-plugin/"
+                "releases/tag/v1.0.0"
+            ),
+            fetcher=StatusChangingFetcher(),
+        )
+
+    assert caught.value.code == "release_repo_mismatch"
+    assert await db_session.scalar(
+        select(Version.id).where(Version.plugin_id == plugin_id)
+    ) is None
+
+
+async def test_publish_survives_postgresql_idle_transaction_timeout(
+    db_session: AsyncSession,
+    make_plugin,
+):
+    if db_session.bind is None or db_session.bind.dialect.name != "postgresql":
+        pytest.skip("requires PostgreSQL")
+
+    author = await create_test_user(
+        db_session,
+        "postgres_timeout_author",
+        "postgres-timeout-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/postgres-timeout/transaction-plugin",
+        slug="postgres-transaction-plugin",
+    )
+    await db_session.execute(
+        text("SET idle_in_transaction_session_timeout = '250ms'")
+    )
+    await db_session.commit()
+
+    class SlowFetcher:
+        async def fetch_and_resolve(self, **_kwargs) -> ResolvedRelease:
+            assert db_session.in_transaction() is False
+            await asyncio.sleep(0.4)
+            return ResolvedRelease(
+                package_url=(
+                    "https://github.com/postgres-timeout/transaction-plugin/"
+                    "releases/download/v1.0.0/transaction-plugin.neko-plugin"
+                ),
+                package_sha256="3" * 64,
+                payload_hash=None,
+                release_tag="1.0.0",
+                release_url_canonical=(
+                    "https://github.com/postgres-timeout/transaction-plugin/"
+                    "releases/tag/v1.0.0"
+                ),
+                source_commit="4" * 40,
+                asset_filename="transaction-plugin.neko-plugin",
+                asset_bytes_size=1,
+                verification_status="unverified",
+                verification_summary="legacy release",
+            )
+
+    version = await VersionService.publish_from_release(
+        db_session,
+        plugin=plugin,
+        actor=author,
+        release_url=(
+            "https://github.com/postgres-timeout/transaction-plugin/"
+            "releases/tag/v1.0.0"
+        ),
+        fetcher=SlowFetcher(),
+    )
+
+    assert version.version == "1.0.0"
+    assert await db_session.scalar(text("SELECT 1")) == 1
 
 
 async def test_publish_from_legacy_release_without_action_evidence_is_unverified(
@@ -383,6 +700,55 @@ async def test_publish_from_release_asset_not_found(
     assert resp.json()["code"] == "release_asset_not_found"
 
 
+async def test_publish_from_release_maps_invalid_asset_shape_to_controlled_502(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "invalid_asset_shape_author",
+        "invalid-asset-shape@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/invalid-shape/release-plugin",
+    )
+    token = await login(client, author.username)
+
+    with respx.mock(assert_all_called=True) as router:
+        github_route = router.get(
+            "https://api.github.com/repos/invalid-shape/release-plugin/"
+            "releases/tags/v1.0.0"
+        ).mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "tag_name": "v1.0.0",
+                    "html_url": (
+                        "https://github.com/invalid-shape/release-plugin/"
+                        "releases/tag/v1.0.0"
+                    ),
+                    "assets": ["not-an-asset-object"],
+                },
+            )
+        )
+        response = await client.post(
+            f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "release_url": (
+                    "https://github.com/invalid-shape/release-plugin/"
+                    "releases/tag/v1.0.0"
+                )
+            },
+        )
+
+    assert github_route.call_count == 2
+    assert response.status_code == 502
+    assert response.json()["code"] == "release_publish_failed"
+
+
 async def test_publish_from_release_version_already_exists(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -563,6 +929,44 @@ async def test_publish_from_release_publish_failed_on_github_5xx(
         )
     assert resp.status_code == 502
     assert resp.json()["code"] == "release_publish_failed"
+
+
+async def test_publish_from_release_maps_github_connect_timeout_to_502(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    """GitHub 连接超时必须是受控的发布失败，不能泄漏成 500。"""
+    author = await create_test_user(
+        db_session,
+        "timeout_author",
+        "timeout-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/timeout-author/timeout-plugin",
+    )
+    token = await login(client, author.username)
+
+    with respx.mock(assert_all_called=False) as router:
+        router.get(
+            "https://api.github.com/repos/timeout-author/timeout-plugin/"
+            "releases/tags/v1.0.0"
+        ).mock(side_effect=httpx.ConnectTimeout("GitHub connect timed out"))
+
+        response = await client.post(
+            f"/api/v1/plugins/{plugin.id}/versions/publish-from-release",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "release_url": (
+                    "https://github.com/timeout-author/timeout-plugin/"
+                    "releases/tag/v1.0.0"
+                ),
+            },
+        )
+
+    assert response.status_code == 502
+    assert response.json()["code"] == "release_publish_failed"
 
 
 async def test_publish_from_release_switches_is_latest(

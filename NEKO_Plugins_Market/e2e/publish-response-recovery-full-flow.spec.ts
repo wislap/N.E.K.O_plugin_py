@@ -281,6 +281,10 @@ test('lost publish response converges to one durable version after explicit refr
     expect(ledgerSnapshot()).toBe(quietAfterLoss);
   };
 
+  await page.addInitScript(() => {
+    localStorage.setItem('neko.market.locale', 'zh-CN');
+  });
+
   try {
     await test.step('create and approve an author-owned plugin through real Ory, Market, and GitHub', async () => {
       await loginThroughOry(page, accounts.alice, '/upload');
@@ -424,7 +428,8 @@ test('lost publish response converges to one durable version after explicit refr
         package_sha256: expectedPackageSha256,
       });
       expect(committedVersion.package_url).toMatch(/\/codex_adapter\.neko-plugin$/);
-      await expect(page.getByText('Failed to fetch', { exact: true })).toBeVisible();
+      await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
+      await expect(page.getByText('发布版本失败', { exact: true })).toBeVisible();
       await expect(publishButton).toBeEnabled();
       await expect.poll(() => pendingPublishRequests.size).toBe(0);
       expect(publishLedger).toEqual([

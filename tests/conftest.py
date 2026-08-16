@@ -290,6 +290,7 @@ def mock_github_release():
             sequence["value"] += 1
             workflow_run_id = 12345 + sequence["value"]
             artifact_id = 9001 + sequence["value"]
+            evidence_asset_id = 8001 + sequence["value"]
             asset_name = asset_name or f"{repo}.neko-plugin"
             html_url = f"https://github.com/{owner}/{repo}/releases/tag/{tag}"
             asset_url = (
@@ -360,6 +361,7 @@ def mock_github_release():
             if include_evidence:
                 assets.append(
                     {
+                        "id": evidence_asset_id,
                         "name": "market-evidence.json",
                         "browser_download_url": evidence_url,
                         "size": len(evidence),
@@ -385,7 +387,11 @@ def mock_github_release():
                 )
             )
             if include_evidence:
-                router.get(evidence_url).mock(
+                evidence_download_url = (
+                    f"https://api.github.com/repos/{owner}/{repo}/releases/"
+                    f"assets/{evidence_asset_id}"
+                )
+                router.get(evidence_download_url).mock(
                     return_value=httpx.Response(
                         200,
                         content=evidence,

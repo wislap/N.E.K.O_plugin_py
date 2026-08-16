@@ -40,6 +40,10 @@ from app.middleware.locale import LocaleMiddleware
 from app.middleware.sensitive_response import sensitive_response_middleware
 from app.services.readiness_service import check_readiness
 from app.services.personalization_projection_client import close_projection_client
+from app.services.github_read_router import (
+    close_github_read_router,
+    start_github_read_router,
+)
 
 
 @asynccontextmanager
@@ -48,10 +52,13 @@ async def lifespan(app: FastAPI):
     if settings.ENVIRONMENT == "development" and settings.DEV_AUTO_CREATE_TABLES:
         await ensure_development_schema()
 
+    await start_github_read_router()
+
     yield
     
     # 关闭时清理资源
     await close_projection_client()
+    await close_github_read_router()
     await engine.dispose()
 
 

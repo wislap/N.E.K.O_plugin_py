@@ -180,6 +180,7 @@ def _register_gated_release(
     ) as archive:
         archive.writestr("market-evidence.json", evidence_bytes)
     artifact_bytes = artifact_buffer.getvalue()
+    evidence_asset_id = artifact_id + 10_000
     release_payload = {
         "tag_name": tag,
         "html_url": release_url,
@@ -192,6 +193,7 @@ def _register_gated_release(
                 "digest": f"sha256:{package_sha256}",
             },
             {
+                "id": evidence_asset_id,
                 "name": "market-evidence.json",
                 "browser_download_url": evidence_url,
                 "size": len(evidence_bytes),
@@ -206,7 +208,7 @@ def _register_gated_release(
     router.get(f"{api_root}/releases/tags/{tag}").mock(
         side_effect=gated_metadata
     )
-    router.get(evidence_url).mock(
+    router.get(f"{api_root}/releases/assets/{evidence_asset_id}").mock(
         return_value=httpx.Response(200, content=evidence_bytes)
     )
     router.get(f"{api_root}/actions/runs/{workflow_run_id}").mock(

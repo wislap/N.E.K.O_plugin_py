@@ -88,6 +88,36 @@ REVIEW_JOB_RETENTION_DAYS=30
 REVIEW_EVIDENCE_RETENTION_DAYS=90
 ```
 
+### GitHub release read routes
+
+By default, release publication and release-candidate discovery read only from
+`GITHUB_API_BASE_URL`. To use additional operator-controlled read proxies, list
+them explicitly:
+
+```env
+GITHUB_API_BASE_URLS=https://api.github.com,https://github-read.example.com
+GITHUB_API_AUTH_BASE_URLS=https://api.github.com
+```
+
+`GITHUB_API_AUTH_BASE_URLS` is a trust allowlist, not a routing list. The
+backend sends `GITHUB_TOKEN` only to URLs present in both lists. Add a proxy to
+the allowlist only when it is controlled by the operator and is intended to
+receive that credential. Leaving `GITHUB_API_BASE_URLS` empty preserves the
+single official GitHub API route.
+
+Healthy routes are selected round-robin. A request uses at most two distinct
+routes within a 15-second total deadline; health probes run once per minute and
+return recovered routes to rotation. Route transitions are logged as
+`github.route_health_changed`. Concurrency is bounded to 8 requests per backend
+process and 4 per route, so multiply those limits by the number of backend
+processes when calculating the deployment's maximum in-flight GitHub requests.
+These are concurrency limits, not a QPS guarantee.
+
+This router intentionally covers only GitHub Release publication, evidence,
+Actions metadata used by that publication, and release-candidate discovery.
+Submission preview and the review worker keep their existing bounded clients;
+do not assume these settings route every GitHub call in Market.
+
 For a local smoke test without binding privileged ports, keep
 `MARKET_SITE_ADDRESS=:80` and override only the host ports:
 

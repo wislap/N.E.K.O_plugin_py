@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     # GitHub 配置
     GITHUB_TOKEN: Optional[str] = None
     GITHUB_API_BASE_URL: str = "https://api.github.com"
+    GITHUB_API_BASE_URLS: str = ""
+    GITHUB_API_AUTH_BASE_URLS: str = "https://api.github.com"
     GITHUB_API_TIMEOUT_SECONDS: float = 10.0
     REVIEW_AUTO_ENQUEUE_ON_SUBMIT: bool = False
     REVIEW_JOB_MAX_ATTEMPTS: int = 10

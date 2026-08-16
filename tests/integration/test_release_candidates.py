@@ -6,9 +6,10 @@ import httpx
 import pytest
 import respx
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Version
+from app.models import User, Version
 from tests.conftest import create_test_user, login
 
 pytestmark = pytest.mark.asyncio
@@ -128,6 +129,8 @@ async def test_release_candidates_expose_available_published_and_yanked_states(
     await db_session.commit()
     await db_session.refresh(published_v1)
     await db_session.refresh(published_v2)
+    published_v1_id = published_v1.id
+    published_v2_id = published_v2.id
 
     def release(tag: str) -> dict:
         return {
@@ -169,6 +172,196 @@ async def test_release_candidates_expose_available_published_and_yanked_states(
     }
     assert states == {
         "v0.3.0": ("available", None, None),
-        "v0.2.0": ("published", published_v2.id, None),
-        "v0.1.0": ("yanked", published_v1.id, "broken package"),
+        "v0.2.0": ("published", published_v2_id, None),
+        "v0.1.0": ("yanked", published_v1_id, "broken package"),
     }
+
+
+async def test_release_candidates_maps_github_timeout_to_controlled_502(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+) -> None:
+    author = await create_test_user(
+        db_session,
+        "candidate_timeout_author",
+        "candidate-timeout@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url=(
+            "https://github.com/candidate-timeout-author/candidate-timeout-plugin"
+        ),
+    )
+    token = await login(client, author.username)
+
+    with respx.mock(assert_all_called=False) as router:
+        router.get(
+            "https://api.github.com/repos/candidate-timeout-author/"
+            "candidate-timeout-plugin/releases",
+            params={"per_page": "10"},
+        ).mock(side_effect=httpx.ConnectTimeout("GitHub connect timed out"))
+        response = await client.get(
+            f"/api/v1/plugins/{plugin.id}/versions/release-candidates",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert response.status_code == 502
+    assert response.json()["code"] == "release_publish_failed"
+
+
+async def test_release_candidates_maps_invalid_json_to_controlled_502(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+) -> None:
+    author = await create_test_user(
+        db_session,
+        "candidate_invalid_json_author",
+        "candidate-invalid-json@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url=(
+            "https://github.com/candidate-invalid-json-author/"
+            "candidate-invalid-json-plugin"
+        ),
+    )
+    token = await login(client, author.username)
+
+    with respx.mock(assert_all_called=True) as router:
+        github_route = router.get(
+            "https://api.github.com/repos/candidate-invalid-json-author/"
+            "candidate-invalid-json-plugin/releases",
+            params={"per_page": "10"},
+        ).mock(
+            return_value=httpx.Response(
+                200,
+                text="<html>upstream error</html>",
+                headers={"Content-Type": "text/html"},
+            )
+        )
+        response = await client.get(
+            f"/api/v1/plugins/{plugin.id}/versions/release-candidates",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert github_route.call_count == 2
+    assert response.status_code == 502
+    assert response.json()["code"] == "release_publish_failed"
+
+
+async def test_release_candidates_maps_invalid_json_shape_to_controlled_502(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+) -> None:
+    author = await create_test_user(
+        db_session,
+        "candidate_invalid_shape_author",
+        "candidate-invalid-shape@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url=(
+            "https://github.com/candidate-invalid-shape-author/"
+            "candidate-invalid-shape-plugin"
+        ),
+    )
+    token = await login(client, author.username)
+
+    with respx.mock(assert_all_called=True) as router:
+        github_route = router.get(
+            "https://api.github.com/repos/candidate-invalid-shape-author/"
+            "candidate-invalid-shape-plugin/releases",
+            params={"per_page": "10"},
+        ).mock(return_value=httpx.Response(200, json=[None]))
+        response = await client.get(
+            f"/api/v1/plugins/{plugin.id}/versions/release-candidates",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert github_route.call_count == 2
+    assert response.status_code == 502
+    assert response.json()["code"] == "release_publish_failed"
+
+
+async def test_release_candidates_do_not_hold_database_transaction_during_github_read(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+) -> None:
+    author = await create_test_user(
+        db_session,
+        "candidate_transaction_author",
+        "candidate-transaction@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url=(
+            "https://github.com/candidate-transaction-author/"
+            "candidate-transaction-plugin"
+        ),
+    )
+    token = await login(client, author.username)
+
+    def github_response(_request: httpx.Request) -> httpx.Response:
+        assert db_session.in_transaction() is False
+        return httpx.Response(200, json=[])
+
+    with respx.mock(assert_all_called=True) as router:
+        router.get(
+            "https://api.github.com/repos/candidate-transaction-author/"
+            "candidate-transaction-plugin/releases",
+            params={"per_page": "10"},
+        ).mock(side_effect=github_response)
+        response = await client.get(
+            f"/api/v1/plugins/{plugin.id}/versions/release-candidates",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == []
+
+
+async def test_release_candidates_reject_a_flushed_caller_write(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+) -> None:
+    author = await create_test_user(
+        db_session,
+        "candidate_flushed_author",
+        "candidate-flushed-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url=(
+            "https://github.com/candidate-flushed-author/"
+            "candidate-flushed-plugin"
+        ),
+    )
+    plugin_id = plugin.id
+    token = await login(client, author.username)
+    original_email = author.email
+    author_id = author.id
+    author.email = "must-not-be-committed@example.com"
+    await db_session.flush()
+
+    with respx.mock(assert_all_called=False) as router:
+        github_route = router.get(
+            "https://api.github.com/repos/candidate-flushed-author/"
+            "candidate-flushed-plugin/releases",
+            params={"per_page": "10"},
+        ).mock(return_value=httpx.Response(200, json=[]))
+        with pytest.raises(RuntimeError, match="pending database writes"):
+            await client.get(
+                f"/api/v1/plugins/{plugin_id}/versions/release-candidates",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+
+    assert github_route.call_count == 0
+    await db_session.rollback()
+    assert await db_session.scalar(
+        select(User.email).where(User.id == author_id)
+    ) == original_email

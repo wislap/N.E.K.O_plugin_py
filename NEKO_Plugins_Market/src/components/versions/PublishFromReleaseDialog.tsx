@@ -141,9 +141,9 @@ export function PublishFromReleaseDialog({
       onSuccess();
     } catch (err) {
       const message = getVersionErrorMessage(err, copy("submission:auto.publishFromReleaseDialog.publishingFailed"));
-      toast.error(message);
       reportError(err, {
         title: copy("submission:auto.publishFromReleaseDialog.releaseVersionFailed"),
+        userMessage: message,
         severity: "warn",
         context: {
           module: "publishFromRelease",

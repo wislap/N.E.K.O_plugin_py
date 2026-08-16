@@ -69,6 +69,7 @@ async def test_release_without_standard_evidence_is_not_published(
         repo_url="https://github.com/unverified-publication/n.e.k.o_plugin_demo",
         slug="demo",
     )
+    plugin_id = plugin.id
     release_url, _ = mock_github_release(
         asset_bytes=build_zip_with_metadata(b"legacy release"),
         tag="v1.2.0",
@@ -85,7 +86,7 @@ async def test_release_without_standard_evidence_is_not_published(
 
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "release_verification_rejected"
-    versions = await client.get(f"/api/v1/plugins/{plugin.id}/versions")
+    versions = await client.get(f"/api/v1/plugins/{plugin_id}/versions")
     assert versions.status_code == 200, versions.text
     assert versions.json() == []
 
@@ -150,6 +151,8 @@ async def test_yanked_release_cannot_be_published_again(
         repo_url="https://github.com/yanked-publication/n.e.k.o_plugin_demo",
         slug="demo",
     )
+    plugin_id = plugin.id
+    author_username = author.username
     release_url, _ = mock_github_release(
         asset_bytes=build_zip_with_metadata(b"yanked release"),
         tag="v1.2.0",
@@ -162,9 +165,9 @@ async def test_yanked_release_cannot_be_published_again(
         json={"release_url": release_url},
     )
     assert published.status_code == 201, published.text
-    token = await login(client, author.username)
+    token = await login(client, author_username)
     yanked = await client.post(
-        f"/api/v1/plugins/{plugin.id}/versions/"
+        f"/api/v1/plugins/{plugin_id}/versions/"
         f"{published.json()['version']['id']}/yank",
         headers={"Authorization": f"Bearer {token}"},
         json={"reason": "包文件打包不正确"},

@@ -32,7 +32,10 @@ from app.services.release_fetcher import (
     ReleaseFetcher,
     parse_release_reference,
 )
-from app.services.transactions import commit_or_rollback
+from app.services.transactions import (
+    commit_or_rollback,
+    end_read_transaction_before_io,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -267,6 +270,7 @@ class VersionService:
             fetcher=fetcher,
             require_verified=False,
             idempotent=False,
+            actor_can_manage_all=_can_manage_all_versions(actor),
         )
         return version
 
@@ -289,6 +293,7 @@ class VersionService:
             fetcher=fetcher,
             require_verified=True,
             idempotent=True,
+            actor_can_manage_all=False,
         )
 
     @staticmethod
@@ -303,6 +308,7 @@ class VersionService:
         fetcher: Optional[ReleaseFetcher],
         require_verified: bool,
         idempotent: bool,
+        actor_can_manage_all: bool,
     ) -> tuple[Version, bool]:
 
         plugin_id = plugin.id
@@ -361,6 +367,8 @@ class VersionService:
                         active_message="该 GitHub Release 已发布",
                     )
 
+        await end_read_transaction_before_io(db)
+
         fetcher = fetcher or ReleaseFetcher()
         # ReleaseFetchError 由全局 handler 透传转 4xx/502；不在此 catch
         resolved = await fetcher.fetch_and_resolve(
@@ -379,35 +387,39 @@ class VersionService:
         try:
             async with commit_or_rollback(db):
                 await _serialize_plugin_write(db, plugin_id)
-                if require_verified:
-                    current_plugin = (
-                        await db.execute(
-                            select(
-                                Plugin.status,
-                                Plugin.repo_url,
-                                Plugin.slug,
-                            ).where(Plugin.id == plugin_id)
-                        )
-                    ).one_or_none()
-                    if (
-                        current_plugin is None
-                        or current_plugin.status != PluginStatus.APPROVED
-                        or current_plugin.slug != plugin_slug
-                    ):
-                        raise VersionDomainError(
-                            "release_repo_mismatch",
-                            "插件审核状态或仓库绑定已变化，请重新发布",
-                        )
-                    try:
-                        parse_release_reference(
-                            release_url=release_url,
-                            plugin_repo_url=current_plugin.repo_url,
-                        )
-                    except ReleaseFetchError as error:
-                        raise VersionDomainError(
-                            "release_repo_mismatch",
-                            "插件审核状态或仓库绑定已变化，请重新发布",
-                        ) from error
+                current_plugin = await db.scalar(
+                    select(Plugin)
+                    .where(Plugin.id == plugin_id)
+                    .execution_options(populate_existing=True)
+                )
+                if (
+                    current_plugin is None
+                    or current_plugin.slug != plugin_slug
+                    or current_plugin.status != PluginStatus.APPROVED
+                ):
+                    raise VersionDomainError(
+                        "release_repo_mismatch",
+                        "插件审核状态或仓库绑定已变化，请重新发布",
+                    )
+                if (
+                    actor_id is not None
+                    and actor_id != current_plugin.author_id
+                    and not actor_can_manage_all
+                ):
+                    raise VersionDomainError(
+                        "forbidden",
+                        "没有权限管理此插件的版本",
+                    )
+                try:
+                    parse_release_reference(
+                        release_url=release_url,
+                        plugin_repo_url=current_plugin.repo_url,
+                    )
+                except ReleaseFetchError as error:
+                    raise VersionDomainError(
+                        "release_repo_mismatch",
+                        "插件审核状态或仓库绑定已变化，请重新发布",
+                    ) from error
                 existing_version = await db.scalar(
                     select(Version).where(
                         Version.plugin_id == plugin_id,

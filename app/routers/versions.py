@@ -39,8 +39,10 @@ from app.schemas.version import (
     VersionYankResponse,
 )
 from app.services.plugin_service import PluginService
+from app.services.transactions import end_read_transaction_before_io
 from app.services.version_service import VersionService
 from app.services.release_fetcher import parse_release_reference, parse_release_url
+from app.services.github_read_router import GitHubReadUnavailable, github_read_router
 from app.utils.plugin_validator import parse_github_repository
 
 router = APIRouter()
@@ -91,6 +93,21 @@ def _github_headers() -> dict[str, str]:
     if settings.GITHUB_TOKEN:
         headers["Authorization"] = f"token {settings.GITHUB_TOKEN}"
     return headers
+
+
+def _is_release_candidate_payload(payload: object) -> bool:
+    if not isinstance(payload, list):
+        return False
+    for item in payload:
+        if not isinstance(item, dict):
+            return False
+        assets = item.get("assets")
+        if assets is not None and (
+            not isinstance(assets, list)
+            or not all(isinstance(asset, dict) for asset in assets)
+        ):
+            return False
+    return True
 
 
 async def _find_publication_plugin(
@@ -224,14 +241,26 @@ async def list_release_candidates(
     plugin = await _ensure_plugin(db, plugin_id)
     _ensure_can_manage_versions(plugin, current_user)
     owner, repo = _parse_github_repo(plugin.repo_url)
-    api_url = f"https://api.github.com/repos/{owner}/{repo}/releases"
-
-    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-        response = await client.get(
-            api_url,
+    actor_id = current_user.id
+    actor_can_manage_all = current_user.has_permission("plugin:manage")
+    await end_read_transaction_before_io(db)
+    try:
+        response = await github_read_router.get(
+            f"/repos/{owner}/{repo}/releases",
             headers=_github_headers(),
             params={"per_page": limit},
+            expected_json_type=list,
+            json_validator=_is_release_candidate_payload,
         )
+    except (
+        TimeoutError,
+        GitHubReadUnavailable,
+        httpx.RequestError,
+    ) as error:
+        raise VersionDomainError(
+            "release_publish_failed",
+            "GitHub API 暂时不可达，请稍后重试",
+        ) from error
     if response.status_code == 404:
         return []
     if response.status_code >= 400:
@@ -241,6 +270,18 @@ async def list_release_candidates(
         )
 
     release_items = response.json()
+    plugin = await _ensure_plugin(db, plugin_id)
+    current_owner, current_repo = _parse_github_repo(plugin.repo_url)
+    if (
+        (current_owner.lower(), current_repo.lower())
+        != (owner.lower(), repo.lower())
+    ):
+        raise VersionDomainError(
+            "release_repo_mismatch",
+            "插件仓库绑定已变化，请重新获取 Release",
+        )
+    if plugin.author_id != actor_id and not actor_can_manage_all:
+        raise VersionDomainError("forbidden", "没有权限管理此插件的版本")
     release_urls = [str(item.get("html_url") or "") for item in release_items]
     publication_states = await VersionService.get_release_publication_states(
         db,
