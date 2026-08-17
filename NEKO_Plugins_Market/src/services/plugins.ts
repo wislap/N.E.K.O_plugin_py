@@ -3,6 +3,13 @@ import { toMarketPlugin } from "./mappers";
 import type { PaginatedResponse, Plugin, PluginQuery } from "./types";
 import { queryString } from "./utils";
 
+export type RepositoryReadmeResponse = {
+  availability: "available" | "missing" | "temporarily_unavailable";
+  content: string;
+  repository_url: string | null;
+  source_ref: string | null;
+};
+
 export const pluginsApi = {
   async list(params: PluginQuery = {}) {
     const data = await request<PaginatedResponse<Plugin>>(`/plugins${queryString(params)}`);
@@ -37,6 +44,10 @@ export const pluginsApi = {
    */
   async getRawById(id: string) {
     return request<Plugin>(`/plugins/${id}`);
+  },
+
+  getRepositoryReadme(id: string) {
+    return request<RepositoryReadmeResponse>(`/plugins/${id}/readme`);
   },
 
   mine() {

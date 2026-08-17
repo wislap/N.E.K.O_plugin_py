@@ -1,5 +1,5 @@
 import { copy } from "../i18n/index.js";
-import { useState, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate, useParams, Link, useSearchParams } from 'react-router-dom';
 import {
   Download,
@@ -19,10 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatDate, formatNumber, getZoneById } from '@/lib/utils';
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
-import 'highlight.js/styles/github-dark.css';
-import { pluginsApi } from '@/services/plugins';
+import { pluginsApi, type RepositoryReadmeResponse } from '@/services/plugins';
 import { meInstallsApi } from '@/services/meInstalls';
 import { authRoute, currentMarketPath } from '@/services/oauth';
 import { nekoBridge } from '@/lib/neko-bridge';
@@ -33,6 +30,8 @@ import { VersionList } from '@/components/versions/VersionList';
 import { PluginIssuesPanel } from '@/components/issues/PluginIssuesPanel';
 import { PluginCommentsPanel } from '@/components/conversations/PluginCommentsPanel';
 import { localizedTag, localizedZone } from '@/i18n/taxonomy';
+
+const RepositoryReadme = lazy(() => import('@/components/RepositoryReadme'));
 
 const ratingColors: Record<string, string> = {
   S: '#FFD700',
@@ -54,6 +53,10 @@ export function PluginDetail() {
   const autoOpenPublish = searchParams.get('action') === 'publish';
   const [plugin, setPlugin] = useState<Plugin | null>(null);
   const [pluginAuthorId, setPluginAuthorId] = useState<number | null>(null);
+  const [repositoryReadmeState, setRepositoryReadmeState] = useState<{
+    pluginId: string;
+    readme: RepositoryReadmeResponse;
+  } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isTogglingLike, setIsTogglingLike] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -73,6 +76,10 @@ export function PluginDetail() {
   );
   const aiRating = plugin?.aiRating ?? null;
   const adminRating = plugin?.adminRating ?? null;
+  const repositoryReadme = repositoryReadmeState && repositoryReadmeState.pluginId === id
+    ? repositoryReadmeState.readme
+    : null;
+  const isReadmeLoading = activeTab === 'readme' && id !== undefined && repositoryReadme === null;
 
   const currentUser = useMemo<ApiUser | null>(() => {
     try {
@@ -102,8 +109,10 @@ export function PluginDetail() {
       try {
         setIsLoading(true);
         setErrorMessage('');
-        const rawData = await pluginsApi.getRawById(id);
-        const data = await pluginsApi.getById(id);
+        const [rawData, data] = await Promise.all([
+          pluginsApi.getRawById(id),
+          pluginsApi.getById(id),
+        ]);
         // 不再单独拉版本列表填充 latestVersion —— Plugin 对象顶层
         // 已经带 latest_version（由后端 attach_latest_version 投影）。
         if (isMounted) {
@@ -157,6 +166,46 @@ export function PluginDetail() {
       isMounted = false;
     };
   }, [id]);
+
+  useEffect(() => {
+    let isMounted = true;
+    if (!id || activeTab !== 'readme') {
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    pluginsApi.getRepositoryReadme(id)
+      .then((readme) => {
+        if (isMounted) setRepositoryReadmeState({ pluginId: id, readme });
+      })
+      .catch((error) => {
+        if (isMounted) {
+          setRepositoryReadmeState({
+            pluginId: id,
+            readme: {
+              availability: 'temporarily_unavailable',
+              content: '',
+              repository_url: null,
+              source_ref: null,
+            },
+          });
+        }
+        logError(error, {
+          title: copy("catalog:auto.pluginDetail.repositoryReadmeLoadingFailed"),
+          severity: 'warn',
+          context: {
+            module: 'pluginDetail',
+            action: 'loadRepositoryReadme',
+            pluginId: id,
+          },
+        });
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeTab, id]);
 
   // 探测 N.E.K.O 客户端是否在线
   useEffect(() => {
@@ -289,10 +338,6 @@ export function PluginDetail() {
       </main>
     );
   }
-
-  const readmeHtml = DOMPurify.sanitize(
-    marked.parse(plugin.readme, { async: false }) as string,
-  );
 
   return (
     <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
@@ -588,10 +633,23 @@ export function PluginDetail() {
 
           <TabsContent value="readme" className="mt-0">
             <div className="bg-[#1A1A2E] border border-slate-800/50 rounded-2xl p-6 md:p-8">
-              <div
-                className="prose prose-invert max-w-none"
-                dangerouslySetInnerHTML={{ __html: readmeHtml }}
-              />
+              {isReadmeLoading ? (
+                <p className="text-slate-400">{copy("catalog:auto.pluginDetail.repositoryReadmeLoading")}</p>
+              ) : repositoryReadme?.availability === 'available' && repositoryReadme.content ? (
+                <Suspense fallback={(
+                  <p className="text-slate-400">{copy("catalog:auto.pluginDetail.repositoryReadmeRendering")}</p>
+                )}>
+                  <RepositoryReadme
+                    content={repositoryReadme.content}
+                    repositoryUrl={repositoryReadme.repository_url}
+                    sourceRef={repositoryReadme.source_ref}
+                  />
+                </Suspense>
+              ) : repositoryReadme?.availability === 'temporarily_unavailable' ? (
+                <p className="text-slate-400">{copy("catalog:auto.pluginDetail.repositoryReadmeTemporarilyUnavailable")}</p>
+              ) : (
+                <p className="text-slate-400">{copy("catalog:auto.pluginDetail.repositoryReadmeUnavailable")}</p>
+              )}
             </div>
           </TabsContent>
 

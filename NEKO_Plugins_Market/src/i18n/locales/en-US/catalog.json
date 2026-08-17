@@ -145,7 +145,12 @@
       "submitting": "Submitting...",
       "commentContentNotFilledIn": "Comment content not filled in",
       "userComments": "User comments",
-      "thereAreNoCommentsYetBeTheFirst": "There are no comments yet. Be the first to comment!"
+      "thereAreNoCommentsYetBeTheFirst": "There are no comments yet. Be the first to comment!",
+      "repositoryReadmeUnavailable": "This reviewed version does not provide a README.",
+      "repositoryReadmeLoading": "Loading the reviewed version's README…",
+      "repositoryReadmeRendering": "Rendering README…",
+      "repositoryReadmeLoadingFailed": "README loading failed",
+      "repositoryReadmeTemporarilyUnavailable": "The README is temporarily unavailable. Plugin details and version actions still work."
     },
     "pluginIssues": {
       "issueBoard": "Issue discussions",

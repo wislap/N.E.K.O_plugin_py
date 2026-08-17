@@ -7,7 +7,7 @@ from app.core.database import get_db
 from app.core.security import get_current_user, get_current_user_optional, require_verified_user
 from app.models.user import User
 from app.schemas.plugin import (
-    PluginUpdate, PublicPluginList, PluginDetail,
+    PluginUpdate, PublicPluginList, PublicCatalogPluginList, PluginDetail, PluginRepositoryReadme,
     PluginSearchParams, Plugin as PluginSchema, PluginLikeState,
     PluginSortBy, PluginSortOrder,
 )
@@ -18,13 +18,14 @@ from app.services.plugin_projection import (
 )
 from app.services.plugin_service import PluginService
 from app.services.public_author_projection_service import attach_public_authors
+from app.services.repository_readme_service import repository_readme_service
 from app.models.plugin import PluginStatus
 
 router = APIRouter()
 LatestChannel = Literal["stable", "beta"]
 
 
-@router.get("/plugins", response_model=PaginatedResponse[PublicPluginList])
+@router.get("/plugins", response_model=PaginatedResponse[PublicCatalogPluginList])
 async def list_plugins(
     q: Optional[str] = Query(None, description="搜索关键词"),
     category: Optional[str] = Query(None, description="分类slug"),
@@ -74,7 +75,7 @@ async def list_plugins(
     return result
 
 
-@router.get("/plugins/featured", response_model=List[PublicPluginList])
+@router.get("/plugins/featured", response_model=List[PublicCatalogPluginList])
 async def get_featured_plugins(
     limit: int = Query(10, ge=1, le=50),
     channel: LatestChannel = Query("stable", description="latest_version channel"),
@@ -93,7 +94,7 @@ async def get_featured_plugins(
     return plugins
 
 
-@router.get("/plugins/popular", response_model=List[PublicPluginList])
+@router.get("/plugins/popular", response_model=List[PublicCatalogPluginList])
 async def get_popular_plugins(
     limit: int = Query(10, ge=1, le=50),
     channel: LatestChannel = Query("stable", description="latest_version channel"),
@@ -112,7 +113,7 @@ async def get_popular_plugins(
     return plugins
 
 
-@router.get("/plugins/newest", response_model=List[PublicPluginList])
+@router.get("/plugins/newest", response_model=List[PublicCatalogPluginList])
 async def get_newest_plugins(
     limit: int = Query(10, ge=1, le=50),
     channel: LatestChannel = Query("stable", description="latest_version channel"),
@@ -193,6 +194,27 @@ async def get_plugin(
         db, [plugin], current_user.id if current_user else None
     )
     return plugin
+
+
+@router.get("/plugins/{plugin_id}/readme", response_model=PluginRepositoryReadme)
+async def get_plugin_repository_readme(
+    plugin_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """Read the README from the plugin's configured source repository."""
+    plugin = await PluginService.get_plugin_by_id(db, plugin_id)
+    if not plugin or plugin.status != PluginStatus.APPROVED:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
+        )
+    result = await repository_readme_service.get_for_public_plugin(db, plugin)
+    return PluginRepositoryReadme(
+        availability=result.availability,
+        content=result.content,
+        repository_url=result.repository_url,
+        source_ref=result.source_ref,
+    )
 
 
 @router.put("/plugins/{plugin_id}", response_model=PluginSchema)

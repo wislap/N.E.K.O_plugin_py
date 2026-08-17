@@ -1,4 +1,4 @@
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 from typing import Literal, Optional, List
 from datetime import datetime
 
@@ -7,6 +7,7 @@ from app.models.plugin import PluginStatus
 
 PluginSortBy = Literal["created_at", "download_count", "likes", "name"]
 PluginSortOrder = Literal["asc", "desc"]
+MAX_PLUGIN_DESCRIPTION_CHARS = 20_000
 
 
 class LatestVersionPublic(BaseModel):
@@ -33,7 +34,7 @@ class LatestVersionPublic(BaseModel):
 
 class PluginBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
-    description: Optional[str] = None
+    description: Optional[str] = Field(None, max_length=MAX_PLUGIN_DESCRIPTION_CHARS)
     short_description: Optional[str] = Field(None, max_length=255)
     icon_url: Optional[str] = Field(None, max_length=500)
     repo_url: Optional[str] = Field(
@@ -49,7 +50,7 @@ class PluginBase(BaseModel):
 
 class PluginUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=100)
-    description: Optional[str] = None
+    description: Optional[str] = Field(None, max_length=MAX_PLUGIN_DESCRIPTION_CHARS)
     short_description: Optional[str] = Field(None, max_length=255)
     icon_url: Optional[str] = Field(None, max_length=500)
     repo_url: Optional[str] = Field(None, max_length=500)
@@ -140,13 +141,32 @@ class PublicPluginList(PluginList):
     )
 
 
-class PluginDetail(PublicPluginList):
+class PublicCatalogPluginList(PublicPluginList):
+    """Public catalog projection; excludes private/admin list responses."""
+
+    description: Optional[str] = Field(None, max_length=MAX_PLUGIN_DESCRIPTION_CHARS)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def bound_legacy_description(cls, value: object) -> object:
+        if isinstance(value, str) and len(value) > MAX_PLUGIN_DESCRIPTION_CHARS:
+            return value[:MAX_PLUGIN_DESCRIPTION_CHARS]
+        return value
+
+
+class PluginDetail(PublicCatalogPluginList):
     model_config = ConfigDict(from_attributes=True)
 
-    description: Optional[str]
     author: PluginAuthor = Field(
         validation_alias=AliasChoices("projected_author", "author")
     )
+
+
+class PluginRepositoryReadme(BaseModel):
+    availability: Literal["available", "missing", "temporarily_unavailable"]
+    content: str
+    repository_url: Optional[str]
+    source_ref: Optional[str]
 
 
 class PluginSearchParams(BaseModel):

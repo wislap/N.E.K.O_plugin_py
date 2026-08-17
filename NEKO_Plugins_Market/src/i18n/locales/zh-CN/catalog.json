@@ -145,7 +145,12 @@
       "submitting": "提交中...",
       "commentContentNotFilledIn": "未填写评论内容",
       "userComments": "用户评论",
-      "thereAreNoCommentsYetBeTheFirst": "暂无评论，来发表第一条评论吧！"
+      "thereAreNoCommentsYetBeTheFirst": "暂无评论，来发表第一条评论吧！",
+      "repositoryReadmeUnavailable": "这个已审核版本没有提供 README。",
+      "repositoryReadmeLoading": "正在读取已审核版本的 README…",
+      "repositoryReadmeRendering": "正在显示 README…",
+      "repositoryReadmeLoadingFailed": "README 加载失败",
+      "repositoryReadmeTemporarilyUnavailable": "README 暂时无法读取，插件详情和版本功能仍可正常使用。"
     },
     "pluginIssues": {
       "issueBoard": "Issue 讨论",

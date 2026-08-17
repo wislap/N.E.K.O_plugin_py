@@ -6,7 +6,7 @@ from sqlalchemy import and_, func, select
 from app.core.database import get_db
 from app.core.security import get_current_user, get_current_user_optional
 from app.schemas.common import PaginatedResponse
-from app.schemas.plugin import PublicPluginList, PluginSearchParams
+from app.schemas.plugin import PublicCatalogPluginList, PluginSearchParams
 from app.schemas.user import PublicAuthor, PublicAuthorStats, User, UserUpdate
 from app.models.plugin import Plugin as PluginModel, PluginStatus
 from app.models.user import User as UserModel
@@ -111,7 +111,7 @@ async def get_public_author(
 
 @router.get(
     "/authors/{author_id}/plugins",
-    response_model=PaginatedResponse[PublicPluginList],
+    response_model=PaginatedResponse[PublicCatalogPluginList],
 )
 async def get_public_author_plugins(
     author_id: int,

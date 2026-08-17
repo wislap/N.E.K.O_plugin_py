@@ -1,3 +1,5 @@
+@import 'highlight.js/styles/github-dark.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -450,6 +452,39 @@
 
 .dark .prose tr:nth-child(even) {
   background: rgba(26, 26, 46, 0.5);
+}
+
+/* Repository README presentation */
+.plugin-readme :where(h1, h2, h3, h4) {
+  scroll-margin-top: 6rem;
+}
+
+.plugin-readme :where(h1) {
+  border-bottom: 1px solid hsl(var(--border));
+  padding-bottom: 0.6rem;
+}
+
+.plugin-readme :where(h2) {
+  border-bottom: 1px solid hsl(var(--border) / 0.7);
+  padding-bottom: 0.45rem;
+}
+
+.plugin-readme :where(pre) {
+  margin: 1.5rem 0;
+  overflow-x: auto;
+}
+
+.plugin-readme :where(.hljs) {
+  border-radius: 0.5rem;
+  padding: 1rem 1.25rem;
+}
+
+.plugin-readme :where(table) {
+  margin: 0;
+}
+
+.plugin-readme :where(th) {
+  white-space: nowrap;
 }
 
 /* Selection color */

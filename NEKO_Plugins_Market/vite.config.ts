@@ -15,7 +15,8 @@ export default defineConfig({
           if (/[\\/]node_modules[\\/](@radix-ui|cmdk|vaul|input-otp)[\\/]/.test(id)) return 'vendor-ui';
           if (/[\\/]node_modules[\\/](framer-motion|lucide-react)[\\/]/.test(id)) return 'vendor-interaction';
           if (/[\\/]node_modules[\\/](@tanstack|recharts|date-fns)[\\/]/.test(id)) return 'vendor-data';
-          if (/[\\/]node_modules[\\/](marked|highlight.js)[\\/]/.test(id)) return 'vendor-markdown';
+          if (/[\\/]node_modules[\\/]marked[\\/]/.test(id)) return 'vendor-marked';
+          if (/[\\/]node_modules[\\/]highlight.js[\\/]/.test(id)) return 'vendor-readme';
           return undefined;
         }
       }

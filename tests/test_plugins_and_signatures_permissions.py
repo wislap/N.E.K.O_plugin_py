@@ -1,9 +1,15 @@
+import asyncio
+import base64
+
+import httpx
 import pytest
+import respx
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import PluginSignature, ServerKeyPair
+from app.models import Plugin, PluginSignature, ServerKeyPair, Version
+from app.services.repository_readme_service import RepositoryReadmeService
 from app.services.signature_service import SignatureService
 from tests.conftest import create_test_user
 from tests.review_test_helpers import record_deterministic_review_evidence
@@ -94,6 +100,260 @@ async def test_public_plugin_detail_matches_for_id_and_slug(
     assert by_slug.status_code == 200
     for field in ("categories", "author", "zone_slug", "ai_rating", "admin_rating"):
         assert by_slug.json()[field] == by_id.json()[field]
+
+
+async def test_public_plugin_lists_include_full_description(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "list_description_author",
+        "list-description-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/neko/n.e.k.o_plugin_list_description",
+        slug="list_description",
+        name="List Description",
+    )
+    plugin.description = "The complete plugin description returned to list views."
+    plugin.short_description = "Short list summary."
+    await db_session.commit()
+
+    for path in ("/api/v1/plugins", "/api/v1/plugins/popular", "/api/v1/plugins/newest"):
+        response = await client.get(path)
+
+        assert response.status_code == 200
+        payload = response.json()
+        items = payload["items"] if path == "/api/v1/plugins" else payload
+        item = next(entry for entry in items if entry["id"] == plugin.id)
+        assert item["description"] == plugin.description
+        assert item["short_description"] == plugin.short_description
+
+    owner_token = await login(client, author.username)
+    mine = await client.get(
+        "/api/v1/plugins/mine",
+        headers={"Authorization": f"Bearer {owner_token}"},
+    )
+    assert mine.status_code == 200
+    mine_item = next(entry for entry in mine.json() if entry["id"] == plugin.id)
+    assert "description" not in mine_item
+
+    admin = await create_test_user(
+        db_session,
+        "list_description_admin",
+        "list-description-admin@example.com",
+        is_admin=True,
+    )
+    admin_list = await client.get(
+        "/api/v1/admin/plugins",
+        headers={"Authorization": f"Bearer {await login(client, admin.username)}"},
+    )
+    assert admin_list.status_code == 200
+    admin_item = next(
+        entry for entry in admin_list.json()["items"] if entry["id"] == plugin.id
+    )
+    assert "description" not in admin_item
+
+    oversized_update = await client.put(
+        f"/api/v1/plugins/{plugin.id}",
+        headers={"Authorization": f"Bearer {owner_token}"},
+        json={"description": "x" * 20_001},
+    )
+    assert oversized_update.status_code == 422
+
+
+async def test_public_plugin_repository_readme_uses_approved_commit_and_cache(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(
+        db_session, "readme_source_author", "readme-source-author@example.com"
+    )
+    await create_test_user(
+        db_session, "readme_source_admin", "readme-source-admin@example.com", is_admin=True
+    )
+    plugin = await create_plugin(
+        client,
+        db_session,
+        await login(client, "readme_source_author"),
+        await login(client, "readme_source_admin"),
+        "readme_source_author",
+    )
+    approved_commit = "0" * 40
+    content = "# README from the approved commit\n"
+
+    def respond(_request: httpx.Request) -> httpx.Response:
+        assert db_session.in_transaction() is False
+        return httpx.Response(
+            200,
+            json={"content": base64.b64encode(content.encode()).decode()},
+        )
+
+    with respx.mock(assert_all_called=True) as github:
+        route = github.get(
+            "https://api.github.com/repos/neko/n.e.k.o_plugin_readme_source_author/readme",
+            params={"ref": approved_commit},
+        ).mock(side_effect=respond)
+
+        first = await client.get(f"/api/v1/plugins/{plugin['id']}/readme")
+        second = await client.get(f"/api/v1/plugins/{plugin['id']}/readme")
+
+    assert route.call_count == 1
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json() == {
+        "availability": "available",
+        "content": content,
+        "repository_url": "https://github.com/neko/n.e.k.o_plugin_readme_source_author",
+        "source_ref": approved_commit,
+    }
+    assert second.json() == first.json()
+
+
+async def test_public_plugin_repository_readme_distinguishes_missing_and_temporary_failure(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "readme_failure_author",
+        "readme-failure-author@example.com",
+    )
+    missing_plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/neko/n.e.k.o_plugin_readme_missing",
+        slug="readme_missing",
+        name="README Missing",
+    )
+    temporary_plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/neko/n.e.k.o_plugin_readme_temporary",
+        slug="readme_temporary",
+        name="README Temporary",
+    )
+    missing_commit = "1" * 40
+    temporary_commit = "2" * 40
+    db_session.add_all(
+        [
+            Version(
+                plugin_id=missing_plugin.id,
+                version="1.0.0",
+                channel="stable",
+                is_latest=True,
+                source_repo_url=missing_plugin.repo_url,
+                source_commit=missing_commit,
+            ),
+            Version(
+                plugin_id=temporary_plugin.id,
+                version="1.0.0",
+                channel="stable",
+                is_latest=True,
+                source_repo_url=temporary_plugin.repo_url,
+                source_commit=temporary_commit,
+            ),
+        ]
+    )
+    await db_session.commit()
+    missing_plugin_id = missing_plugin.id
+    temporary_plugin_id = temporary_plugin.id
+
+    with respx.mock(assert_all_called=True) as github:
+        github.get(
+            "https://api.github.com/repos/neko/n.e.k.o_plugin_readme_missing/readme",
+            params={"ref": missing_commit},
+        ).mock(return_value=httpx.Response(404, json={"message": "Not Found"}))
+        github.get(
+            "https://api.github.com/repos/neko/n.e.k.o_plugin_readme_temporary/readme",
+            params={"ref": temporary_commit},
+        ).mock(return_value=httpx.Response(503, json={"message": "Unavailable"}))
+
+        missing = await client.get(f"/api/v1/plugins/{missing_plugin_id}/readme")
+        temporary = await client.get(f"/api/v1/plugins/{temporary_plugin_id}/readme")
+
+    assert missing.status_code == 200
+    assert missing.json()["availability"] == "missing"
+    assert temporary.status_code == 200
+    assert temporary.json()["availability"] == "temporarily_unavailable"
+
+
+async def test_repository_readme_fetch_survives_cancelled_waiter_and_releases_inflight(
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "readme_cancel_author",
+        "readme-cancel-author@example.com",
+    )
+    plugin = await make_plugin(
+        author=author,
+        repo_url="https://github.com/neko/n.e.k.o_plugin_readme_cancel",
+        slug="readme_cancel",
+        name="README Cancel",
+    )
+    source_commit = "3" * 40
+    db_session.add(
+        Version(
+            plugin_id=plugin.id,
+            version="1.0.0",
+            channel="stable",
+            is_latest=True,
+            source_repo_url=plugin.repo_url,
+            source_commit=source_commit,
+        )
+    )
+    await db_session.commit()
+    plugin_id = plugin.id
+
+    class BlockingRouter:
+        def __init__(self) -> None:
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+            self.call_count = 0
+
+        async def get(self, *_args, **_kwargs) -> httpx.Response:
+            self.call_count += 1
+            self.started.set()
+            await self.release.wait()
+            return httpx.Response(
+                200,
+                request=httpx.Request("GET", "https://api.github.com/readme"),
+                json={
+                    "content": base64.b64encode(
+                        b"# completed after cancellation\n"
+                    ).decode()
+                },
+            )
+
+    router = BlockingRouter()
+    service = RepositoryReadmeService(
+        router=router,  # type: ignore[arg-type]
+        max_cache_entries=1,
+    )
+    waiter = asyncio.create_task(service.get_for_public_plugin(db_session, plugin))
+
+    await router.started.wait()
+    background_fetch = next(iter(service._inflight.values()))
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+
+    router.release.set()
+    completed = await background_fetch
+
+    assert completed.availability == "available"
+    assert service._inflight == {}
+
+    refreshed_plugin = await db_session.get(Plugin, plugin_id)
+    assert refreshed_plugin is not None
+    cached = await service.get_for_public_plugin(db_session, refreshed_plugin)
+
+    assert cached == completed
+    assert router.call_count == 1
 
 
 async def test_public_plugin_list_rejects_unknown_sort_field_with_422(
