@@ -25,6 +25,14 @@ AUTHOR_TOKEN = "comment-race-author-token"
 REVIEWER_TOKEN = "comment-race-reviewer-token"
 AUTHOR_AUTH_USER_ID = "auth-comment-race-author"
 REVIEWER_AUTH_USER_ID = "auth-comment-race-reviewer"
+COMMENT_ADDED_TITLE = "插件投稿有新的审核意见"
+COMMENT_REOPENED_TITLE = "一条审核意见被重新打开"
+COMMENT_NOTIFICATION_CONTENT = {
+    COMMENT_ADDED_TITLE: "审核员新增了一条审核意见，请查看详情并按意见处理。",
+    COMMENT_REOPENED_TITLE: (
+        "审核员重新打开了一条已解决的审核意见，请查看详情并继续处理。"
+    ),
+}
 
 
 def _introspection(
@@ -150,12 +158,14 @@ async def test_concurrent_reopen_of_one_resolved_comment_has_one_transition_winn
         headers=author_headers,
     )
     assert before_race_notifications.status_code == 200
-    baseline_blocking_notifications = [
+    baseline_comment_notifications = [
         item
         for item in before_race_notifications.json()
-        if item["title"] == "插件申请需要修改"
+        if item["title"] in COMMENT_NOTIFICATION_CONTENT
     ]
-    assert len(baseline_blocking_notifications) == 1
+    assert [item["title"] for item in baseline_comment_notifications] == [
+        COMMENT_ADDED_TITLE
+    ]
 
     # Synchronize at the public HTTP boundary. No product transaction hook or
     # internal service collaborator is mocked.
@@ -237,11 +247,14 @@ async def test_concurrent_reopen_of_one_resolved_comment_has_one_transition_winn
         and item["metadata"].get("comment_id") == comment_id
     ]
 
-    api_blocking_notifications = [
+    api_comment_notifications = [
         item
         for item in notifications_response.json()
-        if item["title"] == "插件申请需要修改"
-        and item["target_url"] == f"/my/plugins?submission={submission_id}"
+        if item["title"] in COMMENT_NOTIFICATION_CONTENT
+        and item["target_url"] == (
+            f"/my/plugins?submission={submission_id}"
+            f"&section=feedback&finding={comment_id}"
+        )
     ]
 
     async with system.sessions() as database:
@@ -267,12 +280,16 @@ async def test_concurrent_reopen_of_one_resolved_comment_has_one_transition_winn
                 )
             )
         ).scalars().all()
-        durable_blocking_notifications = (
+        durable_comment_notifications = (
             await database.execute(
                 select(Notification).where(
                     Notification.user_id == author_id,
-                    Notification.title == "插件申请需要修改",
-                    Notification.target_url == f"/my/plugins?submission={submission_id}",
+                    Notification.title.in_(tuple(COMMENT_NOTIFICATION_CONTENT)),
+                    Notification.target_url
+                    == (
+                        f"/my/plugins?submission={submission_id}"
+                        f"&section=feedback&finding={comment_id}"
+                    ),
                 )
             )
         ).scalars().all()
@@ -290,25 +307,24 @@ async def test_concurrent_reopen_of_one_resolved_comment_has_one_transition_winn
     )
     assert len(comment_events) == 2 + len(reopened_events)
     assert {
-        item["id"] for item in api_blocking_notifications
+        item["id"] for item in api_comment_notifications
     } == {
-        item.id for item in durable_blocking_notifications
+        item.id for item in durable_comment_notifications
     }
-    expected_notification_content = "审核员提出了阻塞性意见，请查看详情并提交修订。"
     assert all(
         item["type"] == "review_handoff"
-        and item["content"] == expected_notification_content
-        for item in api_blocking_notifications
+        and item["content"] == COMMENT_NOTIFICATION_CONTENT[item["title"]]
+        for item in api_comment_notifications
     )
     assert all(
         item.type == "review_handoff"
-        and item.content == expected_notification_content
-        for item in durable_blocking_notifications
+        and item.content == COMMENT_NOTIFICATION_CONTENT[item.title]
+        for item in durable_comment_notifications
     )
     assert {
-        item.dedupe_key for item in durable_blocking_notifications
+        item.dedupe_key for item in durable_comment_notifications
     } == {
-        f"review:{submission_id}:comment:{comment_id}:blocking",
+        f"review:{submission_id}:comment:{comment_id}:added",
         *(
             f"review:{submission_id}:comment:{comment_id}:reopened:{event.id}"
             for event in reopened_events
@@ -322,8 +338,8 @@ async def test_concurrent_reopen_of_one_resolved_comment_has_one_transition_winn
         and len(reopened_events) == 2
         and len(timeline_reopens) == 2
         and len(workspace_activity_reopens) == 2
-        and len(durable_blocking_notifications) == 3
-        and len(api_blocking_notifications) == 3
+        and len(durable_comment_notifications) == 3
+        and len(api_comment_notifications) == 3
     ):
         assert all(response.json()["is_resolved"] is False for response in reopen_responses)
         assert {
@@ -348,5 +364,5 @@ async def test_concurrent_reopen_of_one_resolved_comment_has_one_transition_winn
     assert timeline_reopens[0]["source_id"] == reopened_events[0].id
     assert workspace_activity_reopens[0]["source_id"] == reopened_events[0].id
     assert reopened_events[0].payload["comment_id"] == comment_id
-    assert len(durable_blocking_notifications) == 2
-    assert len(api_blocking_notifications) == 2
+    assert len(durable_comment_notifications) == 2
+    assert len(api_comment_notifications) == 2

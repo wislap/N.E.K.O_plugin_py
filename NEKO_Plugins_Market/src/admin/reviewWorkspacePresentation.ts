@@ -68,17 +68,7 @@ export function reviewSubmissionStatusLabel(status: "draft" | "submitted" | "in_
   return copy("admin:auto.reviewWorkspacePresentation.draft");
 }
 
-export function reviewSubmissionWaitLabel(value: string | null | undefined, now = new Date()) {
-  if (!value) return copy("admin:auto.reviewWorkspacePresentation.notSubmittedYet");
-  const submittedAt = new Date(value);
-  if (Number.isNaN(submittedAt.getTime())) return copy("admin:auto.reviewWorkspacePresentation.submissionTimeUnknown");
-  const elapsedHours = Math.max(0, Math.floor((now.getTime() - submittedAt.getTime()) / 3_600_000));
-  if (elapsedHours < 1) return copy("admin:auto.reviewWorkspacePresentation.justSubmitted");
-  const days = Math.floor(elapsedHours / 24);
-  const hours = elapsedHours % 24;
-  if (days === 0) return copy("admin:auto.reviewWorkspacePresentation.waitedValueHours", { value1: hours });
-  return hours === 0 ? copy("admin:auto.reviewWorkspacePresentation.waitedValueDays", { value1: days }) : copy("admin:auto.reviewWorkspacePresentation.waitedValueDaysValueHours", { value1: days, value2: hours });
-}
+export { submissionWaitLabel as reviewSubmissionWaitLabel } from "../lib/submission-wait.js";
 
 function findingLabel(count: number) {
   return count > 0 ? copy("admin:auto.reviewWorkspacePresentation.valueFound", { value1: count }) : null;

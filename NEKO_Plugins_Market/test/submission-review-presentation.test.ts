@@ -548,7 +548,7 @@ test("runner failure tells the author not to make blind code changes", () => {
   assert.equal(presentation.actorLabel, "需要平台处理");
   assert.equal(presentation.action, "none");
   assert.match(presentation.guidance, /无需盲目修改代码/);
-  assert.match(presentation.guidance, /责任归属/);
+  assert.match(presentation.guidance, /接下来由谁处理/);
 });
 
 test("queued and passed checks identify the next responsible party", () => {
@@ -602,7 +602,7 @@ test("rechecking keeps the previous result without presenting it as current", ()
   assert.match(check.summary, /上次结果为通过/);
   assert.match(check.guidance, /上次结果会保留/);
   assert.equal(progress.title, "正在重新读取 GitHub 验证状态");
-  assert.match(progress.description, /上次通过结果暂时保留/);
+  assert.match(progress.description, /上次结果会保留为通过/);
   assert.match(progress.guidance, /无需重复点击/);
 });
 

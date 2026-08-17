@@ -14,6 +14,7 @@ import type {
 } from "@/admin/reviewCheckState";
 import type { ReviewWorkerActivity, ReviewWorkerHealth } from "@/admin/reviewWorkerState";
 import type { SubmissionReviewProgress } from "@/lib/review-progress";
+import type { ReviewFindingThreadSummary } from "@/services/conversations";
 import type { ReviewDecision, ReviewTerminalKind } from "@/admin/reviewTerminalState";
 
 export type {
@@ -184,6 +185,7 @@ export interface ReviewComment {
   resolved_at?: string | null;
   created_at: string;
   updated_at: string;
+  thread?: ReviewFindingThreadSummary | null;
 }
 
 export interface ReviewCase {
@@ -355,6 +357,7 @@ export interface ReviewCommentPayload {
   target_ref?: string | null;
   body: string;
 }
+export type ReviewCommentUpdatePayload = Partial<ReviewCommentPayload>;
 
 export type CategoryPayload = Omit<Category, "id" | "plugin_count" | "created_at" | "updated_at">;
 export type ZonePayload = Omit<ZoneAdminItem, "id" | "created_at" | "updated_at">;

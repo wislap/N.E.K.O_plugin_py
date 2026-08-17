@@ -6,12 +6,12 @@ import { reviewTerminalPresentation } from "../src/admin/reviewArchivePresentati
 test("archive names who ended a canceled review", () => {
   assert.deepEqual(reviewTerminalPresentation("author_withdrawn", "canceled"), {
     label: "开发者撤回",
-    description: "开发者主动结束了这次申请",
+    description: "开发者主动结束了这次投稿",
     tone: "neutral",
   });
   assert.deepEqual(reviewTerminalPresentation("reviewer_closed", "canceled"), {
     label: "审核员关闭",
-    description: "审核员未作通过或拒绝结论并关闭了申请",
+    description: "审核员未作通过或拒绝结论并关闭了投稿",
     tone: "warning",
   });
 });

@@ -157,8 +157,8 @@ test('browser UI full flow deduplicates rapid upload and download actions', asyn
         response.request().method() === 'POST'
         && /\/api\/v1\/review\/submissions\/\d+\/submit$/.test(new URL(response.url()).pathname)
       ));
-      await page.getByRole('button', { name: '提交审核申请' }).dblclick();
-      await expect(page.getByRole('button', { name: '提交中...' })).toBeDisabled();
+      await page.getByRole('button', { name: '提交投稿' }).dblclick();
+      await expect(page.getByRole('button', { name: '提交中…' })).toBeDisabled();
 
       const draftResponse = await draftResponsePromise;
       expect(draftResponse.status(), await draftResponse.text()).toBe(201);
@@ -206,8 +206,8 @@ test('browser UI full flow deduplicates rapid upload and download actions', asyn
     const submissionDialog = page.getByRole('dialog', { name: pluginName });
     await expect(submissionDialog).toBeVisible();
 
-    await submissionDialog.locator('aside nav').getByRole('button', { name: /^版本更新/ }).click();
-    await submissionDialog.getByRole('button', { name: '提交新 Revision' }).click();
+    await submissionDialog.locator('aside nav').getByRole('button', { name: /^历次稿件/ }).click();
+    await submissionDialog.getByRole('button', { name: '提交新一稿' }).click();
     await submissionDialog.getByLabel('修复说明').fill(
       'Lock the review to the immutable release commit used by this real-GitHub fixture.',
     );
@@ -217,7 +217,7 @@ test('browser UI full flow deduplicates rapid upload and download actions', asyn
       response.request().method() === 'POST'
       && new URL(response.url()).pathname === `/api/v1/review/submissions/${submitted.id}/revision`
     ));
-    await submissionDialog.getByRole('button', { name: '确认提交新 Revision' }).click();
+    await submissionDialog.getByRole('button', { name: '确认提交新一稿' }).click();
     const revisionResponse = await revisionResponsePromise;
     const revisionBody = await revisionResponse.text();
     expect(revisionResponse.status(), revisionBody).toBe(200);
@@ -226,7 +226,7 @@ test('browser UI full flow deduplicates rapid upload and download actions', asyn
       plugin_slug: 'store_search',
       resolved_commit: reviewCommit,
     });
-    await expect(submissionDialog.getByText('Revision 2', { exact: false }).first()).toBeVisible();
+    await expect(submissionDialog.getByText('第 2 稿', { exact: false }).first()).toBeVisible();
   });
 
   expect(submitted.current_snapshot_id).toBeTruthy();
@@ -240,7 +240,7 @@ test('browser UI full flow deduplicates rapid upload and download actions', asyn
       await loginThroughOry(reviewerPage, accounts.reviewer, '/admin');
       await reviewerPage.goto(`/#/admin/review/workspace?submission=${submitted.id}`);
       await expect(reviewerPage.getByRole('heading', { name: '审核工作区' })).toBeVisible();
-      await reviewerPage.getByPlaceholder('搜索插件、仓库...').fill(pluginName);
+      await reviewerPage.getByPlaceholder('搜索插件、仓库…').fill(pluginName);
       const queueItem = reviewerPage.locator('aside').locator('button').filter({ hasText: pluginName });
       await expect(queueItem).toHaveCount(1);
       await queueItem.click();
@@ -284,7 +284,7 @@ test('browser UI full flow deduplicates rapid upload and download actions', asyn
       await reviewerPage.getByRole('button', { name: '同步' }).click();
       const approveButton = reviewerPage.getByRole('button', { name: '通过', exact: true });
       await expect(approveButton).toBeEnabled();
-      await reviewerPage.getByPlaceholder('审核结论摘要...').fill(
+      await reviewerPage.getByPlaceholder('审核结论摘要…').fill(
         'Real-browser E2E approval after the required automated review check.',
       );
       const approveResponsePromise = reviewerPage.waitForResponse((response) => (
@@ -412,7 +412,7 @@ test('browser UI full flow deduplicates rapid upload and download actions', asyn
       });
       const packagePopupPromise = publicPage.waitForEvent('popup');
       await installButton.dblclick();
-      await expect(publicPage.getByRole('button', { name: '正在记录...' })).toBeDisabled();
+      await expect(publicPage.getByRole('button', { name: '正在记录…' })).toBeDisabled();
       const recordResponse = await recordResponsePromise;
       expect(recordResponse.status(), await recordResponse.text()).toBe(200);
       const packageNavigationRequest = await packageNavigationRequestPromise;

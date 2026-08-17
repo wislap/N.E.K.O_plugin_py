@@ -1,8 +1,10 @@
+import { useCallback } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   adminApi,
   type ReviewComment,
   type ReviewCommentPayload,
+  type ReviewCommentUpdatePayload,
   type ReviewCounts,
   type ReviewSubmission,
   type ReviewSubmissionDetail
@@ -147,6 +149,20 @@ export function useReviewCheckMatrix(submissionId: number | null, snapshotId: nu
     ),
     staleTime: 1000
   });
+}
+
+/**
+ * 意见线程发言成功后让审核员侧的投稿详情失效，使 finding 卡片的讨论计数
+ * （`ReviewComment.thread.message_count`）跟着刷新。线程消息不接线到门禁与
+ * 时间线，因此这里只失效投稿详情查询，不走 `invalidateReview` 的全量失效。
+ */
+export function useInvalidateReviewFindingThread(submissionId: number | null) {
+  const queryClient = useQueryClient();
+
+  return useCallback(async () => {
+    if (submissionId === null) return;
+    await queryClient.invalidateQueries({ queryKey: reviewKeys.submission(submissionId) });
+  }, [queryClient, submissionId]);
 }
 
 export function usePrefetchReviewSubmission() {
@@ -294,6 +310,12 @@ export function useReviewMutations(selectedSubmissionId: number | null) {
     addComment: useMutation({
       mutationFn: ({ caseId, payload }: { caseId: number; payload: ReviewCommentPayload }) => (
         adminApi.addReviewComment(caseId, payload)
+      ),
+      onSuccess: invalidateReview
+    }),
+    updateComment: useMutation({
+      mutationFn: ({ commentId, payload }: { commentId: number; payload: ReviewCommentUpdatePayload }) => (
+        adminApi.updateReviewComment(commentId, payload)
       ),
       onSuccess: invalidateReview
     }),

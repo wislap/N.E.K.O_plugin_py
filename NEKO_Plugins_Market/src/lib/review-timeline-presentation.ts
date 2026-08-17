@@ -79,7 +79,9 @@ export function presentReviewTimelineItem(item: ReviewTimelineItem): ReviewTimel
       return basePresentation(
         item,
         copy("review:auto.reviewTimelinePresentation.submitANewRevision"),
-        typeof revision === "number" ? `Revision ${revision}` : null,
+        typeof revision === "number"
+          ? copy("review:auto.reviewTimelinePresentation.revisionValue", { value1: revision })
+          : null,
         "info"
       );
     }

@@ -23,6 +23,7 @@ export type {
   ReviewCheckExecutionState,
   ReviewComment,
   ReviewCommentPayload,
+  ReviewCommentUpdatePayload,
   ReviewCounts,
   ReviewDecision,
   ReviewEvidenceCollection,

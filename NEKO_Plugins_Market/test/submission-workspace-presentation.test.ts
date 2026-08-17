@@ -238,7 +238,7 @@ test("revision submission accepts either code or metadata changes with an explan
     }),
     {
       canSubmit: false,
-      issues: ["请说明本次修复内容", "请至少修改代码目标或投稿信息"],
+      issues: ["请说明本次修复内容", "请至少修改这次送审的代码或投稿信息"],
     },
   );
   assert.equal(

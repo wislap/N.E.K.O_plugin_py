@@ -23,6 +23,7 @@ from app.schemas.submission_workspace import (
     SubmissionWorkspaceOverview,
     SubmissionWorkspaceRevision,
 )
+from app.services.conversation_surface_service import conversation_surface_service
 from app.services.review_evidence_service import ReviewEvidenceService, review_evidence_service
 from app.services.review_finding_diff_service import (
     ReviewFindingDiffService,
@@ -112,6 +113,16 @@ class SubmissionWorkspaceService:
             }
         feedback = []
         revisions = []
+        # One batch query for every finding on this submission: the feedback list
+        # holds all cases' comments, so a per-finding lookup would be N+1.
+        thread_by_comment = await conversation_surface_service.finding_thread_summaries(
+            db,
+            comment_ids=[
+                comment.id
+                for review_case in submission.review_cases
+                for comment in review_case.comments
+            ],
+        )
         case_by_snapshot = {case.snapshot_id: case for case in submission.review_cases}
         revision_by_snapshot = {
             item.id: item.revision_number for item in submission.snapshots
@@ -184,6 +195,7 @@ class SubmissionWorkspaceService:
                         ),
                         created_at=comment.created_at,
                         updated_at=comment.updated_at,
+                        thread=thread_by_comment.get(comment.id),
                     )
                 )
         feedback.sort(key=lambda item: (item.is_resolved, -item.id))

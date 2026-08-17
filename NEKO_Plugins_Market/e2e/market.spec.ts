@@ -95,7 +95,7 @@ test('published plugin comments support public reading, replies, and admin moder
   await page.evaluate(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
   await page.reload();
   await page.getByRole('link', { name: '天气提醒助手' }).click();
-  await page.getByRole('tab', { name: '评论' }).click();
+  await page.getByRole('tab', { name: '评论', exact: true }).click();
 
   await page.getByLabel('留言内容').fill('重启后提醒仍然保留，使用体验不错。');
   await page.getByRole('button', { name: '发送留言' }).click();
@@ -564,7 +564,7 @@ test('late issue response from the previous plugin cannot replace the current pl
 test('alice logs in through Ory and sees the market account projection', async ({ page }) => {
   await loginThroughOry(page, accounts.alice);
 
-  await expect(page.getByRole('heading', { name: '我的插件申请' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '我的插件投稿' })).toBeVisible();
   await expect.poll(
     () => page.evaluate(() => {
       const user = JSON.parse(localStorage.getItem('currentUser') ?? '{}') as { username?: string; email?: string };
@@ -710,7 +710,7 @@ test('unverified Ory email cannot submit a plugin review request', async ({ page
 
   await loginThroughOry(page, accounts.pending, '/upload');
   await fillUploadForm(page, pluginName);
-  await page.getByRole('button', { name: '提交审核申请' }).click();
+  await page.getByRole('button', { name: '提交投稿' }).click();
 
   await expect(page.getByText('请先验证邮箱', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/#\/upload$/);
@@ -725,14 +725,14 @@ test('upload creates a review submission visible in admin workspace', async ({ b
   await page.evaluate(() => localStorage.setItem('neko.market.locale', 'zh-CN'));
   await page.reload();
   await fillUploadForm(page, pluginName);
-  await page.getByRole('button', { name: '提交审核申请' }).click();
+  await page.getByRole('button', { name: '提交投稿' }).click();
 
   await expect(page).toHaveURL(/\/my\/plugins\?submission=\d+/);
   const submittedDialog = page.getByRole('dialog', { name: pluginName });
   await expect(submittedDialog).toBeVisible();
   await submittedDialog.getByRole('button', { name: 'Close' }).click();
   await expect(submittedDialog).toBeHidden();
-  await expect(page.getByRole('heading', { name: '我的插件申请' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '我的插件投稿' })).toBeVisible();
   await expect(page.getByRole('heading', { name: pluginName })).toBeVisible();
   await expect(page.getByText('刚刚提交')).toBeVisible();
   const submittedCard = page.locator('article').filter({ hasText: pluginName });
@@ -741,13 +741,13 @@ test('upload creates a review submission visible in admin workspace', async ({ b
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('dialog').getByRole('button', { name: /审核意见/ })).toBeVisible();
   await expect(page.getByRole('dialog').getByText(repositoryFixtureUrl)).toBeVisible();
-  await page.getByRole('dialog').getByRole('button', { name: '版本更新' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '提交新 Revision' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '历次稿件' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '提交新一稿' }).click();
   await page.getByLabel('修复说明').fill('补充 Ory e2e 测试里的更新快照。');
-  await page.getByText('同时更新简介或开源协议').click();
+  await page.getByText('同时更新简介或开源许可').click();
   await page.getByLabel('插件简介').fill('Updated end to end submission for the Ory review workspace.');
-  await page.getByRole('dialog').getByRole('button', { name: '确认提交新 Revision' }).click();
-  await expect(page.getByRole('dialog').getByText('Revision 2').first()).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: '确认提交新一稿' }).click();
+  await expect(page.getByRole('dialog').getByText('第 2 稿').first()).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: '审核沟通' }).click();
   await page.getByRole('dialog').getByLabel('留言内容').fill('Revision 2 已补充说明，请审核。');
   await page.getByRole('dialog').getByRole('button', { name: '发送留言' }).click();

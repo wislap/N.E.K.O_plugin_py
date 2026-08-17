@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -10,7 +11,11 @@ from app.core.security import (
     require_verified_user,
 )
 from app.models.plugin import Plugin, PluginStatus
-from app.models.plugin_submission import PluginSubmission
+from app.models.plugin_submission import (
+    PluginReviewCase,
+    PluginReviewComment,
+    PluginSubmission,
+)
 from app.models.user import User
 from app.schemas.conversation import (
     ConversationMessageCreate,
@@ -56,6 +61,34 @@ async def _review_submission(
     return submission
 
 
+async def _review_finding(db: AsyncSession, finding_id: int) -> PluginReviewComment:
+    finding = await submission_service.get_comment(db, finding_id)
+    if finding is None:
+        raise HTTPException(status_code=404, detail="review finding not found")
+    return finding
+
+
+async def _submission_finding(
+    db: AsyncSession, submission_id: int, finding_id: int
+) -> PluginReviewComment:
+    """Resolve a finding and assert it belongs to the given submission.
+
+    The ownership check runs before any thread read, so a mismatched
+    ``(submission_id, finding_id)`` pair can never return message content. The
+    lookup is an explicit query rather than ``finding.case`` because lazy
+    loading is not available on the async session.
+    """
+    finding = await _review_finding(db, finding_id)
+    owning_submission_id = await db.scalar(
+        select(PluginReviewCase.submission_id).where(
+            PluginReviewCase.id == finding.case_id
+        )
+    )
+    if owning_submission_id != submission_id:
+        raise HTTPException(status_code=404, detail="review finding not found")
+    return finding
+
+
 async def _public_plugin(db: AsyncSession, plugin_id: int) -> Plugin:
     plugin = await PluginService.get_plugin_by_id(db, plugin_id)
     if plugin is None or plugin.status != PluginStatus.APPROVED:
@@ -87,6 +120,34 @@ async def _add_submission_message(
         raise HTTPException(status_code=400, detail="invalid reply target") from error
     except MessageIdempotencyConflictError as error:
         raise HTTPException(status_code=409, detail="idempotency conflict") from error
+
+
+async def _add_finding_message(
+    *,
+    db: AsyncSession,
+    finding: PluginReviewComment,
+    actor: User,
+    is_reviewer: bool,
+    data: ConversationMessageCreate,
+) -> ConversationMessageRead:
+    try:
+        return await conversation_surface_service.add_finding_message(
+            db,
+            finding=finding,
+            actor=actor,
+            is_reviewer=is_reviewer,
+            body=data.body,
+            reply_to_id=data.reply_to_id,
+            client_message_id=data.client_message_id,
+        )
+    except SubmissionConversationReadOnlyError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except ReplyTargetError as error:
+        raise HTTPException(status_code=400, detail="invalid reply target") from error
+    except MessageIdempotencyConflictError as error:
+        raise HTTPException(status_code=409, detail="idempotency conflict") from error
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 @router.get(
@@ -167,6 +228,92 @@ async def add_admin_submission_message(
         submission=submission,
         actor=actor,
         is_reviewer=True,
+        data=data,
+    )
+
+
+@admin_router.get(
+    "/review/findings/{finding_id}/conversation",
+    response_model=ConversationThreadRead,
+)
+async def get_admin_finding_conversation(
+    finding_id: int,
+    after_id: int | None = Query(None, ge=1),
+    limit: int = Query(50, ge=1, le=100),
+    actor: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    finding = await _review_finding(db, finding_id)
+    return await conversation_surface_service.finding_thread(
+        db,
+        finding=finding,
+        after_id=after_id,
+        limit=limit,
+    )
+
+
+@admin_router.post(
+    "/review/findings/{finding_id}/conversation/messages",
+    response_model=ConversationMessageRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_admin_finding_message(
+    finding_id: int,
+    data: ConversationMessageCreate,
+    actor: User = Depends(require_plugin_review),
+    db: AsyncSession = Depends(get_db),
+):
+    finding = await _review_finding(db, finding_id)
+    return await _add_finding_message(
+        db=db,
+        finding=finding,
+        actor=actor,
+        is_reviewer=True,
+        data=data,
+    )
+
+
+@router.get(
+    "/review/submissions/{submission_id}/findings/{finding_id}/conversation",
+    response_model=ConversationThreadRead,
+)
+async def get_author_finding_conversation(
+    submission_id: int,
+    finding_id: int,
+    after_id: int | None = Query(None, ge=1),
+    limit: int = Query(50, ge=1, le=100),
+    actor: User = Depends(require_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _owned_submission(db, submission_id, actor)
+    finding = await _submission_finding(db, submission_id, finding_id)
+    return await conversation_surface_service.finding_thread(
+        db,
+        finding=finding,
+        after_id=after_id,
+        limit=limit,
+    )
+
+
+@router.post(
+    "/review/submissions/{submission_id}/findings/{finding_id}/conversation/messages",
+    response_model=ConversationMessageRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_author_finding_message(
+    submission_id: int,
+    finding_id: int,
+    data: ConversationMessageCreate,
+    actor: User = Depends(require_verified_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _owned_submission(db, submission_id, actor)
+    finding = await _submission_finding(db, submission_id, finding_id)
+    return await _add_finding_message(
+        db=db,
+        finding=finding,
+        actor=actor,
+        is_reviewer=False,
         data=data,
     )
 

@@ -263,8 +263,8 @@ async def test_review_handoffs_notify_only_the_concrete_responsible_user(
     )
     assert [item.title for item in owner_notifications] == [
         "插件申请已开始审核",
-        "插件申请需要修改",
-        "插件申请需要修改",
+        "插件投稿有新的审核意见",
+        "一条审核意见被重新打开",
         "插件申请已开始审核",
         "插件申请未通过",
     ]
@@ -281,6 +281,102 @@ async def test_review_handoffs_notify_only_the_concrete_responsible_user(
         select(func.count(Notification.id)).where(Notification.user_id == observer.id)
     )
     assert observer_notification_count == 0
+
+
+async def test_low_severity_findings_still_notify_the_author(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    """A minor or nitpick finding must reach the author.
+
+    ``_review_progress`` hands responsibility back to the author for any
+    unresolved finding regardless of severity, so re-introducing a
+    ``severity in {CRITICAL, MAJOR}`` filter on the notification path would once
+    again leave the author uninformed while the system claims it is their turn.
+    """
+    owner = await create_test_user(
+        db_session,
+        "low_severity_owner",
+        "low-severity-owner@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "low_severity_reviewer",
+        "low-severity-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    owner_token = await login(client, owner.username)
+    reviewer_token = await login(client, reviewer.username)
+    submitted = await create_submitted_review(
+        client,
+        owner_token,
+        slug="low-severity",
+    )
+
+    started = await client.post(
+        f"/api/v1/admin/review/submissions/{submitted['id']}/start",
+        headers=auth(reviewer_token),
+        json={"note": "开始审核"},
+    )
+    assert started.status_code == 200
+    case_id = started.json()["current_review_case_id"]
+
+    comment_ids: dict[str, int] = {}
+    for severity in ("minor", "nitpick"):
+        created = await client.post(
+            f"/api/v1/admin/review/cases/{case_id}/comments",
+            headers=auth(reviewer_token),
+            json={
+                "severity": severity,
+                "target_area": "code",
+                "body": f"{severity} 级别的审核意见也要通知作者。",
+            },
+        )
+        assert created.status_code == 201, severity
+        payload = created.json()
+        assert payload["severity"] == severity
+        comment_ids[severity] = payload["id"]
+
+    added_notifications = list(
+        (
+            await db_session.execute(
+                select(Notification)
+                .where(
+                    Notification.user_id == owner.id,
+                    Notification.title_key
+                    == "notifications.review_comment_added.title",
+                )
+                .order_by(Notification.id)
+            )
+        ).scalars()
+    )
+    # One notification per low-severity finding, addressed to the author.
+    assert len(added_notifications) == 2
+    assert {item.user_id for item in added_notifications} == {owner.id}
+    assert [item.content_key for item in added_notifications] == [
+        "notifications.review_comment_added.content",
+        "notifications.review_comment_added.content",
+    ]
+    assert [item.title for item in added_notifications] == [
+        "插件投稿有新的审核意见",
+        "插件投稿有新的审核意见",
+    ]
+    assert [item.type for item in added_notifications] == [
+        "review_handoff",
+        "review_handoff",
+    ]
+    # Each severity produced its own notification, not one collapsed row.
+    assert {item.dedupe_key for item in added_notifications} == {
+        f"review:{submitted['id']}:comment:{comment_ids['minor']}:added",
+        f"review:{submitted['id']}:comment:{comment_ids['nitpick']}:added",
+    }
+
+    reviewer_notification_count = await db_session.scalar(
+        select(func.count(Notification.id)).where(
+            Notification.user_id == reviewer.id
+        )
+    )
+    assert reviewer_notification_count == 0
 
 
 async def test_review_workspace_contract_blocks_critical_then_approves(
@@ -1163,3 +1259,126 @@ async def test_review_scope_rejects_incompatible_filters(
 
     assert archive_with_responsibility.status_code == 422
     assert open_with_terminal_kind.status_code == 422
+
+
+async def test_reviewer_close_notifies_the_author_while_self_withdraw_stays_silent(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    """The operator decides whether a closure is worth a notification.
+
+    Both paths end the submission with ``ReviewDecision.CANCELED``; the only
+    difference is who acted, so both are exercised here side by side.
+    """
+    author = await create_test_user(
+        db_session,
+        "closure_notice_author",
+        "closure-notice-author@example.com",
+    )
+    reviewer = await create_test_user(
+        db_session,
+        "closure_notice_reviewer",
+        "closure-notice-reviewer@example.com",
+    )
+    await grant_permission(db_session, reviewer, "plugin:review")
+    author_token = await login(client, author.username)
+    reviewer_token = await login(client, reviewer.username)
+
+    reviewer_closed = await create_submitted_review(
+        client,
+        author_token,
+        slug="closure-notice-reviewer",
+    )
+    author_withdrawn = await create_submitted_review(
+        client,
+        author_token,
+        slug="closure-notice-author",
+    )
+    case_ids: dict[int, int] = {}
+    for submission in (reviewer_closed, author_withdrawn):
+        started = await client.post(
+            f"/api/v1/admin/review/submissions/{submission['id']}/start",
+            headers=auth(reviewer_token),
+            json={"note": "开始审核"},
+        )
+        assert started.status_code == 200
+        case_ids[submission["id"]] = started.json()["current_review_case_id"]
+
+    # Reviewer path: close_case -> _close_case -> CANCELED -> concluded().
+    closed = await client.post(
+        f"/api/v1/admin/review/cases/{case_ids[reviewer_closed['id']]}/close",
+        headers=auth(reviewer_token),
+        json={"summary": "仓库已归档，本次投稿关闭。"},
+    )
+    assert closed.status_code == 200
+    assert closed.json()["status"] == "closed"
+    assert closed.json()["decision"] == "canceled"
+
+    # Author path: withdraw() claims the open case directly and never reaches
+    # concluded(), so the author's own closure produces no notification at all.
+    withdrawn = await client.post(
+        f"/api/v1/review/submissions/{author_withdrawn['id']}/withdraw",
+        headers=auth(author_token),
+        json={"note": "先撤回，等修好再投。"},
+    )
+    assert withdrawn.status_code == 200
+    assert withdrawn.json()["status"] == "closed"
+    assert withdrawn.json()["decision"] == "canceled"
+
+    async def author_notifications(submission_id: int) -> list[Notification]:
+        return list(
+            (
+                await db_session.execute(
+                    select(Notification)
+                    .where(
+                        Notification.user_id == author.id,
+                        Notification.dedupe_key.like(f"review:{submission_id}:%"),
+                    )
+                    .order_by(Notification.id)
+                )
+            ).scalars()
+        )
+
+    reviewer_closed_notifications = await author_notifications(reviewer_closed["id"])
+    author_withdrawn_notifications = await author_notifications(
+        author_withdrawn["id"]
+    )
+
+    # Reviewer closure: review_started plus exactly one closure notice.
+    assert len(reviewer_closed_notifications) == 2
+    closure_notice = reviewer_closed_notifications[-1]
+    assert closure_notice.title == "插件投稿已关闭"
+    assert closure_notice.title_key == "notifications.review_closed.title"
+    assert closure_notice.content_key == "notifications.review_closed.content"
+    assert closure_notice.type == "review_handoff"
+    assert closure_notice.target_url == (
+        f"/my/plugins?submission={reviewer_closed['id']}&section=overview"
+    )
+    assert closure_notice.dedupe_key == (
+        f"review:{reviewer_closed['id']}:closed:canceled"
+    )
+
+    # Author withdrawal: only the earlier review_started notice survives.
+    assert len(author_withdrawn_notifications) == 1
+    assert author_withdrawn_notifications[0].dedupe_key == (
+        f"review:{author_withdrawn['id']}:case:"
+        f"{case_ids[author_withdrawn['id']]}:started"
+    )
+    assert [
+        item
+        for item in author_withdrawn_notifications
+        if item.title_key == "notifications.review_closed.title"
+    ] == []
+
+    closure_notice_count = await db_session.scalar(
+        select(func.count(Notification.id)).where(
+            Notification.title_key == "notifications.review_closed.title"
+        )
+    )
+    assert closure_notice_count == 1
+    reviewer_notification_count = await db_session.scalar(
+        select(func.count(Notification.id)).where(
+            Notification.user_id == reviewer.id
+        )
+    )
+    assert reviewer_notification_count == 0

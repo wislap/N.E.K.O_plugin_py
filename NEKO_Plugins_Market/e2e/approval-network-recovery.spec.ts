@@ -248,7 +248,7 @@ test('an approval remains recoverable when the browser loses its successful resp
     await expect(reviewerPage.getByRole('heading', { name: pluginName })).toBeVisible();
     const approveButton = reviewerPage.getByRole('button', { name: '通过', exact: true });
     await expect(approveButton).toBeEnabled();
-    await reviewerPage.getByPlaceholder('审核结论摘要...').fill(
+    await reviewerPage.getByPlaceholder('审核结论摘要…').fill(
       'Approve once even when the browser cannot observe the committed response.',
     );
 
@@ -374,7 +374,7 @@ test('an approval remains recoverable when the browser loses its successful resp
 
     const authorNotifications = await apiJson<Notification[]>(page, 'GET', '/notifications');
     const reviewNotifications = authorNotifications.filter((notification) => (
-      notification.target_url === `/my/plugins?submission=${submitted.id}`
+      notification.target_url === `/my/plugins?submission=${submitted.id}&section=overview`
       && ['插件申请已开始审核', '插件申请已通过'].includes(notification.title)
     ));
     expect(reviewNotifications.map(({ title }) => title).sort()).toEqual([

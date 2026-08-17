@@ -367,7 +367,7 @@ test("a lost author-withdraw response converges after explicitly re-entering My 
   const pluginName = `Withdraw response recovery ${unique}`;
   const submitNote = "Submit before withdraw response-loss verification.";
   const startNote = "Open a real case before author withdraw response loss.";
-  const withdrawNote = "投稿者从申请工作台撤回";
+  const withdrawNote = "作者从投稿详情撤回";
   const expectedPayload = { note: withdrawNote };
   let draft: Submission | null = null;
   let reviewerContext: BrowserContext | null = null;
@@ -525,7 +525,7 @@ test("a lost author-withdraw response converges after explicitly re-entering My 
       );
       const relevant = notifications.filter(
         (item) =>
-          item.target_url === `/my/plugins?submission=${submitted.id}` &&
+          item.target_url === `/my/plugins?submission=${submitted.id}&section=overview` &&
           item.title === "插件申请已开始审核",
       );
       expect(relevant).toEqual([
@@ -560,7 +560,7 @@ test("a lost author-withdraw response converges after explicitly re-entering My 
         .getByRole("button", { name: "撤回", exact: true })
         .click();
       const confirmDialog = page.getByRole("alertdialog", {
-        name: "确认撤回这条申请？",
+        name: "确认撤回这条投稿？",
       });
       await expect(confirmDialog).toBeVisible();
 
@@ -669,7 +669,7 @@ test("a lost author-withdraw response converges after explicitly re-entering My 
       ).toHaveCount(0);
       await refreshedDialog
         .locator("aside nav")
-        .getByRole("button", { name: /^版本更新/ })
+        .getByRole("button", { name: /^历次稿件/ })
         .click();
       await expect(
         refreshedDialog.getByText("已撤回", { exact: true }),
@@ -679,7 +679,7 @@ test("a lost author-withdraw response converges after explicitly re-entering My 
         .getByRole("button", { name: /^活动记录/ })
         .click();
       await expect(
-        refreshedDialog.getByText("投稿者撤回申请", { exact: true }),
+        refreshedDialog.getByText("作者撤回投稿", { exact: true }),
       ).toHaveCount(1);
       assertLifecycleStable();
     });
@@ -823,7 +823,7 @@ test("a lost author-withdraw response converges after explicitly re-entering My 
       );
       const relevantNotifications = notifications.filter(
         (item) =>
-          item.target_url === `/my/plugins?submission=${submissionId}` &&
+          item.target_url === `/my/plugins?submission=${submissionId}&section=overview` &&
           item.title === "插件申请已开始审核",
       );
       expect(relevantNotifications).toEqual([
@@ -951,7 +951,7 @@ test("a lost author-withdraw response converges after explicitly re-entering My 
           type: "review_handoff",
           title: "插件申请已开始审核",
           content: "审核员已接手你的插件申请，可在申请详情中查看进度。",
-          target_url: `/my/plugins?submission=${submissionId}`,
+          target_url: `/my/plugins?submission=${submissionId}&section=overview`,
           dedupe_key: `review:${submissionId}:case:${caseId}:started`,
           is_read: 0,
           read_at: null,
@@ -1078,7 +1078,7 @@ test("a lost author-withdraw response converges after explicitly re-entering My 
         cleanupNotifications = (JSON.parse(body) as Notification[]).filter(
           (item) =>
             item.target_url ===
-              `/my/plugins?submission=${cleanupSubmissionId}` &&
+              `/my/plugins?submission=${cleanupSubmissionId}&section=overview` &&
             item.dismissed_at === null,
         );
       });

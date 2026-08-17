@@ -385,12 +385,12 @@ test('a lost Revision 2 response converges before the next review case starts', 
     await page.goto(`/#/my/plugins?submission=${submitted.id}`);
     const submissionDialog = page.getByRole('dialog', { name: pluginName });
     await expect(submissionDialog).toBeVisible();
-    await submissionDialog.locator('aside nav').getByRole('button', { name: /^版本更新/ }).click();
-    await submissionDialog.getByRole('button', { name: '提交新 Revision', exact: true }).click();
+    await submissionDialog.locator('aside nav').getByRole('button', { name: /^历次稿件/ }).click();
+    await submissionDialog.getByRole('button', { name: '提交新一稿', exact: true }).click();
     await submissionDialog.getByLabel('修复说明').fill(
       'Metadata-only Revision 2 must remain canonical after a lost browser response.',
     );
-    await submissionDialog.getByText('同时更新简介或开源协议').click();
+    await submissionDialog.getByText('同时更新简介或开源许可').click();
     await submissionDialog.getByLabel('插件简介').fill(revisionDescription);
 
     revisionPath = `/api/v1/review/submissions/${submitted.id}/revision`;
@@ -436,7 +436,7 @@ test('a lost Revision 2 response converges before the next review case starts', 
       predicate: isRevisionPost,
     });
     const revisionButton = submissionDialog.getByRole('button', {
-      name: '确认提交新 Revision',
+      name: '确认提交新一稿',
       exact: true,
     });
     await revisionButton.click();
@@ -457,7 +457,9 @@ test('a lost Revision 2 response converges before the next review case starts', 
     });
     const revision2Id = committedRevision.current_snapshot_id as number;
     expect(revision2Id).not.toBe(revision1Id);
-    await expect(submissionDialog.getByText(/Failed to fetch|fetch failed/i)).toBeVisible();
+    await expect(submissionDialog.getByText(
+      '没有收到提交结果。新一稿可能已经提交，请刷新确认；如果仍是旧稿，再重试。',
+    )).toBeVisible();
     await expect(revisionButton).toBeEnabled();
 
     const retryResponsePromise = page.waitForResponse((response) => (
@@ -472,7 +474,7 @@ test('a lost Revision 2 response converges before the next review case starts', 
     });
     await retryResponse.finished();
     await expect(submissionDialog.getByRole('heading', {
-      name: 'Revision 2 · 当前审核版本',
+      name: '第 2 稿 · 正在审核',
       exact: true,
     })).toBeVisible();
 
@@ -639,7 +641,7 @@ test('a lost Revision 2 response converges before the next review case starts', 
 
     const notifications = await apiJson<Notification[]>(page, 'GET', '/notifications');
     const relevantNotifications = notifications.filter(({ target_url: targetUrl, title }) => (
-      targetUrl === `/my/plugins?submission=${submitted.id}`
+      targetUrl === `/my/plugins?submission=${submitted.id}&section=overview`
       && title === '插件申请已开始审核'
     ));
     expect(relevantNotifications).toHaveLength(2);
@@ -649,10 +651,10 @@ test('a lost Revision 2 response converges before the next review case starts', 
     await expect(page.getByRole('dialog', { name: pluginName })).toBeVisible();
     await page.getByRole('dialog', { name: pluginName })
       .locator('aside nav')
-      .getByRole('button', { name: /^版本更新/ })
+      .getByRole('button', { name: /^历次稿件/ })
       .click();
     await expect(page.getByRole('dialog', { name: pluginName }).getByRole('heading', {
-      name: 'Revision 2 · 当前审核版本',
+      name: '第 2 稿 · 正在审核',
       exact: true,
     })).toBeVisible();
 
@@ -702,13 +704,13 @@ test('a lost Revision 2 response converges before the next review case starts', 
       {
         id: expect.any(Number),
         title: '插件申请已开始审核',
-        target_url: `/my/plugins?submission=${submitted.id}`,
+        target_url: `/my/plugins?submission=${submitted.id}&section=overview`,
         dedupe_key: `review:${submitted.id}:case:${firstCaseId}:started`,
       },
       {
         id: expect.any(Number),
         title: '插件申请已开始审核',
-        target_url: `/my/plugins?submission=${submitted.id}`,
+        target_url: `/my/plugins?submission=${submitted.id}&section=overview`,
         dedupe_key: `review:${submitted.id}:case:${secondCaseId}:started`,
       },
     ]);

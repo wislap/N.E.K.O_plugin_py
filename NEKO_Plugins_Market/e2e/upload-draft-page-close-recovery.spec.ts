@@ -137,7 +137,7 @@ function readPersistedLifecycle(submissionId: number) {
           ORDER BY id
         `).all(
           submissions[0].author_id,
-          `/my/plugins?submission=${submissionId}`,
+          `/my/plugins?submission=${submissionId}&section=overview`,
           `review:${submissionId}:%`,
         ) as Array<{ id: number }>
       : [];
@@ -236,7 +236,7 @@ test('a draft survives its page closing before submit reaches Market and remains
     response.request().method() === 'POST'
     && new URL(response.url()).pathname === draftPath
   ));
-  await page.getByRole('button', { name: '提交审核申请' }).click();
+  await page.getByRole('button', { name: '提交投稿' }).click();
   const [draftResponse] = await Promise.all([
     draftResponsePromise,
     blockedSubmitPromise,
@@ -314,7 +314,7 @@ test('a draft survives its page closing before submit reaches Market and remains
   await context.unroute('**/api/v1/review/submissions/*/submit');
   const recoveryPage = await context.newPage();
   await recoveryPage.goto('/#/upload');
-  await expect(recoveryPage.getByRole('heading', { name: '提交插件申请' })).toBeVisible();
+  await expect(recoveryPage.getByRole('heading', { name: '提交插件投稿' })).toBeVisible();
   await fillUpload(recoveryPage, pluginName, false);
 
   let recoveryDraftRequests = 0;
@@ -329,7 +329,7 @@ test('a draft survives its page closing before submit reaches Market and remains
     response.request().method() === 'POST'
     && new URL(response.url()).pathname === draftPath
   ));
-  await recoveryPage.getByRole('button', { name: '提交审核申请' }).click();
+  await recoveryPage.getByRole('button', { name: '提交投稿' }).click();
   const conflictResponse = await conflictResponsePromise;
   const conflictBody = await conflictResponse.text();
   expect(conflictResponse.status(), conflictBody).toBe(409);
@@ -339,9 +339,9 @@ test('a draft survives its page closing before submit reaches Market and remains
       submission_id: draft.id,
     },
   });
-  const recoveryLink = recoveryPage.getByRole('link', { name: '打开已有申请并提交更新' });
+  const recoveryLink = recoveryPage.getByRole('link', { name: '打开已有投稿并提交更新' });
   await expect(recoveryLink).toBeVisible();
-  await expect(recoveryPage.getByRole('button', { name: '提交审核申请' })).toBeEnabled();
+  await expect(recoveryPage.getByRole('button', { name: '提交投稿' })).toBeEnabled();
 
   await new Promise((resolve) => setTimeout(resolve, 750));
   expect(recoveryDraftRequests).toBe(1);
@@ -382,15 +382,15 @@ test('a draft survives its page closing before submit reaches Market and remains
   await expect(recoveryPage).toHaveURL(new RegExp(`#/my/plugins\\?submission=${draft.id}$`));
   const detailDialog = recoveryPage.getByRole('dialog', { name: pluginName });
   await expect(detailDialog).toBeVisible();
-  await expect(detailDialog.getByText(`申请 #${draft.id} · Revision 1`)).toBeVisible();
+  await expect(detailDialog.getByText(`投稿 #${draft.id} · 第 1 稿`)).toBeVisible();
   await expect(detailDialog.getByText('草稿', { exact: true })).toBeVisible();
 
   const continueDraftAction = detailDialog.getByRole('button', {
-    name: /^(继续提交草稿|提交当前草稿|提交审核申请)$/,
+    name: /^(继续提交草稿|提交当前草稿|提交投稿)$/,
   });
   if (await continueDraftAction.count() === 0) {
-    await detailDialog.locator('aside nav').getByRole('button', { name: /^版本更新/ }).click();
-    await expect(detailDialog.getByRole('button', { name: '提交新 Revision' })).toBeVisible();
+    await detailDialog.locator('aside nav').getByRole('button', { name: /^历次稿件/ }).click();
+    await expect(detailDialog.getByRole('button', { name: '提交新一稿' })).toBeVisible();
   }
   await expect(continueDraftAction).toHaveCount(1);
 

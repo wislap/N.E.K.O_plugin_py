@@ -297,7 +297,7 @@ test('two tabs submitting the same repository converge on one recoverable applic
   await loginThroughOry(page, alice, '/upload');
   const secondPage = await page.context().newPage();
   await secondPage.goto('/#/upload');
-  await expect(secondPage.getByRole('heading', { name: '提交插件申请' })).toBeVisible();
+  await expect(secondPage.getByRole('heading', { name: '提交插件投稿' })).toBeVisible();
 
   const [firstPreview, secondPreview] = await Promise.all([
     fillUpload(page, pluginName, description),
@@ -328,8 +328,8 @@ test('two tabs submitting the same repository converge on one recoverable applic
   await context.route(draftRoutePattern, holdDraftUntilBothArrive);
   try {
     const submitButtons = [
-      page.getByRole('button', { name: '提交审核申请' }),
-      secondPage.getByRole('button', { name: '提交审核申请' }),
+      page.getByRole('button', { name: '提交投稿' }),
+      secondPage.getByRole('button', { name: '提交投稿' }),
     ];
     const clicks = submitButtons.map((button) => button.click());
     await expect.poll(
@@ -393,19 +393,19 @@ test('two tabs submitting the same repository converge on one recoverable applic
     await expect(winnerPage).toHaveURL(new RegExp(`#/my/plugins\\?submission=${submitted.id}$`));
     const winnerDialog = winnerPage.getByRole('dialog', { name: pluginName });
     await expect(winnerDialog).toBeVisible();
-    await expect(winnerDialog.getByText(`申请 #${submitted.id} · Revision 1`)).toBeVisible();
+    await expect(winnerDialog.getByText(`投稿 #${submitted.id} · 第 1 稿`)).toBeVisible();
 
-    const recoveryLink = conflictPage.getByRole('link', { name: '打开已有申请并提交更新' });
+    const recoveryLink = conflictPage.getByRole('link', { name: '打开已有投稿并提交更新' });
     await expect(recoveryLink).toBeVisible();
     await expect(submitButtons[conflictIndex]).toBeEnabled();
-    await expect(submitButtons[conflictIndex]).toHaveText(/提交审核申请/);
+    await expect(submitButtons[conflictIndex]).toHaveText(/提交投稿/);
     expect(monitors[conflictIndex].submitResponses).toHaveLength(0);
 
     await recoveryLink.click();
     await expect(conflictPage).toHaveURL(new RegExp(`#/my/plugins\\?submission=${submitted.id}$`));
     const recoveredDialog = conflictPage.getByRole('dialog', { name: pluginName });
     await expect(recoveredDialog).toBeVisible();
-    await expect(recoveredDialog.getByText(`申请 #${submitted.id} · Revision 1`)).toBeVisible();
+    await expect(recoveredDialog.getByText(`投稿 #${submitted.id} · 第 1 稿`)).toBeVisible();
 
     const mine = await apiJson<Paginated<Submission>>(
       conflictPage,

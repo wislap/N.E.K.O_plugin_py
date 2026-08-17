@@ -174,7 +174,9 @@ async def test_review_notification_remains_one_durable_audit_row_under_concurren
     notification = notifications[0]
     assert notification["type"] == "review_handoff"
     assert notification["title"] == "插件申请已开始审核"
-    assert notification["target_url"] == f"/my/plugins?submission={submitted['id']}"
+    assert notification["target_url"] == (
+        f"/my/plugins?submission={submitted['id']}&section=overview"
+    )
     assert notification["is_read"] is False
     notification_id = notification["id"]
 
@@ -228,7 +230,7 @@ async def test_review_notification_remains_one_durable_audit_row_under_concurren
                 assert visible[0]["type"] == "review_handoff"
                 assert visible[0]["title"] == "插件申请已开始审核"
                 assert visible[0]["target_url"] == (
-                    f"/my/plugins?submission={submitted['id']}"
+                    f"/my/plugins?submission={submitted['id']}&section=overview"
                 )
                 assert isinstance(visible[0]["is_read"], bool)
         elif operation == "unread":

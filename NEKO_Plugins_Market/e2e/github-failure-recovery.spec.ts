@@ -204,7 +204,7 @@ async function expectFailedPreviewThenSingleSuccessfulSubmission(
   expect((await recoveredPreview).status()).toBe(200);
   await expect(page.getByText('仓库信息已读取')).toBeVisible();
 
-  await page.getByRole('button', { name: '提交审核申请' }).click();
+  await page.getByRole('button', { name: '提交投稿' }).click();
   await expect(page).toHaveURL(/#\/my\/plugins\?submission=\d+$/);
 
   const persisted = await mineForRepository(page, repositoryName);

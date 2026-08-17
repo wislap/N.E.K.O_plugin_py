@@ -710,7 +710,7 @@ def _assert_start_then_withdraw(
     )
     assert state.notifications[0][1] == state.author_id
     assert state.notifications[0][6:] == (
-        f"/my/plugins?submission={fixture.submission_id}",
+        f"/my/plugins?submission={fixture.submission_id}&section=overview",
         False,
         state.notifications[0][8],
         None,
@@ -764,7 +764,7 @@ def _assert_start_only(
         "插件申请已开始审核",
         "审核员已接手你的插件申请，可在申请详情中查看进度。",
         f"review:{fixture.submission_id}:case:{case_id}:started",
-        f"/my/plugins?submission={fixture.submission_id}",
+        f"/my/plugins?submission={fixture.submission_id}&section=overview",
         False,
     )
     assert state.jobs == ()
@@ -973,7 +973,7 @@ def _is_exact_issue_73(
             "插件申请已开始审核",
             "审核员已接手你的插件申请，可在申请详情中查看进度。",
             f"review:{fixture.submission_id}:case:{case_id}:started",
-            f"/my/plugins?submission={fixture.submission_id}",
+            f"/my/plugins?submission={fixture.submission_id}&section=overview",
             False,
         )
         and notification[8] is not None

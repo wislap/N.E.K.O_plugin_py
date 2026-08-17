@@ -214,7 +214,7 @@ test('submission detail stays within narrow viewports and restores opener focus'
   }
 
   await page.setViewportSize({ width: 320, height: 900 });
-  for (const section of ['概览', '自动检查 -', '审核意见 0', '审核沟通', '版本更新 1', '活动记录 0']) {
+  for (const section of ['概览', '自动检查 -', '审核意见 0', '审核沟通', '历次稿件 1', '活动记录 0']) {
     const sectionButton = detailDialog.getByRole('button', { name: section, exact: true });
     await sectionButton.click();
     await expect(sectionButton).toBeFocused();
@@ -234,7 +234,7 @@ test('author review conversation uses the shared message composer inside submiss
 
   const detailDialog = page.getByRole('dialog');
   await detailDialog.getByRole('button', { name: '审核沟通', exact: true }).click();
-  await expect(detailDialog.getByText('仅插件作者和审核人员可见')).toBeVisible();
+  await expect(detailDialog.getByText('仅插件作者和审核员可见')).toBeVisible();
   await detailDialog.getByLabel('留言内容').fill('我已经补充了安装步骤，请帮忙确认。');
   await detailDialog.getByRole('button', { name: '发送留言' }).click();
   await expect(detailDialog.getByText('我已经补充了安装步骤，请帮忙确认。')).toBeVisible();
@@ -257,7 +257,7 @@ test('terminal submission keeps review conversation visible but read only', asyn
 
   const detailDialog = page.getByRole('dialog');
   await detailDialog.getByRole('button', { name: '审核沟通', exact: true }).click();
-  await expect(detailDialog.getByText('该申请已经结束，历史沟通仅供查看。')).toBeVisible();
+  await expect(detailDialog.getByText('这次投稿已经结束，历史沟通仅供查看。')).toBeVisible();
   await expect(detailDialog.getByLabel('留言内容')).toHaveCount(0);
 });
 
@@ -279,7 +279,7 @@ test('withdrawing while review conversation is open refreshes it to read only', 
   await detailDialog.getByRole('button', { name: '撤回', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '确认撤回' }).click();
 
-  await expect(detailDialog.getByText('该申请已经结束，历史沟通仅供查看。')).toBeVisible();
+  await expect(detailDialog.getByText('这次投稿已经结束，历史沟通仅供查看。')).toBeVisible();
   await expect(detailDialog.getByLabel('留言内容')).toHaveCount(0);
 });
 

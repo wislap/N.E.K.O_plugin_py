@@ -304,7 +304,7 @@ test('Ory login persists a plugin upload for both author and reviewer', async ({
       response.request().method() === 'POST'
       && /\/api\/v1\/review\/submissions\/\d+\/submit$/.test(new URL(response.url()).pathname),
     );
-    await page.getByRole('button', { name: '提交审核申请' }).click();
+    await page.getByRole('button', { name: '提交投稿' }).click();
 
     const draftResponse = await draftResponsePromise;
     expect(draftResponse.status()).toBe(201);
@@ -361,14 +361,14 @@ test('Ory login persists a plugin upload for both author and reviewer', async ({
     await expect(page).toHaveURL(new RegExp(`/my/plugins\\?submission=${submitted.id}$`));
     const detailDialog = page.getByRole('dialog', { name: pluginName });
     await expect(detailDialog).toBeVisible();
-    await expect(detailDialog.getByText(`申请 #${submitted.id} · Revision 1`)).toBeVisible();
+    await expect(detailDialog.getByText(`投稿 #${submitted.id} · 第 1 稿`)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(detailDialog).toBeHidden();
-    await expect(page.getByRole('heading', { name: '我的插件申请' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '我的插件投稿' })).toBeVisible();
     const authorCard = page.locator('article').filter({ hasText: pluginName });
     await expect(authorCard).toHaveCount(1);
     await expect(authorCard.getByRole('heading', { name: pluginName })).toBeVisible();
-    await expect(authorCard.getByText(`申请 #${submitted.id}`)).toBeVisible();
+    await expect(authorCard.getByText(`投稿 #${submitted.id}`)).toBeVisible();
     await expect(authorCard.getByText('刚刚提交')).toBeVisible();
 
     const mine = await getMarketJson<Paginated<Submission>>(
@@ -454,7 +454,7 @@ test('Ory login persists a plugin upload for both author and reviewer', async ({
 
       await reviewerPage.goto(`/#/admin/review/workspace?submission=${submitted.id}`);
       await expect(reviewerPage.getByRole('heading', { name: '审核工作区' })).toBeVisible();
-      await reviewerPage.getByPlaceholder('搜索插件、仓库...').fill(pluginName);
+      await reviewerPage.getByPlaceholder('搜索插件、仓库…').fill(pluginName);
       const queueItem = reviewerPage.locator('aside').locator('button').filter({ hasText: pluginName });
       await expect(queueItem).toHaveCount(1);
       await queueItem.click();

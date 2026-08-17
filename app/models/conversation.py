@@ -25,6 +25,7 @@ class ConversationKind(str, enum.Enum):
     PLUGIN_ISSUE = "plugin_issue"
     SUBMISSION_REVIEW = "submission_review"
     PLUGIN_COMMENTS = "plugin_comments"
+    REVIEW_FINDING = "review_finding"
 
 
 class PluginIssueState(str, enum.Enum):
@@ -74,6 +75,11 @@ class Conversation(Base):
     )
     plugin_comments = relationship(
         "PluginCommentThread",
+        back_populates="conversation",
+        uselist=False,
+    )
+    review_finding = relationship(
+        "ReviewFindingConversation",
         back_populates="conversation",
         uselist=False,
     )
@@ -211,6 +217,41 @@ class SubmissionReviewConversation(Base):
     conversation = relationship(
         "Conversation",
         back_populates="submission_review",
+        cascade="all, delete-orphan",
+        single_parent=True,
+    )
+
+
+class ReviewFindingConversation(Base):
+    """Lazily created link between a review finding and its conversation.
+
+    Mirrors ``SubmissionReviewConversation``: most findings never grow a thread,
+    so the row only appears the first time somebody speaks. ``plugin_review_comments``
+    keeps no ``conversation_id`` column.
+    """
+
+    __tablename__ = "review_finding_conversations"
+
+    id = Column(Integer, primary_key=True)
+    comment_id = Column(
+        Integer,
+        ForeignKey("plugin_review_comments.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    conversation_id = Column(
+        Integer,
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+
+    comment = relationship("PluginReviewComment")
+    conversation = relationship(
+        "Conversation",
+        back_populates="review_finding",
         cascade="all, delete-orphan",
         single_parent=True,
     )

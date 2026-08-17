@@ -20,6 +20,9 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: 'http://127.0.0.1:5173',
+    // Browser-facing E2E locators deliberately assert the zh-CN product copy.
+    // Pin the context locale so the host Chrome locale cannot change the UI.
+    locale: 'zh-CN',
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure'
   },

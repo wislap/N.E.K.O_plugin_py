@@ -783,7 +783,9 @@ async def test_verification_contract_failure_informs_author_and_assigned_reviewe
         "当前自动检查方式不能用于插件审核。管理员会协助处理；"
         "你暂时不用修改代码或重复提交。"
     )
-    assert author_notification.target_url == f"/my/plugins?submission={submission_id}"
+    assert author_notification.target_url == (
+        f"/my/plugins?submission={submission_id}&section=checks"
+    )
     assert reviewer_notification is not None
     assert reviewer_notification.content == (
         "你负责的投稿出现了自动检查配置或证据问题，请在审核工作区查看。"

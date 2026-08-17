@@ -378,7 +378,7 @@ test('author submission can be legally approved, published, and downloaded publi
 
     await page.goto(`/#/my/plugins?submission=${submitted.id}`);
     await expect(page.getByRole('dialog', { name: pluginName })).toBeVisible();
-    await expect(page.getByText(`申请 #${submitted.id} · Revision 1`)).toBeVisible();
+    await expect(page.getByText(`投稿 #${submitted.id} · 第 1 稿`)).toBeVisible();
 
     await ensurePluginAdminReviewer(
       browser,

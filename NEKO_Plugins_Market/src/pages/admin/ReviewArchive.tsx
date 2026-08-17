@@ -1,7 +1,8 @@
 import { copy, currentLocale } from "../../i18n/index.js";
 import { formatDateTime } from "../../i18n/format.js";
 import { useMemo, useState } from "react";
-import { Archive, CheckCircle2, CircleSlash, ExternalLink } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Archive, CheckCircle2, CircleSlash, ExternalLink, Eye } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -141,14 +142,22 @@ export default function ReviewArchive() {
                 <span>{terminal.description}</span>
                 <span>{copy("admin:auto.reviewArchive.unresolvedComments")} {item.review_counts.unresolved}</span>
                 <span>{copy("admin:auto.reviewArchive.closingTime")} {item.closed_at ? formatDateTime(item.closed_at, currentLocale()) : "-"}</span>
-                {snapshot?.repo_url && (
-                  <Button asChild variant="ghost" size="sm" className="ml-auto gap-2">
-                    <a href={snapshot.repo_url} target="_blank" rel="noreferrer">
-                      <ExternalLink className="h-4 w-4" />
-                      GitHub
-                    </a>
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  {snapshot?.repo_url && (
+                    <Button asChild variant="ghost" size="sm" className="gap-2">
+                      <a href={snapshot.repo_url} target="_blank" rel="noreferrer">
+                        <ExternalLink className="h-4 w-4" />
+                        GitHub
+                      </a>
+                    </Button>
+                  )}
+                  <Button asChild variant="outline" size="sm" className="gap-2">
+                    <Link to={`/admin/review/workspace?submission=${item.id}`}>
+                      <Eye className="h-4 w-4" />
+                      {copy("admin:auto.plugins.checkTheDetails")}
+                    </Link>
                   </Button>
-                )}
+                </div>
               </CardContent>
             </Card>
           );

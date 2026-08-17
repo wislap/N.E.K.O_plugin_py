@@ -415,7 +415,7 @@ async function cleanupRejectedFixture(args: {
   );
   const relevant = notifications.filter(
     (item) =>
-      item.target_url === `/my/plugins?submission=${submissionId}` &&
+      item.target_url === `/my/plugins?submission=${submissionId}&section=overview` &&
       item.dismissed_at === null,
   );
   for (const notification of relevant) {
@@ -639,7 +639,7 @@ test("a lost reviewer-reject response converges after explicit admin refresh", a
       });
       await expect(rejectButton).toBeEnabled();
       await reviewPage
-        .getByPlaceholder("审核结论摘要...")
+        .getByPlaceholder("审核结论摘要…")
         .fill(rejectionSummary);
 
       reviewPage.on("request", onRequest);
@@ -1000,7 +1000,7 @@ test("a lost reviewer-reject response converges after explicit admin refresh", a
         "/notifications?limit=100",
       );
       const relevant = notifications.filter(
-        (item) => item.target_url === `/my/plugins?submission=${submissionId}`,
+        (item) => item.target_url === `/my/plugins?submission=${submissionId}&section=overview`,
       );
       const startedDedupeKey =
         `review:${submissionId}:case:${reviewCaseId}:started`;
@@ -1038,7 +1038,7 @@ test("a lost reviewer-reject response converges after explicit admin refresh", a
           type: "review_handoff",
           title: "插件申请未通过",
           content: "审核已结束，请查看审核结论。",
-          target_url: `/my/plugins?submission=${submissionId}`,
+          target_url: `/my/plugins?submission=${submissionId}&section=overview`,
           is_read: false,
           read_at: null,
           dismissed_at: null,
@@ -1048,7 +1048,7 @@ test("a lost reviewer-reject response converges after explicit admin refresh", a
           type: "review_handoff",
           title: "插件申请已开始审核",
           content: "审核员已接手你的插件申请，可在申请详情中查看进度。",
-          target_url: `/my/plugins?submission=${submissionId}`,
+          target_url: `/my/plugins?submission=${submissionId}&section=overview`,
           is_read: false,
           read_at: null,
           dismissed_at: null,
@@ -1063,7 +1063,7 @@ test("a lost reviewer-reject response converges after explicit admin refresh", a
       ).toBeVisible();
       const revisionsEntry = authorDialog
         .locator("aside nav")
-        .getByRole("button", { name: /^版本更新/ });
+        .getByRole("button", { name: /^历次稿件/ });
       await expect(revisionsEntry).toBeVisible();
       await revisionsEntry.click();
       await expect(authorDialog.getByText(rejectionSummary)).toBeVisible();
@@ -1149,7 +1149,7 @@ test("a lost reviewer-reject response converges after explicit admin refresh", a
           type: "review_handoff",
           title: "插件申请已开始审核",
           content: "审核员已接手你的插件申请，可在申请详情中查看进度。",
-          target_url: `/my/plugins?submission=${submissionId}`,
+          target_url: `/my/plugins?submission=${submissionId}&section=overview`,
           dedupe_key: startedDedupeKey,
           is_read: 0,
           read_at: null,
@@ -1160,7 +1160,7 @@ test("a lost reviewer-reject response converges after explicit admin refresh", a
           type: "review_handoff",
           title: "插件申请未通过",
           content: "审核已结束，请查看审核结论。",
-          target_url: `/my/plugins?submission=${submissionId}`,
+          target_url: `/my/plugins?submission=${submissionId}&section=overview`,
           dedupe_key: rejectedDedupeKey,
           is_read: 0,
           read_at: null,

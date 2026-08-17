@@ -11,9 +11,9 @@
   "auto": {
     "installButton": {
       "installationFailed": "安装失败",
-      "preparing": "正在准备...",
+      "preparing": "正在准备…",
       "installed": "✓ 已安装",
-      "underDetection": "检测中...",
+      "underDetection": "检测中…",
       "installIntoNeko": "安装到 N.E.K.O",
       "notPairedWillTryToInstallUsingUri": "未配对，将尝试 URI Scheme 方式安装",
       "clientNotDetectedWillAttemptToEvokeOr": "客户端未检测到，将尝试唤起或下载",
@@ -41,7 +41,7 @@
       "plugIns": "个插件"
     },
     "nekoBridge": {
-      "nekoClientNotDetectedDoYouWantTo": "未检测到 N.E.K.O 客户端。\n是否直接下载插件包文件？"
+      "nekoClientNotDetectedDoYouWantTo": "未检测到 N.E.K.O 客户端。是否直接下载插件包文件？"
     },
     "utils": {
       "just": "刚刚",
@@ -79,7 +79,7 @@
       "totalDownloads": "总下载",
       "totalLikes": "总点赞",
       "personalWebsite": "个人网站",
-      "loading": "加载中…",
+      "loading": "正在加载…",
       "loadMore": "加载更多"
     },
     "logoutComplete": {
@@ -103,12 +103,10 @@
       "downloadCountRecordFailed": "下载计数记录失败",
       "theDownloadCannotBeStartedAtTheMoment": "暂时无法开始下载，请稍后重试。",
       "installationRecordSynchronizationFailed": "安装记录同步失败",
-      "commentSubmitted": "评论已提交",
-      "commentSubmissionFailed": "评论提交失败",
       "failedToLike": "点赞失败",
       "failedToCancelLike": "取消点赞失败",
       "theOperationFailedPleaseTryAgainLater": "操作失败，请稍后重试。",
-      "loadingPluginDetails": "正在加载插件详情...",
+      "loadingPluginDetails": "正在加载插件详情…",
       "pluginNotFound": "插件未找到",
       "thePluginDoesNotExistOrHasBeen": "该插件不存在或已被删除",
       "notYetReleasedVersion": "尚未发布版本",
@@ -116,19 +114,19 @@
       "like": "点赞",
       "downloads": "次下载",
       "liked": "已点赞",
-      "installing": "正在安装...",
+      "installing": "正在安装…",
       "pluginInstalledToNeko": "插件已安装到 N.E.K.O",
       "thereIsCurrentlyNoVerifiedInstallationPackageVersion": "暂无可验证的安装包版本，请前往源码页查看。",
-      "installing2": "安装中...",
+      "installing2": "安装中…",
       "thereIsCurrentlyNoInstallationVersion": "暂无可安装版本",
-      "recording": "正在记录...",
+      "recording": "正在记录…",
       "installPlugin": "安装插件",
       "nekoClientConnected": "N.E.K.O 客户端已连接",
       "nekoNotDetectedInstallationPackageWillBeDownloaded": "N.E.K.O 未检测到（将下载安装包）",
       "viewSourceCode": "查看源码",
       "version": "版本",
       "rating": "评级",
-      "comment": "评论 (",
+      "comment": "评论",
       "aiIntelligentRating": "AI 智能评级",
       "basedOnCodeAnalysisAndFunctionalEvaluation": "基于代码分析和功能评估",
       "ratingTime": "评级时间:",
@@ -218,17 +216,25 @@
     },
     "reviewConversation": {
       "title": "审核沟通",
-      "description": "仅插件作者和审核人员可见。这里用于补充说明和确认信息，不替代需要解决的正式审核意见。",
+      "description": "这里聊不针对某一条审核意见的事，比如这次投稿的整体情况或者流程上的疑问，仅插件作者和审核员可见。要就某一条审核意见往复，请到那条意见的讨论里发言。",
       "loadFailed": "审核沟通加载失败",
       "sendFailed": "留言发送失败",
       "empty": "暂时还没有沟通留言。",
-      "readOnly": "该申请已经结束，历史沟通仅供查看。"
+      "readOnly": "这次投稿已经结束，历史沟通仅供查看。"
+    },
+    "reviewFindingConversation": {
+      "reviewerDescription": "就这一条审核意见与作者往复，只有你和作者能看到。",
+      "authorDescription": "就这一条审核意见与审核员往复，不需要先提交新一稿。",
+      "loadFailed": "这条意见的留言加载失败",
+      "sendFailed": "留言发送失败",
+      "empty": "还没有针对这条意见的留言。",
+      "readOnly": "这次投稿已经结束，这条意见的留言仅供查看。"
     },
     "plugins": {
       "pluginListLoadingFailed": "插件列表加载失败",
       "allPlugins": "所有插件",
       "common": "共",
-      "searchPlugins": "搜索插件...",
+      "searchPlugins": "搜索插件…",
       "all": "全部",
       "sortBy": "排序方式",
       "defaultSort": "默认排序",
@@ -237,7 +243,7 @@
       "latestReleases": "最新发布",
       "gridView": "网格视图",
       "listView": "列表视图",
-      "loadingPlugin": "正在加载插件...",
+      "loadingPlugin": "正在加载插件…",
       "noMatchingPluginFound": "没有找到匹配的插件",
       "previousPage": "上一页",
       "nextPage": "下一页"

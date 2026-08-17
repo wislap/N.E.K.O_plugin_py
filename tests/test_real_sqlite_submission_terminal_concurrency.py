@@ -175,7 +175,8 @@ async def test_concurrent_approve_and_reject_have_one_durable_terminal_winner(
         notification
         for notification in notification_response.json()
         if notification["title"] in {"插件申请已通过", "插件申请未通过"}
-        and notification["target_url"] == f"/my/plugins?submission={draft['id']}"
+        and notification["target_url"]
+        == f"/my/plugins?submission={draft['id']}&section=overview"
     ]
 
     terminal_events = [

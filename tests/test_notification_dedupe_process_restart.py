@@ -491,7 +491,9 @@ async def test_duplicate_review_event_is_deduplicated_across_process_restarts(
     assert notification["id"] == first_notification_id
     assert notification["type"] == "review_handoff"
     assert notification["title"] == "插件申请已开始审核"
-    assert notification["target_url"] == f"/my/plugins?submission={submitted['id']}"
+    assert notification["target_url"] == (
+        f"/my/plugins?submission={submitted['id']}&section=overview"
+    )
     assert notification["is_read"] is False
     assert unread.json() == {"count": 1}
 
@@ -516,7 +518,7 @@ async def test_duplicate_review_event_is_deduplicated_across_process_restarts(
             notification["id"],
             "review_handoff",
             "插件申请已开始审核",
-            f"/my/plugins?submission={submitted['id']}",
+            f"/my/plugins?submission={submitted['id']}&section=overview",
             expected_dedupe_key,
             0,
             None,

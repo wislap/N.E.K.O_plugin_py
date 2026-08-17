@@ -384,13 +384,13 @@ async def test_major_comment_crossed_with_approval_has_one_coherent_winner(
         assert len(event_types) == 5
         assert notification_titles[0] == "插件申请已开始审核"
         assert set(notification_titles[1:]) == {
-            "插件申请需要修改",
+            "插件投稿有新的审核意见",
             "插件申请已通过",
         }
         assert len(notification_titles) == 3
         assert {item.dedupe_key for item in notifications} == {
             f"review:{submission_id}:case:{case_id}:started",
-            f"review:{submission_id}:comment:{comments[0].id}:blocking",
+            f"review:{submission_id}:comment:{comments[0].id}:added",
             f"review:{submission_id}:case:{case_id}:approved",
         }
         assert workspace["overview"]["unresolved_feedback_count"] == 1
@@ -416,11 +416,11 @@ async def test_major_comment_crossed_with_approval_has_one_coherent_winner(
         ]
         assert notification_titles == [
             "插件申请已开始审核",
-            "插件申请需要修改",
+            "插件投稿有新的审核意见",
         ]
         assert [item.dedupe_key for item in notifications] == [
             f"review:{submission_id}:case:{case_id}:started",
-            f"review:{submission_id}:comment:{comments[0].id}:blocking",
+            f"review:{submission_id}:comment:{comments[0].id}:added",
         ]
         assert workspace["overview"]["unresolved_feedback_count"] == 1
         assert workspace["overview"]["current_feedback_action_count"] == 1

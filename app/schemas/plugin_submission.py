@@ -85,6 +85,7 @@ class UtcSubmissionResponse(BaseModel):
         "opened_at",
         "resolved_at",
         "last_meaningful_at",
+        "last_message_at",
         "started_at",
         "ended_at",
         check_fields=False,
@@ -324,6 +325,23 @@ class SubmissionSnapshot(UtcSubmissionResponse):
     created_at: datetime
 
 
+class ReviewFindingThreadSummary(UtcSubmissionResponse):
+    """Conversation summary for one review finding.
+
+    Shared by the reviewer read model (``ReviewComment``) and the author read
+    model (``SubmissionWorkspaceFeedbackItem``) so both sides see the same
+    shape. ``message_count`` mirrors ``Conversation.message_count``; it is never
+    recounted from ``conversation_messages``. A finding without a conversation
+    carries no summary at all (``thread`` is ``None``), because the link row is
+    created lazily on the first message.
+    """
+
+    conversation_id: int
+    message_count: int = Field(ge=0)
+    last_message_at: datetime | None = None
+    can_reply: bool
+
+
 class ReviewComment(UtcSubmissionResponse):
 
     id: int
@@ -338,6 +356,7 @@ class ReviewComment(UtcSubmissionResponse):
     resolved_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    thread: ReviewFindingThreadSummary | None = None
 
 
 class ReviewEvent(UtcSubmissionResponse):

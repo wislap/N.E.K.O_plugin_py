@@ -4,6 +4,7 @@ import type { ReviewTimelineItem } from "@/services/reviewTimeline";
 import type {
   ReviewComment,
   ReviewCommentPayload,
+  ReviewCommentUpdatePayload,
   ReviewApprovalGate,
   ReviewCheckMatrix,
   ReviewEvidenceCollection,
@@ -126,6 +127,13 @@ export function startReviewSubmission(submissionId: number, note?: string) {
 
 export function addReviewComment(caseId: number, payload: ReviewCommentPayload) {
   return post<ReviewComment>(`/admin/review/cases/${caseId}/comments`, payload);
+}
+
+export function updateReviewComment(commentId: number, payload: ReviewCommentUpdatePayload) {
+  return request<ReviewComment>(`/admin/review/comments/${commentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload)
+  });
 }
 
 export function resolveReviewComment(commentId: number) {

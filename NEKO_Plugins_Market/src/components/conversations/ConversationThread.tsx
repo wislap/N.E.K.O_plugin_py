@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Eye, EyeOff, MessageSquare } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -48,6 +48,7 @@ export function ConversationThread({
   onModerate,
   onLogin,
 }: ConversationThreadProps) {
+  const composerId = useId();
   const [body, setBody] = useState("");
   const [replyTo, setReplyTo] = useState<ConversationMessage | null>(null);
 
@@ -64,22 +65,22 @@ export function ConversationThread({
   };
 
   return (
-    <div className="space-y-4" aria-label={copy("catalog:auto.conversation.thread")}>
+    <div className="min-w-0 space-y-4" aria-label={copy("catalog:auto.conversation.thread")}>
       {messages.length === 0 && (
         <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           {emptyText ?? copy("catalog:auto.conversation.empty")}
         </div>
       )}
       {messages.map((message) => (
-        <article key={message.id} className="rounded-2xl border border-border bg-card p-5 text-card-foreground">
+        <article key={message.id} className="min-w-0 rounded-2xl border border-border bg-card p-5 text-card-foreground">
           <header className="mb-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <Avatar className="h-9 w-9">
                 <AvatarImage src={message.author.avatar_url ?? undefined} />
                 <AvatarFallback>{actorName(message).slice(0, 1).toUpperCase()}</AvatarFallback>
               </Avatar>
-              <div>
-                <p className="font-medium">{actorName(message)}</p>
+              <div className="min-w-0">
+                <p className="truncate font-medium">{actorName(message)}</p>
                 <p className="text-xs text-muted-foreground">{formatDate(message.created_at)}</p>
               </div>
             </div>
@@ -111,12 +112,12 @@ export function ConversationThread({
                   value1: message.reply_to.author.display_name || message.reply_to.author.username,
                 })}
               </p>
-              <p className="line-clamp-2">
+              <p className="line-clamp-2 break-words [overflow-wrap:anywhere]">
                 {message.reply_to.body ?? copy("catalog:auto.conversation.hidden")}
               </p>
             </div>
           )}
-          <p className={message.is_hidden ? "italic text-muted-foreground" : "whitespace-pre-wrap"}>
+          <p className={message.is_hidden ? "break-words italic text-muted-foreground [overflow-wrap:anywhere]" : "whitespace-pre-wrap break-words [overflow-wrap:anywhere]"}>
             {message.body ?? copy("catalog:auto.conversation.hidden")}
           </p>
         </article>
@@ -133,18 +134,18 @@ export function ConversationThread({
       {canReply ? (
         <div className="rounded-2xl border border-border bg-card p-5 text-card-foreground">
           {replyTo && (
-            <div className="mb-3 flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
-              <span>{copy("catalog:auto.conversation.replyingTo", { value1: actorName(replyTo) })}</span>
+            <div className="mb-3 flex min-w-0 items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{copy("catalog:auto.conversation.replyingTo", { value1: actorName(replyTo) })}</span>
               <Button size="sm" variant="ghost" onClick={() => setReplyTo(null)}>
                 {copy("catalog:auto.conversation.cancelReply")}
               </Button>
             </div>
           )}
-          <label htmlFor="conversation-message" className="mb-2 block text-sm font-medium">
+          <label htmlFor={composerId} className="mb-2 block text-sm font-medium">
             {messageLabel ?? copy("catalog:auto.conversation.message")}
           </label>
           <Textarea
-            id="conversation-message"
+            id={composerId}
             value={body}
             onChange={(event) => setBody(event.target.value)}
             maxLength={10_000}

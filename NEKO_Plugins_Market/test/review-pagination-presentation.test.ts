@@ -6,13 +6,13 @@ import { reviewPaginationPresentation } from "../src/admin/reviewPaginationPrese
 test("empty review collections do not claim page one of zero", () => {
   assert.deepEqual(reviewPaginationPresentation(
     { page: 1, total_pages: 0, total: 0 },
-    { fallbackPage: 1, fallbackTotal: 0, itemLabel: "个开放申请" },
+    { fallbackPage: 1, fallbackTotal: 0, itemLabel: "个开放投稿" },
   ), {
     page: 1,
     totalPages: 1,
     total: 0,
     hasMultiplePages: false,
-    summary: "共 0 个开放申请",
+    summary: "共 0 个开放投稿",
   });
 });
 

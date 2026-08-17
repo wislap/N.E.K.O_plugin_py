@@ -43,13 +43,13 @@ function ComparableCheck({ check }: { check: ReviewFindingCheckDiff }) {
         <span className="font-medium">{check.check_id}</span>
         <div className="flex flex-wrap gap-2 text-xs">
           <Badge variant="outline" className="border-red-500/30 text-red-300">
-            {copy("review:auto.reviewFindingDiffPanel.new")} {check.new_findings.length}
+            {copy("review:auto.reviewFindingDiffPanel.newValue", { value1: check.new_findings.length })}
           </Badge>
           <Badge variant="outline" className="border-amber-500/30 text-amber-300">
-            {copy("review:auto.reviewFindingDiffPanel.stillExists")} {check.persistent_findings.length}
+            {copy("review:auto.reviewFindingDiffPanel.stillPresentValue", { value1: check.persistent_findings.length })}
           </Badge>
           <Badge variant="outline" className="border-emerald-500/30 text-emerald-300">
-            {copy("review:auto.reviewFindingDiffPanel.resolved")} {check.resolved_findings.length}
+            {copy("review:auto.reviewFindingDiffPanel.resolvedValue", { value1: check.resolved_findings.length })}
           </Badge>
         </div>
       </div>
@@ -60,7 +60,7 @@ function ComparableCheck({ check }: { check: ReviewFindingCheckDiff }) {
       )}
       <details open={check.new_findings.length > 0}>
         <summary className="cursor-pointer text-sm font-medium text-red-300">
-          {copy("review:auto.reviewFindingDiffPanel.addANewQuestion")}{check.new_findings.length}）
+          {copy("review:auto.reviewFindingDiffPanel.newValue", { value1: check.new_findings.length })}
         </summary>
         <div className="mt-2">
           <FindingList findings={check.new_findings} emptyLabel={copy("review:auto.reviewFindingDiffPanel.thereAreNoNewQuestionsThisTime")} />
@@ -68,7 +68,7 @@ function ComparableCheck({ check }: { check: ReviewFindingCheckDiff }) {
       </details>
       <details open={check.persistent_findings.length > 0}>
         <summary className="cursor-pointer text-sm font-medium text-amber-300">
-          {copy("review:auto.reviewFindingDiffPanel.stillExists2")}{check.persistent_findings.length}）
+          {copy("review:auto.reviewFindingDiffPanel.stillPresentValue", { value1: check.persistent_findings.length })}
         </summary>
         <div className="mt-2">
           <FindingList findings={check.persistent_findings} emptyLabel={copy("review:auto.reviewFindingDiffPanel.theOldIssuesHaveAllBeenResolved")} />
@@ -76,7 +76,7 @@ function ComparableCheck({ check }: { check: ReviewFindingCheckDiff }) {
       </details>
       <details>
         <summary className="cursor-pointer text-sm font-medium text-emerald-300">
-          {copy("review:auto.reviewFindingDiffPanel.resolved2")}{check.resolved_findings.length}）
+          {copy("review:auto.reviewFindingDiffPanel.resolvedValue", { value1: check.resolved_findings.length })}
         </summary>
         <div className="mt-2">
           <FindingList findings={check.resolved_findings} emptyLabel={copy("review:auto.reviewFindingDiffPanel.thereAreNoResolvedIssuesYet")} />
@@ -114,7 +114,7 @@ export function ReviewFindingDiffPanel({
           {copy("review:auto.reviewFindingDiffPanel.revisionCheckForChanges")}
         </h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          Revision {diff.current_revision_number}
+          {copy("review:auto.reviewFindingDiffPanel.revisionValue", { value1: diff.current_revision_number })}
           {diff.previous_revision_number
             ? copy("review:auto.reviewFindingDiffPanel.compareRevisionValue", { value1: diff.previous_revision_number })
             : copy("review:auto.reviewFindingDiffPanel.firstInspection")}
@@ -142,7 +142,7 @@ export function ReviewFindingDiffPanel({
             {check.current_findings.length > 0 && (
               <details className="mt-3">
                 <summary className="cursor-pointer text-sm">
-                  {copy("review:auto.reviewFindingDiffPanel.viewCurrentIssues")}{check.current_findings.length}）
+                  {copy("review:auto.reviewFindingDiffPanel.viewCurrentIssuesValue", { value1: check.current_findings.length })}
                 </summary>
                 <div className="mt-2">
                   <FindingList findings={check.current_findings} emptyLabel="" />

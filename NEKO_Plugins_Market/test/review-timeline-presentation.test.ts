@@ -30,7 +30,7 @@ test("投稿者时间线把检查结论翻译为明确行动提示", () => {
     title: "历史 Ruff 检查未通过",
     description: "发现 26 项检查问题",
     actorLabel: "系统",
-    nextActorLabel: "下一步由投稿者处理",
+    nextActorLabel: "下一步由作者处理",
     tone: "danger",
   });
 });
@@ -73,7 +73,7 @@ test("流程结束事件不再提示投稿者继续等待", () => {
     outcome: null,
     finding_count: null,
   }));
-  assert.equal(presentation.title, "插件申请已通过");
+  assert.equal(presentation.title, "插件投稿已通过");
   assert.equal(presentation.nextActorLabel, "流程已结束");
   assert.equal(presentation.tone, "success");
 });

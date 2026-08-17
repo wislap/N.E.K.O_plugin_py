@@ -107,7 +107,7 @@ test('an expired access token refreshes once and replays an upload write without
   await page.getByRole('button', { name: '工具', exact: true }).click();
 
   await page.evaluate(() => localStorage.setItem('token', 'expired-access-token-for-refresh-e2e'));
-  await page.getByRole('button', { name: '提交审核申请' }).click();
+  await page.getByRole('button', { name: '提交投稿' }).click();
   await expect(page).toHaveURL(/#\/my\/plugins\?submission=\d+$/, { timeout: 60_000 });
 
   await expect.poll(() => refreshStatuses, {
@@ -277,7 +277,7 @@ test('a rejected refresh does not replay an upload write and returns the cleared
     localStorage.setItem('token', 'expired-access-token-for-rejected-refresh-e2e');
     localStorage.setItem('refreshToken', 'invalid-refresh-token-for-rejected-refresh-e2e');
   });
-  await page.getByRole('button', { name: '提交审核申请' }).click();
+  await page.getByRole('button', { name: '提交投稿' }).click();
 
   await expect.poll(() => refreshAttempts, {
     message: 'Hydra must definitively reject the invalid refresh credential once',

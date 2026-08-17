@@ -163,7 +163,7 @@ test('an upload remains recoverable when the browser loses the successful submit
     response.request().method() === 'POST'
     && new URL(response.url()).pathname === '/api/v1/review/submissions/drafts'
   ));
-  const submitButton = page.getByRole('button', { name: '提交审核申请' });
+  const submitButton = page.getByRole('button', { name: '提交投稿' });
   await submitButton.click();
 
   const [firstDraftResponse, committed] = await Promise.all([
@@ -182,7 +182,7 @@ test('an upload remains recoverable when the browser loses the successful submit
 
   await expect(page.locator('main form')).toContainText('Failed to fetch');
   await expect(submitButton).toBeEnabled();
-  await expect(submitButton).toHaveText(/提交审核申请/);
+  await expect(submitButton).toHaveText(/提交投稿/);
 
   await page.unroute('**/api/v1/review/submissions/*/submit');
   const retryDraftResponsePromise = page.waitForResponse((response) => (
@@ -200,7 +200,7 @@ test('an upload remains recoverable when the browser loses the successful submit
     },
   });
 
-  const recoveryLink = page.getByRole('link', { name: '打开已有申请并提交更新' });
+  const recoveryLink = page.getByRole('link', { name: '打开已有投稿并提交更新' });
   await expect(recoveryLink).toBeVisible();
   await page.waitForTimeout(500);
   expect(interceptedSubmitCount).toBe(1);
@@ -210,7 +210,7 @@ test('an upload remains recoverable when the browser loses the successful submit
   await expect(page).toHaveURL(new RegExp(`#/my/plugins\\?submission=${committed.id}$`));
   const detailDialog = page.getByRole('dialog', { name: pluginName });
   await expect(detailDialog).toBeVisible();
-  await expect(detailDialog.getByText(`申请 #${committed.id} · Revision 1`)).toBeVisible();
+  await expect(detailDialog.getByText(`投稿 #${committed.id} · 第 1 稿`)).toBeVisible();
 
   const mine = await apiJson<Paginated<Submission>>(
     page,

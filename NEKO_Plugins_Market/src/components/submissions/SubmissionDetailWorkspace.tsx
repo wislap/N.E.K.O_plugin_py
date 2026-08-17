@@ -49,6 +49,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ReviewFindingDiffPanel } from "@/components/review/ReviewFindingDiffPanel";
+import { ReviewFindingThreadPanel } from "@/components/review/ReviewFindingThreadPanel";
 import { VerificationDiagnosticGuide } from "@/components/review/VerificationDiagnosticGuide";
 import { SubmissionConversationPanel } from "@/components/conversations/SubmissionConversationPanel";
 import {
@@ -67,6 +68,11 @@ import {
   validateSubmissionRevisionDraft,
 } from "@/lib/submission-workspace-presentation";
 import {
+  reviewSeverityClass,
+  reviewSeverityLabel,
+  type ReviewSeverity,
+} from "@/lib/review-severity";
+import {
   formatReviewTimelineOccurredAt,
   presentReviewTimelineItem,
 } from "@/lib/review-timeline-presentation";
@@ -76,6 +82,7 @@ import {
   presentVerificationCheck,
   visibleAuthorReviewActions,
 } from "@/lib/submission-review-presentation";
+import { submissionWaitLabel } from "@/lib/submission-wait";
 import {
   submissionsApi,
   type PluginSubmission,
@@ -84,37 +91,46 @@ import {
   type SubmissionWorkspaceFeedbackItem,
 } from "@/services/submissions";
 
-type WorkspaceSection =
+export type WorkspaceSection =
   "overview" | "checks" | "feedback" | "messages" | "revisions" | "activity";
 
 interface SubmissionDetailWorkspaceProps {
   submissionId: number | null;
   fallbackSubmission?: PluginSubmission | null;
+  /**
+   * 通知深链带来的初始分区。缺省时沿用 `overview`；调用方负责校验取值合法性并
+   * 把非法取值回落成 `overview`，本组件不再二次校验。
+   */
+  initialSection?: WorkspaceSection;
+  /**
+   * 通知深链带来的初始选中意见（审核意见 id）。缺省或 `null` 表示不预选。
+   * 命中当前投稿时作为审核意见分区的初始选中项；落空时打开审核意见分区、保持
+   * 无选中并提示该意见不可访问。
+   */
+  initialFindingId?: number | null;
   onOpenChange: (open: boolean) => void;
   onSubmissionChanged: () => void;
 }
 
+/**
+ * 严重程度的标签与样式类改由 `@/lib/review-severity` 提供（R3.7）：同一条意见
+ * 在审核员侧与作者侧必须是同一个词。这里刻意保留「返回 record」的形态而不把调
+ * 用点改成直接调那两个函数——调用点一行不动，才好证明作者侧零可见变化。函数形
+ * 态同样保留：`copy()` 依赖运行时 locale，不能在模块作用域求值。
+ */
 function severityMeta(): Record<
   SubmissionWorkspaceFeedbackItem["severity"],
   { label: string; className: string }
 > {
+  const meta = (severity: ReviewSeverity) => ({
+    label: reviewSeverityLabel(severity),
+    className: reviewSeverityClass(severity),
+  });
   return {
-  critical: {
-    label: copy("submission:auto.submissionDetailWorkspace.mustBeRepaired"),
-    className: "border-rose-500/30 bg-rose-500/10 text-rose-300",
-  },
-  major: {
-    label: copy("submission:auto.submissionDetailWorkspace.importantQuestions"),
-    className: "border-amber-500/30 bg-amber-500/10 text-amber-200",
-  },
-  minor: {
-    label: copy("submission:auto.submissionDetailWorkspace.generalAdvice"),
-    className: "border-blue-500/30 bg-blue-500/10 text-blue-300",
-  },
-  nitpick: {
-    label: copy("submission:auto.submissionDetailWorkspace.detailedSuggestions"),
-    className: "border-slate-500/30 bg-slate-500/10 text-slate-300",
-  },
+    critical: meta("critical"),
+    major: meta("major"),
+    minor: meta("minor"),
+    nitpick: meta("nitpick"),
   };
 }
 
@@ -280,11 +296,40 @@ function WorkspaceFact({
 export function SubmissionDetailWorkspace({
   submissionId,
   fallbackSubmission,
+  initialSection,
+  initialFindingId,
   onOpenChange,
   onSubmissionChanged,
 }: SubmissionDetailWorkspaceProps) {
+  /**
+   * 深链意图：从 props 纯推导，只用于下面几个 state 的初值与挂载时的一次性
+   * 消费，不参与后续渲染。
+   */
+  const deepLinkIntent =
+    initialSection || initialFindingId != null
+      ? {
+          // 带 finding 参数就意味着要落到某条意见上，分区固定为审核意见——意见
+          // 不可访问时也停在这个分区（R11.10）。
+          section:
+            initialFindingId != null
+              ? ("feedback" as const)
+              : (initialSection ?? ("overview" as const)),
+          findingId: initialFindingId ?? null,
+        }
+      : null;
+  /**
+   * 只保留挂载那一刻的深链意图，并在打开投稿时一次性取走。之后无论父组件是否
+   * 继续传同样的 props，都不会再改分区或选中项，用户手动切分区、手动选意见的
+   * 结果不会被覆盖回去。
+   */
+  const deepLinkRef = useRef(deepLinkIntent);
   const [workspace, setWorkspace] = useState<SubmissionWorkspace | null>(null);
-  const [section, setSection] = useState<WorkspaceSection>("overview");
+  const [section, setSection] = useState<WorkspaceSection>(
+    deepLinkIntent?.section ?? "overview",
+  );
+  const [deepLinkFindingId, setDeepLinkFindingId] = useState<number | null>(
+    deepLinkIntent?.findingId ?? null,
+  );
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -331,11 +376,24 @@ export function SubmissionDetailWorkspace({
     }
     const timer = window.setTimeout(() => {
       setWorkspace(null);
-      setSection("overview");
+      // 打开投稿时取走深链意图，只用一次：换投稿或用户自己操作后一律回到默认。
+      const deepLink = deepLinkRef.current;
+      deepLinkRef.current = null;
+      setSection(deepLink?.section ?? "overview");
+      setDeepLinkFindingId(deepLink?.findingId ?? null);
       void loadWorkspace(submissionId);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadWorkspace, submissionId]);
+
+  /**
+   * 用户手动切分区：同时放弃深链的初始选中意见。否则离开审核意见分区再回来时，
+   * 该分区重新挂载会把选中项又覆盖成通知里的那一条。
+   */
+  const navigateToSection = useCallback((next: WorkspaceSection) => {
+    setDeepLinkFindingId(null);
+    setSection(next);
+  }, []);
 
   useEffect(() => {
     const activeItem = mobileNavRef.current?.querySelector<HTMLElement>(
@@ -604,8 +662,8 @@ export function SubmissionDetailWorkspace({
                   {snapshot?.plugin_name ?? copy("submission:auto.submissionDetailWorkspace.applicationDetails")}
                 </div>
                 <div className="mt-1 font-mono text-xs text-slate-500">
-                  {copy("submission:auto.submissionDetailWorkspace.apply")}{submissionId} · Revision{" "}
-                  {workspace?.overview.current_revision ?? "-"}
+                  {copy("submission:auto.submissionDetailWorkspace.apply")}{submissionId} ·{" "}
+                  {copy("submission:auto.submissionDetailWorkspace.revisionValue", { value1: workspace?.overview.current_revision ?? "-" })}
                 </div>
               </div>
               <nav className="space-y-1 p-3">
@@ -615,7 +673,7 @@ export function SubmissionDetailWorkspace({
                     <button
                       key={item.key}
                       type="button"
-                      onClick={() => setSection(item.key)}
+                      onClick={() => navigateToSection(item.key)}
                       className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60 ${section === item.key ? "bg-blue-400/10 text-blue-200" : "text-slate-400 hover:bg-slate-800/60 hover:text-white"}`}
                     >
                       <Icon className="h-4 w-4" />
@@ -647,7 +705,7 @@ export function SubmissionDetailWorkspace({
             </aside>
             <div className="flex min-w-0 flex-1 flex-col">
               <header className="border-b border-slate-800 bg-[#121220] px-5 py-3 pr-14">
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge
@@ -663,7 +721,7 @@ export function SubmissionDetailWorkspace({
                         variant="outline"
                         className="border-blue-400/20 text-blue-200"
                       >
-                        Revision {workspace?.overview.current_revision ?? "-"}
+                        {copy("submission:auto.submissionDetailWorkspace.revisionValue", { value1: workspace?.overview.current_revision ?? "-" })}
                       </Badge>
                     </div>
                     <h2 className="mt-2 break-words text-lg font-semibold text-white [overflow-wrap:anywhere]">
@@ -672,7 +730,7 @@ export function SubmissionDetailWorkspace({
                         copy("submission:auto.submissionDetailWorkspace.applicationDetails")}
                     </h2>
                   </div>
-                  <div className="flex max-w-full flex-wrap items-center gap-2">
+                  <div className="flex w-full max-w-full flex-wrap items-center gap-2 sm:w-auto">
                     {submission?.status === "draft" && (
                       <Button
                         size="sm"
@@ -741,7 +799,7 @@ export function SubmissionDetailWorkspace({
                       data-workspace-section={item.key}
                       size="sm"
                       variant={section === item.key ? "secondary" : "ghost"}
-                      onClick={() => setSection(item.key)}
+                      onClick={() => navigateToSection(item.key)}
                     >
                       {item.label}
                       {item.badge !== undefined && (
@@ -794,7 +852,7 @@ export function SubmissionDetailWorkspace({
                       <WorkspaceOverview
                         workspace={workspace}
                         progress={progress}
-                        onNavigate={setSection}
+                        onNavigate={navigateToSection}
                       />
                     )}
                     {section === "checks" && (
@@ -807,7 +865,12 @@ export function SubmissionDetailWorkspace({
                     {section === "feedback" && (
                       <WorkspaceFeedback
                         workspace={workspace}
-                        onSubmitRevision={() => setSection("revisions")}
+                        initialFindingId={deepLinkFindingId}
+                        onSubmitRevision={() => navigateToSection("revisions")}
+                        onThreadMessageSent={async () => {
+                          if (submissionId)
+                            await loadWorkspace(submissionId, true);
+                        }}
                       />
                     )}
                     {section === "messages" && submissionId && (
@@ -871,6 +934,19 @@ export function SubmissionDetailWorkspace({
   );
 }
 
+/**
+ * 定案时刻：优先取 `closed_at`，缺失或不可解析时回退到 `updated_at`，两者都不可用时
+ * 退回渲染时刻，避免把不可解析的时间算成 NaN 时长。
+ */
+function concludedAt(closedAt: string | null | undefined, updatedAt: string) {
+  for (const value of [closedAt, updatedAt]) {
+    if (!value) continue;
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  return new Date();
+}
+
 function WorkspaceOverview({
   workspace,
   progress,
@@ -880,7 +956,26 @@ function WorkspaceOverview({
   progress: ReturnType<typeof presentSubmissionReviewProgress> | null;
   onNavigate: (section: WorkspaceSection) => void;
 }) {
-  const snapshot = workspace.submission.current_snapshot;
+  const submission = workspace.submission;
+  const snapshot = submission.current_snapshot;
+  const isDraft = submission.status === "draft";
+  const isConcluded = submission.status === "closed";
+  /**
+   * 只有驳回才给重新提交入口：通过已经发布、撤回是作者自己关的、被新申请取代
+   * 已经有后继投稿，这三种终态给这个入口都是误导。
+   */
+  const isRejected = isConcluded && submission.decision === "rejected";
+  const waitStartedAt = submission.submitted_at ?? submission.created_at;
+  const waitLabel = isDraft
+    ? null
+    : isConcluded
+      ? copy("submission:auto.submissionDetailWorkspace.totalTimeFromSubmissionToConclusionValue", {
+        value1: submissionWaitLabel(
+          waitStartedAt,
+          concludedAt(submission.closed_at, submission.updated_at),
+        ),
+      })
+      : submissionWaitLabel(waitStartedAt);
   const currentFeedbackCount = workspace.overview.current_feedback_action_count;
   const {
     automaticActionCount,
@@ -915,7 +1010,25 @@ function WorkspaceOverview({
           <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-300">
             {progress?.guidance ?? copy("submission:auto.submissionDetailWorkspace.theNextStepWillBeGivenAfterThe")}
           </p>
+          {waitLabel && (
+            <p className="mt-3 flex items-center gap-2 text-sm text-slate-300">
+              <Clock3 className="h-4 w-4 shrink-0 text-slate-400" />
+              {waitLabel}
+            </p>
+          )}
           <div className="mt-5 flex flex-wrap gap-2">
+            {/*
+              驳回态的去路排在本区块其他入口之前：作者读到「未通过」的当下，
+              第一个能点的东西就是基于这次投稿再来一份。
+            */}
+            {isRejected && (
+              <Button asChild>
+                <Link to={`/upload?from=${submission.id}`}>
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                  {copy("submission:auto.submissionDetailWorkspace.resubmitBasedOnThisSubmission")}
+                </Link>
+              </Button>
+            )}
             {progress?.action === "submit_revision" ? (
               <Button
                 className="bg-amber-400 text-slate-950 hover:bg-amber-300"
@@ -956,6 +1069,11 @@ function WorkspaceOverview({
               {copy("submission:auto.submissionDetailWorkspace.viewCurrentCommits")}
             </Button>
           </div>
+          {!isDraft && (
+            <p className="mt-4 max-w-2xl text-xs leading-6 text-slate-400">
+              {copy("submission:auto.submissionDetailWorkspace.reviewIsMaintainedByVolunteersAndUsuallyGivesFirst")}
+            </p>
+          )}
         </section>
         <div className="grid gap-3 sm:grid-cols-3">
           <SummaryButton
@@ -992,7 +1110,7 @@ function WorkspaceOverview({
           />
           <SummaryButton
             label={copy("submission:auto.submissionDetailWorkspace.currentVersion")}
-            value={`Revision ${workspace.overview.current_revision}`}
+            value={copy("submission:auto.submissionDetailWorkspace.revisionValue", { value1: workspace.overview.current_revision })}
             detail={snapshot?.resolved_commit?.slice(0, 12) ?? copy("submission:auto.submissionDetailWorkspace.unlockedCommit")}
             icon={<GitBranch className="h-4 w-4" />}
             onClick={() => onNavigate("revisions")}
@@ -1198,12 +1316,9 @@ function WorkspaceChecks({
     <div className="min-w-0 space-y-5">
       <section className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="text-xs font-medium uppercase tracking-[0.18em] text-blue-300">
-            {copy("submission:auto.submissionDetailWorkspace.machinesProvideEvidenceAndDoNotReplaceHuman")}
-          </div>
-          <h2 className="mt-2 text-2xl font-semibold text-white">{copy("submission:auto.submissionDetailWorkspace.automaticCheck")}</h2>
+          <h2 className="text-2xl font-semibold text-white">{copy("submission:auto.submissionDetailWorkspace.automaticCheck")}</h2>
           <p className="mt-2 text-sm text-slate-500">
-            {copy("submission:auto.submissionDetailWorkspace.currentRevision")} {workspace.overview.current_revision} · commit{" "}
+            {copy("submission:auto.submissionDetailWorkspace.revisionValue", { value1: workspace.overview.current_revision })} · commit{" "}
             {workspace.submission.current_snapshot?.resolved_commit?.slice(
               0,
               12,
@@ -1237,11 +1352,11 @@ function WorkspaceChecks({
       </section>
       {inheritsMetadataEvidence && (
         <div className="rounded-xl border border-blue-400/20 bg-blue-400/[0.05] px-4 py-3 text-sm leading-6 text-blue-100/80">
-          {copy("submission:auto.submissionDetailWorkspace.theCurrentRevisionOnlyModifiesTheSubmissionInformation")}
-          {evidenceSourceRevision
-            ? ` Revision ${evidenceSourceRevision}`
-            : copy("submission:auto.submissionDetailWorkspace.previousCodeSnapshot")}
-          {copy("submission:auto.submissionDetailWorkspace.verificationEvidenceOfTheSameCommit")}
+          {copy("submission:auto.submissionDetailWorkspace.theCurrentRevisionOnlyModifiesTheSubmissionInformation", {
+            value1: evidenceSourceRevision
+              ? copy("submission:auto.submissionDetailWorkspace.revisionValue", { value1: evidenceSourceRevision })
+              : copy("submission:auto.submissionDetailWorkspace.previousCodeSnapshot"),
+          })}
           {isReadingEvidence
             ? copy("submission:auto.submissionDetailWorkspace.thereIsCurrentlyANewEvidenceReadingTask")
             : copy("submission:auto.submissionDetailWorkspace.thereAreNoRepeatedChecksForThisMetadata")}
@@ -1458,28 +1573,107 @@ function WorkspaceChecks({
   );
 }
 
+/**
+ * 意见正文：折叠态最多 6 行，超出才给展开按钮——正文很长时线程会被推出屏幕，
+ * 而线程是这一屏的主要动作。折叠只是视觉裁切，展开后完整正文一字不少。
+ *
+ * 是否溢出靠挂载时量一次 DOM（`scrollHeight` 比 `clientHeight` 高就说明被
+ * 裁掉了），不在 effect 里同步状态；换意见由外层的 key 触发重挂载重新测量。
+ */
+function FeedbackFindingBody({ body }: { body: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const measureClamp = useCallback((node: HTMLParagraphElement | null) => {
+    if (!node) return;
+    const update = () => setClamped(node.scrollHeight - node.clientHeight > 1);
+    update();
+    // 弹窗宽度会随视窗变化，换行数跟着变：观察这一段自身的尺寸，重新判断是否
+    // 还被裁掉，别让展开按钮在窗口变窄后消失、把正文剩下的部分锁死。
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="mt-5">
+      <p
+        ref={measureClamp}
+        className={`whitespace-pre-wrap break-words text-sm leading-7 text-slate-300 [overflow-wrap:anywhere] ${expanded ? "" : "line-clamp-6"}`}
+      >
+        {body}
+      </p>
+      {/* 展开态下 `clamped` 会被量成 false，按钮要留着，否则收不回去。 */}
+      {(clamped || expanded) && (
+        <button
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+          aria-expanded={expanded}
+          className="mt-2 inline-flex items-center gap-1 rounded-md text-xs text-violet-300 hover:text-violet-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60"
+        >
+          {expanded ? (
+            <ChevronUp className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5" />
+          )}
+          {expanded
+            ? copy("submission:auto.submissionDetailWorkspace.collapseComment")
+            : copy("submission:auto.submissionDetailWorkspace.expandFullComment")}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function WorkspaceFeedback({
   workspace,
+  initialFindingId,
   onSubmitRevision,
+  onThreadMessageSent,
 }: {
   workspace: SubmissionWorkspace;
+  initialFindingId?: number | null;
   onSubmitRevision: () => void;
+  /** 意见线程发言成功后的静默重载，用于让列表上的留言数跟上。 */
+  onThreadMessageSent: () => void | Promise<void>;
 }) {
   const localizedSeverityMeta = severityMeta();
   const localizedTargetAreaLabels = targetAreaLabels();
   const localizedFeedbackDispositionMeta = feedbackDispositionMeta();
+  /**
+   * 深链指向的意见，只用于下面三个 state 的初值：命中就作为初始选中项
+   * （R11.7），落空就保持无选中并提示不可访问（R11.10）。挂载后一切由用户
+   * 交互接管。
+   */
+  const deepLinkedFinding =
+    initialFindingId != null
+      ? (workspace.feedback.find((item) => item.id === initialFindingId) ?? null)
+      : null;
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<SubmissionFeedbackMode>("current");
+  const [mode, setMode] = useState<SubmissionFeedbackMode>(
+    // 深链的那条意见可能已解决或属于历史 Revision，默认的「待处理」过滤会把它
+    // 藏起来，此时初始过滤放宽到全部，否则谈不上「初始选中」。
+    deepLinkedFinding && deepLinkedFinding.disposition !== "current_action"
+      ? "all"
+      : "current",
+  );
   const [selectedId, setSelectedId] = useState(
-    workspace.feedback.find((item) => !item.is_resolved)?.id ??
+    deepLinkedFinding?.id ??
+      workspace.feedback.find((item) => !item.is_resolved)?.id ??
       workspace.feedback[0]?.id ??
       0,
   );
+  // 深链落空时记住那个 id：既用来渲染不可访问提示，也用来压住默认选中，直到
+  // 用户自己在列表里选一条。
+  const [unavailableFindingId, setUnavailableFindingId] = useState<
+    number | null
+  >(initialFindingId != null && !deepLinkedFinding ? initialFindingId : null);
   const searchableFeedback = workspace.feedback.map((item) => {
     return {
       ...item,
       is_current_action: item.actionable,
       search_text: [
+        // 搜索索引不是展示文案：既放当前语言的「第 N 稿」，也保留 `Revision N`，
+        // 这样改用词之后搜「第 3 稿」能命中，习惯搜 `Revision 3` 的也不会落空。
+        copy("submission:auto.submissionDetailWorkspace.revisionValue", { value1: item.revision_number }),
         `Revision ${item.revision_number}`,
         localizedSeverityMeta[item.severity].label,
         localizedTargetAreaLabels[item.target_area],
@@ -1502,7 +1696,10 @@ function WorkspaceFeedback({
       (item) => item.disposition === "historical",
     ).length,
   };
-  const selected = visible.find((item) => item.id === selectedId) ?? visible[0];
+  const selected =
+    unavailableFindingId !== null
+      ? undefined
+      : (visible.find((item) => item.id === selectedId) ?? visible[0]);
   const selectedIsCurrentReviewTarget = Boolean(
     selected &&
     selected.snapshot_id === workspace.submission.current_snapshot_id &&
@@ -1512,10 +1709,7 @@ function WorkspaceFeedback({
   return (
     <div className="space-y-5">
       <section>
-        <div className="text-xs font-medium uppercase tracking-[0.18em] text-violet-300">
-          {copy("submission:auto.submissionDetailWorkspace.structuredReviewCommentsNotMixedWithSystemLogs")}
-        </div>
-        <h2 className="mt-2 text-2xl font-semibold text-white">{copy("submission:auto.submissionDetailWorkspace.reviewComments")}</h2>
+        <h2 className="text-2xl font-semibold text-white">{copy("submission:auto.submissionDetailWorkspace.reviewComments")}</h2>
         <p className="mt-2 text-sm text-slate-500">
           {copy("submission:auto.submissionDetailWorkspace.commentsAreLinkedToTheRevisionInWhich")}
         </p>
@@ -1551,6 +1745,17 @@ function WorkspaceFeedback({
           ))}
         </div>
       </div>
+      {unavailableFindingId !== null && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-6 text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            {copy("submission:auto.submissionDetailWorkspace.theReviewCommentPointedToByTheNotificationCannotBeAccessed", { value1: unavailableFindingId })}
+          </span>
+        </div>
+      )}
       {workspace.feedback.length === 0 ? (
         <section className="rounded-2xl border border-dashed border-slate-800 p-9 text-center">
           <MessageSquareText className="mx-auto h-8 w-8 text-slate-600" />
@@ -1563,12 +1768,15 @@ function WorkspaceFeedback({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setSelectedId(item.id)}
+                onClick={() => {
+                  setSelectedId(item.id);
+                  setUnavailableFindingId(null);
+                }}
                 className={`w-full rounded-xl border p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${selected?.id === item.id ? "border-violet-400/40 bg-violet-400/[0.06]" : "border-slate-800 bg-[#151524] hover:border-slate-700"}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-slate-500">
-                    Revision {item.revision_number} ·{" "}
+                    {copy("submission:auto.submissionDetailWorkspace.revisionValue", { value1: item.revision_number })} ·{" "}
                     {localizedTargetAreaLabels[item.target_area]}
                   </span>
                   <Badge
@@ -1580,12 +1788,20 @@ function WorkspaceFeedback({
                     {localizedFeedbackDispositionMeta[item.disposition].label}
                   </Badge>
                 </div>
-                <p className="mt-3 line-clamp-3 text-sm leading-6 text-slate-200">
+                <p className="mt-3 line-clamp-3 break-words text-sm leading-6 text-slate-200 [overflow-wrap:anywhere]">
                   {item.body}
                 </p>
-                <p className="mt-2 font-mono text-[11px] text-slate-600">
-                  {item.target_ref ?? copy("submission:auto.submissionDetailWorkspace.noFileSpecified")}
-                </p>
+                <div className="mt-2 flex items-start justify-between gap-2">
+                  <span className="min-w-0 flex-1 break-all font-mono text-[11px] text-slate-600">
+                    {item.target_ref ?? copy("submission:auto.submissionDetailWorkspace.noFileSpecified")}
+                  </span>
+                  {(item.thread?.message_count ?? 0) > 0 && (
+                    <span className="flex shrink-0 items-center gap-1 text-[11px] text-slate-500">
+                      <MessageSquareText className="h-3 w-3" aria-hidden="true" />
+                      {copy("submission:auto.submissionDetailWorkspace.valueMessagesInThread", { value1: item.thread?.message_count ?? 0 })}
+                    </span>
+                  )}
+                </div>
               </button>
             ))}
             {visible.length === 0 && (
@@ -1595,12 +1811,14 @@ function WorkspaceFeedback({
             )}
           </div>
           {selected && (
-            <section className="rounded-xl border border-slate-800 bg-[#151524] p-5">
+            <section className="min-w-0 rounded-xl border border-slate-800 bg-[#151524] p-5">
               <div className="flex flex-wrap items-center gap-2">
                 <UserRound className="h-4 w-4 text-violet-300" />
                 <span className="text-xs text-slate-500">
-                  {copy("submission:auto.submissionDetailWorkspace.marketAuditor")} {formatDateTime(selected.created_at)} ·
-                  Revision {selected.revision_number}
+                  {copy("submission:auto.submissionDetailWorkspace.marketAuditorValueRevisionValue", {
+                    value1: formatDateTime(selected.created_at),
+                    value2: selected.revision_number,
+                  })}
                 </span>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
@@ -1622,14 +1840,19 @@ function WorkspaceFeedback({
                   {localizedTargetAreaLabels[selected.target_area]}
                 </Badge>
                 {selected.target_ref && (
-                  <Badge variant="outline" className="font-mono">
+                  <Badge
+                    variant="outline"
+                    className="max-w-full whitespace-normal break-all text-left font-mono"
+                  >
                     {selected.target_ref}
                   </Badge>
                 )}
               </div>
-              <p className="mt-5 whitespace-pre-wrap text-sm leading-7 text-slate-300">
-                {selected.body}
-              </p>
+              {/*
+                key 让每条意见换成一份新的折叠状态：切意见时正文回到折叠态，
+                也重新量一次是否真的溢出，不需要在 effect 里同步。
+              */}
+              <FeedbackFindingBody key={selected.id} body={selected.body} />
               {selectedIsCurrentAction &&
                 workspace.submission.status !== "closed" && (
                   <div className="mt-6">
@@ -1641,7 +1864,7 @@ function WorkspaceFeedback({
                       {copy("submission:auto.submissionDetailWorkspace.submitFixNotesAndNewRevision")}
                     </Button>
                     <p className="mt-2 text-xs text-slate-600">
-                      {copy("submission:auto.submissionDetailWorkspace.theAbilityToDirectlyReplyToTheReviewer")}
+                      {copy("submission:auto.submissionDetailWorkspace.youCanAlsoAskInTheThreadBelow")}
                     </p>
                   </div>
                 )}
@@ -1656,6 +1879,23 @@ function WorkspaceFeedback({
                         : copy("submission:auto.submissionDetailWorkspace.thisIsARecordForTheCurrentReview")}
                 </div>
               )}
+              {/*
+                线程内联在详情面板里，读着这条意见就地问一句；不用弹窗或抽屉，
+                否则正文与追问会被拆到两个层里。面板自己按意见 id 重挂载。
+              */}
+              <div className="mt-6 border-t border-slate-800 pt-5">
+                <h3 className="text-sm font-medium text-white">
+                  {copy("submission:auto.submissionDetailWorkspace.askAboutThisComment")}
+                </h3>
+                <div className="mt-3">
+                  <ReviewFindingThreadPanel
+                    submissionId={workspace.submission.id}
+                    findingId={selected.id}
+                    audience="author"
+                    onMessageSent={onThreadMessageSent}
+                  />
+                </div>
+              </div>
             </section>
           )}
         </div>
@@ -1732,13 +1972,20 @@ function WorkspaceRevisions({
       setForm((value) => ({ ...value, note: "" }));
       notifySuccess(copy("submission:auto.submissionDetailWorkspace.newRevisionSubmitted"));
     } catch (submitError) {
-      refreshAfterConflict = normalizeError(submitError).status === 409;
-      setError(getErrorMessage(submitError, copy("submission:auto.submissionDetailWorkspace.failedToSubmitUpdate")));
+      const normalized = normalizeError(submitError);
+      refreshAfterConflict = normalized.status === 409;
+      const resultUnknown = normalized.status === 0;
+      const userMessage = resultUnknown
+        ? copy("submission:auto.submissionDetailWorkspace.revisionSubmissionResultUnknown")
+        : getErrorMessage(submitError, copy("submission:auto.submissionDetailWorkspace.failedToSubmitUpdate"));
+      setError(userMessage);
       reportError(submitError, {
         title: refreshAfterConflict ? copy("submission:auto.submissionDetailWorkspace.applicationStatusHasChanged") : copy("submission:auto.submissionDetailWorkspace.failedToSubmitApplicationForUpdate"),
         userMessage: refreshAfterConflict
           ? copy("submission:auto.submissionDetailWorkspace.itHasBeenRefreshedToTheLatestRevision")
-          : undefined,
+          : resultUnknown
+            ? userMessage
+            : undefined,
         context: {
           module: "submissionDetailWorkspace",
           action: "createRevision",
@@ -1907,8 +2154,9 @@ function WorkspaceRevisions({
                 </span>
                 <div className="min-w-0">
                   <h3 className="font-medium text-white">
-                    Revision {revision.snapshot.revision_number}
-                    {index === 0 ? copy("submission:auto.submissionDetailWorkspace.currentReviewVersion") : ""}
+                    {index === 0
+                      ? copy("submission:auto.submissionDetailWorkspace.revisionValueCurrentReviewVersion", { value1: revision.snapshot.revision_number })
+                      : copy("submission:auto.submissionDetailWorkspace.revisionValue", { value1: revision.snapshot.revision_number })}
                   </h3>
                   <div className="mt-1 flex min-w-0 items-center gap-1">
                     <p className="min-w-0 break-all font-mono text-xs text-slate-500">
@@ -2016,10 +2264,7 @@ function WorkspaceActivity({
   return (
     <div className="space-y-5">
       <section>
-        <div className="text-xs font-medium uppercase tracking-[0.18em] text-slate-500">
-          {copy("submission:auto.submissionDetailWorkspace.usedForTracingAndTroubleshootingWithoutPretendingTo")}
-        </div>
-        <h2 className="mt-2 text-2xl font-semibold text-white">{copy("submission:auto.submissionDetailWorkspace.activityRecord")}</h2>
+        <h2 className="text-2xl font-semibold text-white">{copy("submission:auto.submissionDetailWorkspace.activityRecord")}</h2>
         <p className="mt-2 text-sm text-slate-500">
           {copy("submission:auto.submissionDetailWorkspace.theOriginalEventsAreKeptIntactByThe")}
           {workspace.activity.has_more &&
@@ -2058,17 +2303,18 @@ function WorkspaceActivity({
       </div>
       <div className="rounded-xl border border-slate-800 bg-[#131320]">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3 text-xs text-slate-500">
-          <span>{copy("submission:auto.submissionDetailWorkspace.show")} {groups.length} {copy("submission:auto.submissionDetailWorkspace.groupRecord")}</span>
+          <span>{copy("submission:auto.submissionDetailWorkspace.showingValueGroupedRecords", { value1: groups.length })}</span>
           <span>
-            {copy("submission:auto.submissionDetailWorkspace.underlyingRawEvent")} {workspace.activity.raw_count} /{" "}
-            {workspace.activity.total_raw_count} {copy("submission:auto.submissionDetailWorkspace.strip")}
+            {copy("submission:auto.submissionDetailWorkspace.underlyingRawEventsValueValue", {
+              value1: workspace.activity.raw_count,
+              value2: workspace.activity.total_raw_count,
+            })}
           </span>
         </div>
         {workspace.activity.has_more && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/20 bg-amber-500/[0.04] px-4 py-3 text-xs leading-5 text-amber-200/80">
             <span>
-              {copy("submission:auto.submissionDetailWorkspace.olderRecordsHaveNotYetBeenLoadedSo")}{" "}
-              {workspace.activity.raw_count} {copy("submission:auto.submissionDetailWorkspace.articleTheCompleteHistoryRemainsInMarket")}
+              {copy("submission:auto.submissionDetailWorkspace.olderRecordsNotLoadedSearchCoversValueRecords", { value1: workspace.activity.raw_count })}
             </span>
             <button
               type="button"
@@ -2086,11 +2332,8 @@ function WorkspaceActivity({
             onClick={() => setPreset("system")}
             className="flex w-full items-center justify-between border-b border-slate-800 bg-blue-400/[0.025] px-4 py-3 text-left text-xs text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400/60"
           >
-            <span>
-              <span className="text-blue-300">
-                {foldedCount} {copy("submission:auto.submissionDetailWorkspace.technicalActivitiesHaveWeakened")}
-              </span>
-              {copy("submission:auto.submissionDetailWorkspace.theyDoNotFormSeparateDevelopmentTasks")}
+            <span className="text-blue-300">
+              {copy("submission:auto.submissionDetailWorkspace.valueTechnicalActivitiesWeakenedNoSeparateDevelopmentTasks", { value1: foldedCount })}
             </span>
             <span className="flex items-center gap-1 text-blue-300">
               {copy("submission:auto.submissionDetailWorkspace.check")}

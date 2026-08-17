@@ -11,6 +11,7 @@ from app.models.plugin_submission import (
 )
 from app.schemas.plugin_submission import (
     PluginSubmission,
+    ReviewFindingThreadSummary,
     SubmissionSnapshot,
     UtcSubmissionResponse,
 )
@@ -66,6 +67,7 @@ class SubmissionWorkspaceFeedbackItem(UtcSubmissionResponse):
     superseded_by_revision: int | None = None
     created_at: datetime
     updated_at: datetime
+    thread: ReviewFindingThreadSummary | None = None
 
 
 class SubmissionWorkspaceRevision(BaseModel):

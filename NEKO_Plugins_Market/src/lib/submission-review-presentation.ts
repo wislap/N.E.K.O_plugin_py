@@ -448,7 +448,7 @@ function verificationGuidance(check: VerificationCheckPresentationInput): Verifi
         reviewTitle: copy("review:auto.submissionReviewPresentation.rereadingGithubVerificationStatus"),
         nextActorLabel: copy("review:auto.submissionReviewPresentation.nextStepWaitForMarketToReadThe"),
         progressActorLabel: copy("review:auto.submissionReviewPresentation.theSystemIsProcessing"),
-        guidance: copy("review:auto.submissionReviewPresentation.marketIsReReadingTheCurrentCommitThe2", { value1: previousConclusion }),
+        guidance: copy("review:auto.submissionReviewPresentation.marketIsReReadingTheCurrentCommitThe", { value1: previousConclusion }),
         diagnosticTone: "info",
         refreshAudience: "none",
       };

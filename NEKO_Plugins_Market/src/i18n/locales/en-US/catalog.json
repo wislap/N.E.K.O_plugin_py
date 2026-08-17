@@ -11,9 +11,9 @@
   "auto": {
     "installButton": {
       "installationFailed": "Installation failed",
-      "preparing": "Preparing...",
+      "preparing": "Preparing…",
       "installed": "✓ Installed",
-      "underDetection": "Under detection...",
+      "underDetection": "Under detection…",
       "installIntoNeko": "Install into N.E.K.O.",
       "notPairedWillTryToInstallUsingUri": "Not paired, will try to install using URI Scheme",
       "clientNotDetectedWillAttemptToEvokeOr": "Client not detected, will attempt to evoke or download",
@@ -41,7 +41,7 @@
       "plugIns": "plugins"
     },
     "nekoBridge": {
-      "nekoClientNotDetectedDoYouWantTo": "N.E.K.O client not detected.\nDo you want to download the plugin package file directly?"
+      "nekoClientNotDetectedDoYouWantTo": "N.E.K.O client not detected. Do you want to download the plugin package file directly?"
     },
     "utils": {
       "just": "just",
@@ -79,7 +79,7 @@
       "totalDownloads": "total downloads",
       "totalLikes": "Total likes",
       "personalWebsite": "personal website",
-      "loading": "loading…",
+      "loading": "Loading…",
       "loadMore": "load more"
     },
     "logoutComplete": {
@@ -103,12 +103,10 @@
       "downloadCountRecordFailed": "Download count record failed",
       "theDownloadCannotBeStartedAtTheMoment": "The download cannot be started at the moment, please try again later.",
       "installationRecordSynchronizationFailed": "Installation record synchronization failed",
-      "commentSubmitted": "Comment submitted",
-      "commentSubmissionFailed": "Comment submission failed",
       "failedToLike": "Failed to like",
       "failedToCancelLike": "Failed to cancel like",
       "theOperationFailedPleaseTryAgainLater": "The operation failed, please try again later.",
-      "loadingPluginDetails": "Loading plugin details...",
+      "loadingPluginDetails": "Loading plugin details…",
       "pluginNotFound": "Plugin not found",
       "thePluginDoesNotExistOrHasBeen": "The plugin does not exist or has been deleted",
       "notYetReleasedVersion": "Not yet released version",
@@ -116,19 +114,19 @@
       "like": "Like",
       "downloads": "Downloads",
       "liked": "Liked",
-      "installing": "Installing...",
+      "installing": "Installing…",
       "pluginInstalledToNeko": "Plugin installed to N.E.K.O",
       "thereIsCurrentlyNoVerifiedInstallationPackageVersion": "There is currently no verified installation package version, please go to the source code page to view it.",
-      "installing2": "Installing...",
+      "installing2": "Installing…",
       "thereIsCurrentlyNoInstallationVersion": "There is currently no installation version",
-      "recording": "Recording...",
+      "recording": "Recording…",
       "installPlugin": "Install plugin",
       "nekoClientConnected": "N.E.K.O client connected",
       "nekoNotDetectedInstallationPackageWillBeDownloaded": "N.E.K.O not detected (installation package will be downloaded)",
       "viewSourceCode": "View source code",
       "version": "Version",
       "rating": "Rating",
-      "comment": "Comment (",
+      "comment": "Comments",
       "aiIntelligentRating": "AI intelligent rating",
       "basedOnCodeAnalysisAndFunctionalEvaluation": "Based on code analysis and functional evaluation",
       "ratingTime": "Rating time:",
@@ -218,17 +216,25 @@
     },
     "reviewConversation": {
       "title": "Review conversation",
-      "description": "Visible only to the plugin author and reviewers. Use it to clarify information; formal review findings remain separate.",
+      "description": "Use this for anything that is not about one specific review finding, such as the submission as a whole or questions about the process. Visible only to the plugin author and reviewers. To go back and forth on a specific review finding, post in the discussion on that finding.",
       "loadFailed": "Failed to load review conversation",
       "sendFailed": "Failed to send message",
       "empty": "No review messages yet.",
       "readOnly": "This submission is finished. The conversation is retained as read-only history."
     },
+    "reviewFindingConversation": {
+      "reviewerDescription": "Talk with the author about this single finding. Only you and the author can see it.",
+      "authorDescription": "Talk with the reviewer about this single finding without sending a new revision first.",
+      "loadFailed": "Failed to load messages for this finding",
+      "sendFailed": "Failed to send message",
+      "empty": "No messages on this finding yet.",
+      "readOnly": "This submission is finished. Messages on this finding are read-only history."
+    },
     "plugins": {
       "pluginListLoadingFailed": "Plugin list loading failed",
       "allPlugins": "All plugins",
       "common": "plugins",
-      "searchPlugins": "Search plugins...",
+      "searchPlugins": "Search plugins…",
       "all": "all",
       "sortBy": "Sort by",
       "defaultSort": "Default sort",
@@ -237,7 +243,7 @@
       "latestReleases": "Latest releases",
       "gridView": "Grid view",
       "listView": "List view",
-      "loadingPlugin": "Loading plugin...",
+      "loadingPlugin": "Loading plugin…",
       "noMatchingPluginFound": "No matching plugin found",
       "previousPage": "Previous page",
       "nextPage": "Next page"

@@ -50,6 +50,7 @@ from app.models.conversation import (
     PluginIssueState,
     PluginCommentThread,
     PluginCommentLegacyReview,
+    ReviewFindingConversation,
     SubmissionReviewConversation,
 )
 
@@ -85,5 +86,5 @@ __all__ = [
     "ModerationAction", "PluginIssue", "PluginIssueModerationEvent",
     "PluginIssueState",
     "PluginCommentThread", "PluginCommentLegacyReview",
-    "SubmissionReviewConversation",
+    "SubmissionReviewConversation", "ReviewFindingConversation",
 ]

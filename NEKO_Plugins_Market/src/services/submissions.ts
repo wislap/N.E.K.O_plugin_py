@@ -1,6 +1,7 @@
 import { post, request } from "./http/client";
 import type { PaginatedResponse } from "./types";
 import type { SubmissionReviewProgress } from "@/lib/review-progress";
+import type { ReviewFindingThreadSummary } from "@/services/conversations";
 import type { ReviewFindingDiff } from "@/services/reviewFindingDiff";
 import type { ReviewTimelineItem } from "@/services/reviewTimeline";
 
@@ -156,6 +157,7 @@ export interface SubmissionReviewComment {
   resolved_at?: string | null;
   created_at: string;
   updated_at: string;
+  thread?: ReviewFindingThreadSummary | null;
 }
 
 export interface SubmissionReviewCase {
@@ -234,6 +236,7 @@ export interface SubmissionWorkspaceFeedbackItem {
   superseded_by_revision?: number | null;
   created_at: string;
   updated_at: string;
+  thread?: ReviewFindingThreadSummary | null;
 }
 
 export interface SubmissionWorkspaceRevision {

@@ -237,7 +237,7 @@ test('rejected submission can be revised without carrying the old review into th
   await authorDialog.locator('aside nav').getByRole('button', { name: /^审核意见/ }).click();
   await authorDialog.getByRole('button', { name: /历史 1/ }).click();
   await expect(authorDialog.getByText(feedbackBody).first()).toBeVisible();
-  await authorDialog.locator('aside nav').getByRole('button', { name: /^版本更新/ }).click();
+  await authorDialog.locator('aside nav').getByRole('button', { name: /^历次稿件/ }).click();
   await expect(authorDialog.getByText(rejectionSummary)).toBeVisible();
 
   const reopened = await apiJson<Submission>(
@@ -253,8 +253,8 @@ test('rejected submission can be revised without carrying the old review into th
 
   await page.reload();
   await expect(authorDialog).toBeVisible();
-  await authorDialog.locator('aside nav').getByRole('button', { name: /^版本更新/ }).click();
-  await authorDialog.getByRole('button', { name: '提交新 Revision', exact: true }).click();
+  await authorDialog.locator('aside nav').getByRole('button', { name: /^历次稿件/ }).click();
+  await authorDialog.getByRole('button', { name: '提交新一稿', exact: true }).click();
   await authorDialog.getByLabel('修复说明').fill(revisionNote);
   await authorDialog.getByLabel('分支或标签').fill(revisedCommit);
   await authorDialog.getByLabel('commit（代码更新时填写新 SHA）').fill(revisedCommit);
@@ -263,7 +263,7 @@ test('rejected submission can be revised without carrying the old review into th
     response.request().method() === 'POST'
     && new URL(response.url()).pathname === `/api/v1/review/submissions/${submitted.id}/revision`,
   );
-  await authorDialog.getByRole('button', { name: '确认提交新 Revision' }).click();
+  await authorDialog.getByRole('button', { name: '确认提交新一稿' }).click();
   const revisionResponse = await revisionResponsePromise;
   expect(revisionResponse.status(), await revisionResponse.text()).toBe(200);
   const revised = await revisionResponse.json() as Submission;

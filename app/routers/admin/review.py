@@ -418,7 +418,14 @@ async def add_review_comment(
 ):
     review_case = await _require_case(db, case_id)
     try:
-        return await service.add_comment(db, review_case=review_case, actor_id=current_user.id, data=data)
+        created = await service.add_comment(
+            db,
+            review_case=review_case,
+            actor_id=current_user.id,
+            data=data,
+        )
+        # Single-finding responses carry the same `thread` shape as list paths.
+        return await service.attach_finding_thread(db, created)
     except ConcurrentSubmissionTransitionError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
@@ -434,7 +441,13 @@ async def update_review_comment(
 ):
     comment = await _require_comment(db, comment_id)
     try:
-        return await service.update_comment(db, comment=comment, actor_id=current_user.id, data=data)
+        updated = await service.update_comment(
+            db,
+            comment=comment,
+            actor_id=current_user.id,
+            data=data,
+        )
+        return await service.attach_finding_thread(db, updated)
     except ConcurrentSubmissionTransitionError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
@@ -449,7 +462,13 @@ async def resolve_review_comment(
 ):
     comment = await _require_comment(db, comment_id)
     try:
-        return await service.set_comment_resolved(db, comment=comment, actor_id=current_user.id, resolved=True)
+        resolved = await service.set_comment_resolved(
+            db,
+            comment=comment,
+            actor_id=current_user.id,
+            resolved=True,
+        )
+        return await service.attach_finding_thread(db, resolved)
     except ConcurrentSubmissionTransitionError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:
@@ -464,7 +483,13 @@ async def reopen_review_comment(
 ):
     comment = await _require_comment(db, comment_id)
     try:
-        return await service.set_comment_resolved(db, comment=comment, actor_id=current_user.id, resolved=False)
+        reopened = await service.set_comment_resolved(
+            db,
+            comment=comment,
+            actor_id=current_user.id,
+            resolved=False,
+        )
+        return await service.attach_finding_thread(db, reopened)
     except ConcurrentSubmissionTransitionError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error))
     except ValueError as error:

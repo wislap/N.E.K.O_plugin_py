@@ -23,11 +23,23 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
+import { Checkbox } from '@/components/ui/checkbox';
 import { zones } from '@/data';
 import { submissionsApi, type RepositoryPreview } from '@/services/submissions';
 import { authRoute, currentMarketPath } from '@/services/oauth';
+import { isMarketSessionChangeStorageKey } from '@/services/auth-session';
 import { isDebugAuthEnabled } from '@/lib/debug';
-import { getErrorMessage, notifySuccess, reportError } from '@/lib/error-reporting';
+import {
+  getErrorMessage,
+  logError,
+  notifySuccess,
+  reportError,
+} from '@/lib/error-reporting';
+import {
+  parseResubmitSourceId,
+  resubmitPrefill,
+  type ResubmitPrefill,
+} from '@/lib/submission-resubmit';
 import {
   duplicateSubmissionTarget,
   submissionPreparationCopy,
@@ -46,15 +58,154 @@ const standardTagKeys = [
   "submission:auto.upload.study", "submission:auto.upload.schedule", "submission:auto.upload.task", "submission:auto.upload.manage", "submission:auto.upload.remind", "submission:auto.upload.weather", "submission:auto.upload.statistics", "submission:auto.upload.data",
 ] satisfies TranslationKey[];
 
+/**
+ * 标签入库时存的是 zh-CN 文案（提交时 `copy(tag, { lng: "zh-CN" })`），所以基于
+ * 上一次投稿回填标签要按文案反查标签项。
+ */
+function standardTagKeyByLabel(): ReadonlyMap<string, TranslationKey> {
+  const byLabel = new Map<string, TranslationKey>();
+  for (const tag of standardTagKeys) {
+    byLabel.set(copy(tag, { lng: 'zh-CN' }), tag);
+  }
+  return byLabel;
+}
+
 export function Upload() {
-  const preparationCopy = submissionPreparationCopy();
   const location = useLocation();
   const navigate = useNavigate();
-  const [githubUrl, setGithubUrl] = useState('');
-  const [pluginName, setPluginName] = useState('');
-  const [description, setDescription] = useState('');
-  const [selectedZone, setSelectedZone] = useState('');
-  const [selectedTags, setSelectedTags] = useState<TranslationKey[]>([]);
+  const [hasUploadAccess, setHasUploadAccess] = useState(
+    () => isDebugAuthEnabled || Boolean(localStorage.getItem('token')),
+  );
+  /**
+   * `/upload?from=<submissionId>` 是「基于这次投稿重新提交」的入口（R13.5）。取值
+   * 非正整数一律当作没带这个参数，退化成普通的空白上传页。
+   */
+  const resubmitSourceId = parseResubmitSourceId(
+    new URLSearchParams(location.search).get('from'),
+  );
+
+  useEffect(() => {
+    const syncUploadAccess = () => {
+      setHasUploadAccess(
+        isDebugAuthEnabled || Boolean(localStorage.getItem('token')),
+      );
+    };
+    const syncStoredSession = (event: StorageEvent) => {
+      if (isMarketSessionChangeStorageKey(event.key)) {
+        syncUploadAccess();
+      }
+    };
+
+    window.addEventListener('auth:changed', syncUploadAccess);
+    window.addEventListener('storage', syncStoredSession);
+    return () => {
+      window.removeEventListener('auth:changed', syncUploadAccess);
+      window.removeEventListener('storage', syncStoredSession);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasUploadAccess) {
+      navigate(authRoute('login', currentMarketPath(location)), { replace: true });
+    }
+  }, [hasUploadAccess, location, navigate]);
+
+  if (!hasUploadAccess) {
+    return (
+      <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+          <p className="text-slate-400 text-lg">{copy("submission:auto.upload.confirmingLoginStatus")}</p>
+        </div>
+      </main>
+    );
+  }
+
+  /**
+   * 表单初值必须在挂载时就位——预填内容要异步取回来，所以先由这道门把数据取齐，
+   * 再挂载表单，而不是在 effect 里 setState 回填已经挂载的表单。`key` 让 `from`
+   * 变化时重新取一次。
+   */
+  return (
+    <ResubmitPrefillGate
+      key={resubmitSourceId ?? 'blank'}
+      sourceSubmissionId={resubmitSourceId}
+    />
+  );
+}
+
+/**
+ * 取上一次投稿的内容。用的是既有的投稿详情端点，不新建后端端点。取不到、投稿不
+ * 属于当前作者、投稿还没关闭、没有快照——全都退化成普通的空白上传页：预填是便
+ * 利，缺了它上传页照样能用，不该把作者卡在这里。
+ */
+function ResubmitPrefillGate({
+  sourceSubmissionId,
+}: {
+  sourceSubmissionId: number | null;
+}) {
+  const [isLoadingSource, setIsLoadingSource] = useState(sourceSubmissionId !== null);
+  const [prefill, setPrefill] = useState<ResubmitPrefill<TranslationKey> | null>(null);
+
+  useEffect(() => {
+    if (sourceSubmissionId === null) return;
+    let active = true;
+    void (async () => {
+      try {
+        const detail = await submissionsApi.detail(sourceSubmissionId);
+        if (!active) return;
+        setPrefill(
+          resubmitPrefill(detail, {
+            knownZoneSlugs: zones.map((zone) => zone.id),
+            tagKeyByLabel: standardTagKeyByLabel(),
+          }),
+        );
+      } catch (error) {
+        if (!active) return;
+        logError(error, {
+          severity: 'warn',
+          context: {
+            module: 'upload',
+            action: 'resubmitPrefill',
+            sourceSubmissionId,
+          },
+        });
+      } finally {
+        if (active) setIsLoadingSource(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [sourceSubmissionId]);
+
+  if (isLoadingSource) {
+    return (
+      <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+          <p className="text-slate-400 text-lg">
+            {copy("submission:auto.upload.loadingThePreviousSubmission")}
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  return <UploadForm prefill={prefill} />;
+}
+
+function UploadForm({ prefill }: { prefill: ResubmitPrefill<TranslationKey> | null }) {
+  const preparationCopy = submissionPreparationCopy();
+  const navigate = useNavigate();
+  const [githubUrl, setGithubUrl] = useState(prefill?.githubUrl ?? '');
+  const [pluginName, setPluginName] = useState(prefill?.pluginName ?? '');
+  const [description, setDescription] = useState(prefill?.description ?? '');
+  const [selectedZone, setSelectedZone] = useState(prefill?.zoneSlug ?? '');
+  const [selectedTags, setSelectedTags] = useState<TranslationKey[]>(prefill?.tagKeys ?? []);
+  /**
+   * 预填是便利，不是替作者背书：上一份被驳回可能正是因为简介或分区不对，所以
+   * 未确认前提交不可用（R13.6）。没有预填时无需确认。
+   */
+  const [isPrefillConfirmed, setIsPrefillConfirmed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [existingSubmissionId, setExistingSubmissionId] = useState<number | null>(null);
@@ -71,19 +222,12 @@ export function Upload() {
       .replace(/^-+|-+$/g, '')
       .slice(0, 100);
 
-  const hasUploadAccess = isDebugAuthEnabled || Boolean(localStorage.getItem('token'));
   const trimmedGithubUrl = githubUrl.trim();
   const repoName = trimmedGithubUrl.match(/^https:\/\/github\.com\/[^/\s]+\/([^/\s?#]+)\/?$/i)?.[1] ?? '';
   const isGithubRepoUrl = /^https:\/\/github\.com\/[^/\s]+\/[^/\s?#]+\/?$/i.test(trimmedGithubUrl);
   const hasValidRepoName = repoName ? /^n\.e\.k\.o_plugin_[a-z_][a-z0-9_]*$/.test(repoName) : false;
   const repoPluginId = hasValidRepoName ? repoName.replace(/^n\.e\.k\.o_plugin_/, '') : '';
   const pluginSlug = repoPluginId || slugify(pluginName);
-
-  useEffect(() => {
-    if (!hasUploadAccess) {
-      navigate(authRoute('login', currentMarketPath(location)), { replace: true });
-    }
-  }, [hasUploadAccess, location, navigate]);
 
   const handleTagToggle = (tag: TranslationKey) => {
     setSelectedTags((prev) =>
@@ -133,12 +277,23 @@ export function Upload() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
-    setErrorMessage('');
-    setExistingSubmissionId(null);
     const previewSnapshot = repositoryPreview
       ? repositoryPreviewSnapshotFields(repositoryPreview)
       : null;
+    /**
+     * 重新投稿的全部意义就是换一个新 commit，所以 commit 没读到时不创建投稿，只
+     * 给提示——已预填与已确认的内容一律保留（R13.7）。
+     */
+    if (prefill && !previewSnapshot?.resolved_commit) {
+      setExistingSubmissionId(null);
+      setErrorMessage(
+        copy("submission:auto.upload.readTheRepositoryInformationFirstSoThisSubmission"),
+      );
+      return;
+    }
+    setIsSubmitting(true);
+    setErrorMessage('');
+    setExistingSubmissionId(null);
 
     try {
       const submission = await submissionsApi.createAndSubmit({
@@ -201,17 +356,8 @@ export function Upload() {
     hasValidRepoName &&
     pluginName.trim() &&
     selectedZone &&
-    selectedTags.length > 0;
-
-  if (!hasUploadAccess) {
-    return (
-      <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <p className="text-slate-400 text-lg">{copy("submission:auto.upload.confirmingLoginStatus")}</p>
-        </div>
-      </main>
-    );
-  }
+    selectedTags.length > 0 &&
+    (!prefill || isPrefillConfirmed);
 
   return (
     <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
@@ -262,6 +408,35 @@ export function Upload() {
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-8">
+          {prefill && (
+            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-6">
+              <h3 className="text-lg font-semibold text-white">
+                {copy("submission:auto.upload.resubmitBasedOnTheClosedSubmission")}
+              </h3>
+              <p className="mt-2 text-sm leading-6 text-slate-300">
+                {copy("submission:auto.upload.theRepositoryUrlPluginNameIntroductionZoneAndTags", {
+                  value1: prefill.sourceSubmissionId,
+                })}
+              </p>
+              <div className="mt-4 flex items-start gap-3">
+                <Checkbox
+                  id="resubmit-confirm"
+                  checked={isPrefillConfirmed}
+                  onCheckedChange={(checked) => setIsPrefillConfirmed(checked === true)}
+                  className="mt-0.5 border-slate-600"
+                />
+                <div className="min-w-0">
+                  <Label htmlFor="resubmit-confirm" className="text-slate-200">
+                    {copy("submission:auto.upload.iHaveCheckedTheCarriedOverDetails")}
+                  </Label>
+                  <p className="mt-1 text-xs leading-5 text-slate-400">
+                    {copy("submission:auto.upload.submissionStaysUnavailableUntilYouConfirm")}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {errorMessage && (
             <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 text-red-300">
               {errorMessage}

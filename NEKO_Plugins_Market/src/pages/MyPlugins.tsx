@@ -17,7 +17,10 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { SubmissionDetailWorkspace } from "@/components/submissions/SubmissionDetailWorkspace";
+import {
+  SubmissionDetailWorkspace,
+  type WorkspaceSection,
+} from "@/components/submissions/SubmissionDetailWorkspace";
 import { submissionsApi, type PluginSubmission } from "@/services/submissions";
 import { isMarketSessionChangeStorageKey } from "@/services/auth-session";
 import { authRoute, currentMarketPath } from "@/services/oauth";
@@ -71,6 +74,37 @@ function formatDate(value?: string | null) {
   return formatLocalizedDate(value, currentLocale());
 }
 
+/** 通知深链允许的分区取值（R11.6）。 */
+const DEEP_LINK_SECTIONS: readonly WorkspaceSection[] = [
+  "overview",
+  "checks",
+  "feedback",
+  "messages",
+  "revisions",
+  "activity",
+];
+
+/**
+ * 解析 URL 的 `section`。取值必须属于合法分区集合，缺失或非法（脏链接）都回落
+ * `overview`，不影响投稿详情是否自动打开（R11.8 / R11.9）。
+ */
+function parseDeepLinkSection(value: string | null): WorkspaceSection {
+  return DEEP_LINK_SECTIONS.includes(value as WorkspaceSection)
+    ? (value as WorkspaceSection)
+    : "overview";
+}
+
+/**
+ * 解析 URL 的 `finding`。只有正整数才是可能存在的意见标识；空串、非数字、小数、
+ * 0 与负数都当作没带这个参数处理，绝不把 `NaN` 传给投稿详情（R11.8）。意见是否
+ * 真的属于当前投稿由投稿详情自己判断（R11.10）。
+ */
+function parseDeepLinkFindingId(value: string | null): number | null {
+  if (!value) return null;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 function submissionStatusKey(submission: PluginSubmission) {
   if (submission.status !== "closed") {
     return submission.status;
@@ -88,6 +122,8 @@ export function MyPlugins() {
     [location.search],
   );
   const highlightedSubmissionId = Number(searchParams.get("submission") ?? 0);
+  const deepLinkSection = parseDeepLinkSection(searchParams.get("section"));
+  const deepLinkFindingId = parseDeepLinkFindingId(searchParams.get("finding"));
   const [submissions, setSubmissions] = useState<PluginSubmission[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
@@ -210,6 +246,12 @@ export function MyPlugins() {
   const selectedSubmission =
     submissions.find((submission) => submission.id === selectedDetailId) ??
     null;
+  /**
+   * 深链参数只对 URL 指名的那一份投稿生效——手动点开别的投稿时不应该被别人的
+   * 分区与意见带跑。纯从 URL 与当前打开的投稿推导，不落 state。
+   */
+  const detailFollowsDeepLink =
+    selectedDetailId !== null && selectedDetailId === highlightedSubmissionId;
   const localizedStatusMeta = statusMeta();
   return (
     <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
@@ -450,6 +492,8 @@ export function MyPlugins() {
         key={selectedDetailId ?? "closed"}
         submissionId={selectedDetailId}
         fallbackSubmission={selectedSubmission}
+        initialSection={detailFollowsDeepLink ? deepLinkSection : undefined}
+        initialFindingId={detailFollowsDeepLink ? deepLinkFindingId : null}
         onOpenChange={(open) => {
           if (!open) closeSubmissionDetail();
         }}

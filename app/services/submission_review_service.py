@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import and_, desc, func, or_, select, update
+from sqlalchemy import and_, desc, func, inspect as sa_inspect, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -67,6 +67,7 @@ from app.services.review_check_matrix import (
     ReviewCheckMatrixService,
     review_check_matrix_service,
 )
+from app.services.conversation_surface_service import conversation_surface_service
 from app.services.review_comment_summary import summarize_review_comments
 from app.services.review_job_service import ReviewJobService
 from app.services.review_notification_service import (
@@ -643,16 +644,12 @@ class SubmissionReviewService:
                 event_type=ReviewEventType.COMMENTED,
                 payload={"comment_id": comment.id, "severity": data.severity.value},
             )
-            if data.severity in {
-                ReviewCommentSeverity.CRITICAL,
-                ReviewCommentSeverity.MAJOR,
-            }:
-                await self.notification_service.blocking_comment(
-                    db,
-                    submission_id=review_case.submission_id,
-                    actor_id=actor_id,
-                    comment_id=comment.id,
-                )
+            await self.notification_service.comment_added(
+                db,
+                submission_id=review_case.submission_id,
+                actor_id=actor_id,
+                comment_id=comment.id,
+            )
         await db.refresh(comment)
         return comment
 
@@ -679,7 +676,7 @@ class SubmissionReviewService:
             if data.body is not None:
                 comment.body = data.body
             comment.updated_at = utc_now()
-            self._add_event(
+            event = self._add_event(
                 db,
                 submission_id=review_case.submission_id,
                 case_id=review_case.id,
@@ -689,6 +686,14 @@ class SubmissionReviewService:
                     "comment_id": comment.id,
                     "severity": comment.severity.value,
                 },
+            )
+            await db.flush()
+            await self.notification_service.comment_updated(
+                db,
+                submission_id=review_case.submission_id,
+                actor_id=actor_id,
+                comment_id=comment.id,
+                event_id=event.id,
             )
         await db.refresh(comment)
         return comment
@@ -724,17 +729,14 @@ class SubmissionReviewService:
                     "severity": comment.severity.value,
                 },
             )
-            if not resolved and comment.severity in {
-                ReviewCommentSeverity.CRITICAL,
-                ReviewCommentSeverity.MAJOR,
-            }:
+            if not resolved:
                 await db.flush()
-                await self.notification_service.blocking_comment(
+                await self.notification_service.comment_reopened(
                     db,
                     submission_id=review_case.submission_id,
                     actor_id=actor_id,
                     comment_id=comment.id,
-                    reopened_event_id=event.id,
+                    event_id=event.id,
                 )
         await db.refresh(comment)
         return comment
@@ -1103,6 +1105,7 @@ class SubmissionReviewService:
                     else None
                 )
                 self.enrich_submission_with_progress(submission, matrix)
+            await self.attach_finding_threads(db, page_result.items)
             return page_result
 
         if filters.scope == ReviewSubmissionScope.ARCHIVE:
@@ -1331,7 +1334,73 @@ class SubmissionReviewService:
             )
             self.enrich_submission_with_progress(submission, matrix)
             setattr(submission, "terminal_kind", terminal_kinds.get(submission.id))
+        await self.attach_finding_threads(db, submissions)
         return submissions
+
+    async def attach_finding_threads(
+        self,
+        db: AsyncSession,
+        submissions: list[PluginSubmission],
+    ) -> None:
+        """Attach each loaded finding's conversation summary in one query.
+
+        A submission can carry dozens of findings across its cases, so the
+        summaries are fetched in a single batch and assembled in memory.
+        Findings without a conversation keep ``thread=None``.
+        """
+        comments: dict[int, PluginReviewComment] = {}
+        for submission in submissions:
+            for comment in self._loaded_review_comments(submission):
+                comments[comment.id] = comment
+        if not comments:
+            return
+        summaries = await conversation_surface_service.finding_thread_summaries(
+            db,
+            comment_ids=comments.keys(),
+        )
+        for comment_id, comment in comments.items():
+            setattr(comment, "thread", summaries.get(comment_id))
+
+    async def attach_finding_thread(
+        self,
+        db: AsyncSession,
+        comment: PluginReviewComment,
+    ) -> PluginReviewComment:
+        """Attach one finding's conversation summary (single-finding responses)."""
+        summaries = await conversation_surface_service.finding_thread_summaries(
+            db,
+            comment_ids=(comment.id,),
+        )
+        setattr(comment, "thread", summaries.get(comment.id))
+        return comment
+
+    @classmethod
+    def _loaded_review_comments(
+        cls,
+        submission: PluginSubmission,
+    ) -> list[PluginReviewComment]:
+        """Collect findings already loaded on this submission.
+
+        Only loaded collections are read: touching an unloaded relationship would
+        trigger a lazy load, which is exactly the N+1 this batch avoids (and it
+        would fail outside a greenlet).
+        """
+        unloaded = sa_inspect(submission).unloaded
+        cases: list[PluginReviewCase] = []
+        if (
+            "current_review_case" not in unloaded
+            and submission.current_review_case is not None
+        ):
+            cases.append(submission.current_review_case)
+        if "review_cases" not in unloaded:
+            cases.extend(submission.review_cases)
+        comments: dict[int, PluginReviewComment] = {}
+        for review_case in cases:
+            if "comments" in sa_inspect(review_case).unloaded:
+                continue
+            for comment in review_case.comments:
+                comments[comment.id] = comment
+        return list(comments.values())
 
     @staticmethod
     async def _terminal_kinds(

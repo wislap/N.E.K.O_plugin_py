@@ -163,7 +163,7 @@ test('a rejected refresh on My Plugins returns to login and recovers through the
   });
 
   await loginThroughOry(page, alice, '/my/plugins');
-  await expect(page.getByRole('heading', { name: '我的插件申请' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '我的插件投稿' })).toBeVisible();
   expect(passwordSubmissionCount).toBe(1);
   await expect.poll(() => tokenGrantSnapshot(tokenLedger.authorization_code)).toEqual({
     requests: 1,
@@ -267,7 +267,7 @@ test('a rejected refresh on My Plugins returns to login and recovers through the
     identity: { traits: { email: alice.email } },
   });
 
-  const protectedHeading = page.getByRole('heading', { name: '我的插件申请' });
+  const protectedHeading = page.getByRole('heading', { name: '我的插件投稿' });
   await expect(page).toHaveURL((url) => url.hash === LOGIN_DESTINATION);
   await expect(page.getByRole('heading', { name: '授权 N.E.K.O. Market' })).toBeVisible();
   await expect(protectedHeading).toHaveCount(0);
@@ -288,7 +288,7 @@ test('a rejected refresh on My Plugins returns to login and recovers through the
   await authorizationCodeResponse;
 
   await expect(page).toHaveURL((url) => url.hash === '#/my/plugins');
-  await expect(page.getByRole('heading', { name: '我的插件申请' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '我的插件投稿' })).toBeVisible();
   await expect(page.getByRole('button', { name: '打开用户菜单' })).toBeVisible();
   await expect.poll(() => page.evaluate(storedMarketSession)).toMatchObject({
     accessToken: expect.any(String),

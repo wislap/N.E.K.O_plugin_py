@@ -471,7 +471,7 @@ def _assert_review_started_notification(
         "review_handoff",
         "插件申请已开始审核",
         "审核员已接手你的插件申请，可在申请详情中查看进度。",
-        f"/my/plugins?submission={submission_id}",
+        f"/my/plugins?submission={submission_id}&section=overview",
         f"review:{submission_id}:case:{case_id}:started",
         False,
         None,
