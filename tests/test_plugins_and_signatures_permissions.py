@@ -8,7 +8,8 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Plugin, PluginSignature, ServerKeyPair, Version
+from app.models import Plugin, PluginSignature, ServerKeyPair, Version, Zone
+from app.models.plugin import PluginStatus
 from app.services.repository_readme_service import RepositoryReadmeService
 from app.services.signature_service import SignatureService
 from tests.conftest import create_test_user
@@ -163,6 +164,113 @@ async def test_public_plugin_lists_include_full_description(
         json={"description": "x" * 20_001},
     )
     assert oversized_update.status_code == 422
+
+
+async def test_public_market_stats_aggregate_all_approved_plugins(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    first_author = await create_test_user(
+        db_session,
+        "stats_first_author",
+        "stats-first@example.com",
+    )
+    second_author = await create_test_user(
+        db_session,
+        "stats_second_author",
+        "stats-second@example.com",
+    )
+    plugins = [
+        await make_plugin(author=first_author, slug="stats_one"),
+        await make_plugin(author=first_author, slug="stats_two"),
+        await make_plugin(author=second_author, slug="stats_three"),
+    ]
+    plugins[0].download_count = 2
+    plugins[1].download_count = 5
+    plugins[2].download_count = 11
+    hidden = await make_plugin(author=second_author, slug="stats_hidden")
+    hidden.status = PluginStatus.DISABLED
+    hidden.download_count = 1000
+    await db_session.commit()
+
+    response = await client.get("/api/v1/plugins/stats")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "total_plugins": 3,
+        "total_downloads": 18,
+        "active_developers": 2,
+        "new_plugins_this_week": 3,
+    }
+
+
+async def test_public_catalog_filters_and_pages_on_the_server(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    author = await create_test_user(
+        db_session,
+        "catalog_query_author",
+        "catalog-query@example.com",
+    )
+    game = Zone(name="Game", slug="game", sort_order=1)
+    tool = Zone(name="Tool", slug="tool", sort_order=2)
+    db_session.add_all([game, tool])
+    await db_session.commit()
+
+    featured = await make_plugin(author=author, slug="catalog_featured", name="Featured")
+    featured.zone_id = game.id
+    featured.is_featured = 1
+    featured.download_count = 5
+    popular = await make_plugin(author=author, slug="catalog_popular", name="Popular")
+    popular.zone_id = game.id
+    popular.download_count = 50
+    tagged = await make_plugin(author=author, slug="catalog_tagged", name="Tagged")
+    tagged.zone_id = tool.id
+    tagged.tags = ["needle-tag", "工具"]
+    literal_wildcard = await make_plugin(
+        author=author,
+        slug="catalog_literal_wildcard",
+        name="Literal wildcard",
+    )
+    literal_wildcard.tags = ["100% ready"]
+    await db_session.commit()
+
+    game_page = await client.get(
+        "/api/v1/plugins",
+        params={"zone": "game", "sort_by": "catalog", "page": 1, "page_size": 2},
+    )
+    tagged_search = await client.get(
+        "/api/v1/plugins",
+        params={"q": "needle-tag", "page_size": 9},
+    )
+    translated_tag_search = await client.get(
+        "/api/v1/plugins",
+        params={"q": "工具", "page_size": 9},
+    )
+    literal_wildcard_search = await client.get(
+        "/api/v1/plugins",
+        params={"q": "%", "page_size": 9},
+    )
+
+    assert game_page.status_code == 200
+    assert [item["slug"] for item in game_page.json()["items"]] == [
+        "catalog_featured",
+        "catalog_popular",
+    ]
+    assert game_page.json()["total"] == 2
+    assert tagged_search.status_code == 200
+    assert [item["slug"] for item in tagged_search.json()["items"]] == [
+        "catalog_tagged",
+    ]
+    assert [item["slug"] for item in translated_tag_search.json()["items"]] == [
+        "catalog_tagged",
+    ]
+    assert [item["slug"] for item in literal_wildcard_search.json()["items"]] == [
+        "catalog_literal_wildcard",
+    ]
 
 
 async def test_public_plugin_repository_readme_uses_approved_commit_and_cache(

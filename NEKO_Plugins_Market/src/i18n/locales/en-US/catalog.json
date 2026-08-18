@@ -245,6 +245,7 @@
       "listView": "List view",
       "loadingPlugin": "Loading plugin…",
       "noMatchingPluginFound": "No matching plugin found",
+      "pagination": "Plugin pagination",
       "previousPage": "Previous page",
       "nextPage": "Next page"
     },

@@ -13,6 +13,7 @@ import { copy } from "../i18n/index.js";
 const DEFAULT_PORT = 48911
 const PORT_RANGE = [48911, 48912, 48913, 48914, 48915] as const
 const PROBE_TIMEOUT = 3000
+const PROBE_CACHE_TTL = 10_000
 const POLL_INTERVAL = 1000
 
 const STORAGE_KEY_TOKEN = "neko_bridge_token"
@@ -60,6 +61,9 @@ class NekoBridge {
   private _port: number | null = null
   private _token: string | null = null
   private _online: boolean | null = null
+  private _lastStatus: BridgeStatus | null = null
+  private _lastProbeAt = 0
+  private _probePromise: Promise<BridgeStatus | null> | null = null
 
   constructor() {
     // 从 localStorage 恢复
@@ -87,28 +91,44 @@ class NekoBridge {
    * 会依次尝试已知端口，找到后缓存。
    */
   async probe(): Promise<BridgeStatus | null> {
+    if (Date.now() - this._lastProbeAt < PROBE_CACHE_TTL) {
+      return this._lastStatus
+    }
+    if (this._probePromise) return this._probePromise
+
+    this._probePromise = this._probe()
+    try {
+      const status = await this._probePromise
+      this._lastStatus = status
+      this._lastProbeAt = Date.now()
+      this._online = Boolean(status)
+      return status
+    } finally {
+      this._probePromise = null
+    }
+  }
+
+  private async _probe(): Promise<BridgeStatus | null> {
     // 优先尝试缓存的端口
     if (this._port) {
       const status = await this._probePort(this._port)
       if (status) {
-        this._online = true
         return status
       }
     }
 
-    // 扫描端口范围
-    for (const port of PORT_RANGE) {
-      if (port === this._port) continue
-      const status = await this._probePort(port)
-      if (status) {
-        this._port = port
-        localStorage.setItem(STORAGE_KEY_PORT, String(port))
-        this._online = true
-        return status
-      }
+    // 用户明确发起安装时并行探测有限端口，避免最坏 5 × timeout。
+    const ports = PORT_RANGE.filter((port) => port !== this._port)
+    const statuses = await Promise.all(
+      ports.map(async (port) => ({ port, status: await this._probePort(port) })),
+    )
+    const match = statuses.find(({ status }) => status !== null)
+    if (match?.status) {
+      this._port = match.port
+      localStorage.setItem(STORAGE_KEY_PORT, String(match.port))
+      return match.status
     }
 
-    this._online = false
     return null
   }
 
@@ -160,6 +180,8 @@ class NekoBridge {
     localStorage.removeItem(STORAGE_KEY_TOKEN)
     localStorage.removeItem(STORAGE_KEY_PORT)
     this._online = null
+    this._lastStatus = null
+    this._lastProbeAt = 0
   }
 
   // ─── 安装 ────────────────────────────────────────────────────

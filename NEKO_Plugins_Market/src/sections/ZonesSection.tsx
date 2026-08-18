@@ -1,30 +1,24 @@
 import { copy } from "../i18n/index.js";
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { ZoneCard } from '@/components/ZoneCard';
 import { zones as fallbackZones } from '@/data';
-import { zonesApi } from '@/services/zones';
 import type { Zone } from '@/types';
 import { listContainer } from '@/lib/animations';
 import { isDebugDataEnabled } from '@/lib/debug';
 import { logError } from '@/lib/error-reporting';
+import { useQuery } from '@tanstack/react-query';
+import { publicZonesQuery } from '@/services/public-catalog-queries';
 
 export function ZonesSection() {
-  const [zones, setZones] = useState<Zone[]>(
-    isDebugDataEnabled ? fallbackZones : []
-  );
+  const zonesQuery = useQuery(publicZonesQuery());
+  const zones: Zone[] = zonesQuery.data?.length
+    ? zonesQuery.data
+    : (isDebugDataEnabled ? fallbackZones : []);
 
   useEffect(() => {
-    let isMounted = true;
-
-    zonesApi.list()
-      .then((data) => {
-        if (isMounted && data.length > 0) {
-          setZones(data);
-        }
-      })
-      .catch((error) => {
-        logError(error, {
+    if (zonesQuery.error) {
+      logError(zonesQuery.error, {
           title: copy("catalog:auto.zonesSection.homePagePartitionLoadingFailed"),
           severity: 'warn',
           context: {
@@ -32,16 +26,9 @@ export function ZonesSection() {
             action: 'loadZones',
             fallbackEnabled: isDebugDataEnabled
           }
-        });
-        if (isMounted && isDebugDataEnabled) {
-          setZones(fallbackZones);
-        }
       });
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+    }
+  }, [zonesQuery.error]);
 
   return (
     <section className="py-20 bg-[#0F0F1A]">

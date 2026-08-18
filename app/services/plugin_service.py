@@ -1,13 +1,16 @@
 from app.i18n import tr
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import case, select, func, and_, or_, desc, asc, delete, update
+from sqlalchemy import String, case, cast, exists, select, func, and_, or_, desc, asc, delete, update
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
+from datetime import timedelta
 
 from app.models.plugin import Plugin, PluginStatus
 from app.models.plugin_like import PluginLike
 from app.models.category import Category
+from app.models.zone import Zone
 from app.models.plugin_signature import PluginSignature
+from app.services.public_catalog_projection import public_catalog_ratings_option
 from app.models.plugin_submission import PluginSubmission
 from app.core.database_dialects import conflict_insert
 from app.core.time import utc_now
@@ -16,6 +19,54 @@ from app.schemas.common import PaginatedResponse
 
 
 class PluginService:
+
+    @staticmethod
+    def _literal_contains_pattern(value: str) -> str:
+        escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return f"%{escaped}%"
+
+    @staticmethod
+    def _tag_search_filter(db: AsyncSession, pattern: str):
+        dialect = db.get_bind().dialect.name
+        if dialect == "postgresql":
+            tag_values = func.json_array_elements_text(Plugin.tags).table_valued(
+                "value"
+            ).alias("plugin_tag")
+        elif dialect == "sqlite":
+            tag_values = func.json_each(Plugin.tags).table_valued(
+                "key", "value"
+            ).alias("plugin_tag")
+        else:
+            return cast(Plugin.tags, String).ilike(pattern, escape="\\")
+        return exists(
+            select(1)
+            .select_from(tag_values)
+            .where(cast(tag_values.c.value, String).ilike(pattern, escape="\\"))
+            .correlate(Plugin)
+        )
+
+    @staticmethod
+    async def get_public_market_stats(db: AsyncSession) -> dict[str, int]:
+        week_ago = utc_now() - timedelta(days=7)
+        row = (
+            await db.execute(
+                select(
+                    func.count(Plugin.id),
+                    func.coalesce(func.sum(Plugin.download_count), 0),
+                    func.count(func.distinct(Plugin.author_id)),
+                    func.coalesce(
+                        func.sum(case((Plugin.created_at >= week_ago, 1), else_=0)),
+                        0,
+                    ),
+                ).where(Plugin.status == PluginStatus.APPROVED)
+            )
+        ).one()
+        return {
+            "total_plugins": int(row[0]),
+            "total_downloads": int(row[1]),
+            "active_developers": int(row[2]),
+            "new_plugins_this_week": int(row[3]),
+        }
     
     @staticmethod
     async def get_plugin_by_id(db: AsyncSession, plugin_id: int) -> Optional[Plugin]:
@@ -93,7 +144,7 @@ class PluginService:
         query = select(Plugin).options(
             selectinload(Plugin.categories),
             selectinload(Plugin.zone),
-            selectinload(Plugin.ratings),
+            public_catalog_ratings_option(),
         )
         
         # 构建过滤条件
@@ -107,10 +158,12 @@ class PluginService:
         
         # 关键词搜索
         if params.q:
+            search_pattern = PluginService._literal_contains_pattern(params.q)
             search_filter = or_(
-                Plugin.name.ilike(f"%{params.q}%"),
-                Plugin.description.ilike(f"%{params.q}%"),
-                Plugin.short_description.ilike(f"%{params.q}%")
+                Plugin.name.ilike(search_pattern, escape="\\"),
+                Plugin.description.ilike(search_pattern, escape="\\"),
+                Plugin.short_description.ilike(search_pattern, escape="\\"),
+                PluginService._tag_search_filter(db, search_pattern),
             )
             filters.append(search_filter)
         
@@ -133,6 +186,8 @@ class PluginService:
         # 分类筛选（需要join）
         if params.category:
             query = query.join(Plugin.categories).where(Category.slug == params.category)
+        if params.zone:
+            query = query.join(Plugin.zone).where(Zone.slug == params.zone)
         
         # 获取总数
         count_query = select(func.count()).select_from(query.subquery())
@@ -140,11 +195,19 @@ class PluginService:
         total = total_result.scalar()
         
         # 排序
-        sort_field = getattr(Plugin, params.sort_by or "created_at")
-        if params.sort_order == "asc":
-            query = query.order_by(asc(sort_field))
+        if params.sort_by == "catalog":
+            query = query.order_by(
+                desc(Plugin.is_featured),
+                desc(Plugin.download_count),
+                desc(Plugin.created_at),
+                desc(Plugin.id),
+            )
         else:
-            query = query.order_by(desc(sort_field))
+            sort_field = getattr(Plugin, params.sort_by or "created_at")
+            if params.sort_order == "asc":
+                query = query.order_by(asc(sort_field), asc(Plugin.id))
+            else:
+                query = query.order_by(desc(sort_field), desc(Plugin.id))
         
         # 分页
         offset = (page - 1) * page_size
@@ -323,7 +386,7 @@ class PluginService:
             .options(
                 selectinload(Plugin.categories),
                 selectinload(Plugin.zone),
-                selectinload(Plugin.ratings),
+                public_catalog_ratings_option(),
             )
             .where(
                 and_(
@@ -344,7 +407,7 @@ class PluginService:
             .options(
                 selectinload(Plugin.categories),
                 selectinload(Plugin.zone),
-                selectinload(Plugin.ratings),
+                public_catalog_ratings_option(),
             )
             .where(Plugin.status == PluginStatus.APPROVED)
             .order_by(desc(Plugin.download_count))
@@ -360,7 +423,7 @@ class PluginService:
             .options(
                 selectinload(Plugin.categories),
                 selectinload(Plugin.zone),
-                selectinload(Plugin.ratings),
+                public_catalog_ratings_option(),
             )
             .where(Plugin.status == PluginStatus.APPROVED)
             .order_by(desc(Plugin.created_at))

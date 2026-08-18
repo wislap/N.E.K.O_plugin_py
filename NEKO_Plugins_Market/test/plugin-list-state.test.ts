@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   beginPluginSearchNavigation,
   clampPluginListPage,
+  getPluginPaginationItems,
   filterAndSortPlugins,
   parsePluginListQuery,
   pluginRouteSearchQuery,
@@ -75,6 +76,28 @@ describe("plugin list URL state", () => {
       pluginListPageNeedsCanonicalization(new URLSearchParams(), 1),
       false,
     );
+  });
+
+  it("keeps pagination controls bounded for very large catalogs", () => {
+    assert.deepEqual(getPluginPaginationItems(1, 10_000), [1, 2, 3, 4, 5, "ellipsis", 10_000]);
+    assert.deepEqual(getPluginPaginationItems(5_000, 10_000), [
+      1,
+      "ellipsis",
+      4_999,
+      5_000,
+      5_001,
+      "ellipsis",
+      10_000,
+    ]);
+    assert.deepEqual(getPluginPaginationItems(10_000, 10_000), [
+      1,
+      "ellipsis",
+      9_996,
+      9_997,
+      9_998,
+      9_999,
+      10_000,
+    ]);
   });
 
   it("preserves the previous query as one browser-history entry", () => {

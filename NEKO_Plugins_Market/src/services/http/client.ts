@@ -3,6 +3,7 @@ import { getStoredAccessToken } from "@/services/auth-session";
 import { refreshOryAccessToken } from "@/services/oauth";
 import type { RequestBody } from "@/services/types";
 import { ApiError, createNetworkApiError, parseErrorResponse } from "./errors";
+import { throwIfAborted } from './request-policy';
 import { copy, currentLocale } from "@/i18n";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
@@ -61,6 +62,9 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
       headers
     });
   } catch (error) {
+    if (options.signal?.aborted) {
+      throw error;
+    }
     const networkError = createNetworkApiError(error, { path, method, requestId });
     logError(networkError, {
       severity: "error",
@@ -73,7 +77,9 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   const responseRequestId = response.headers.get(REQUEST_ID_HEADER) ?? requestId;
 
   if (response.status === 401 && token) {
+    throwIfAborted(options.signal);
     const newToken = await refreshOryAccessToken();
+    throwIfAborted(options.signal);
     if (newToken) {
       const retryHeaders = new Headers(headers);
       retryHeaders.set("Authorization", `Bearer ${newToken}`);

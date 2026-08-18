@@ -245,6 +245,7 @@
       "listView": "列表视图",
       "loadingPlugin": "正在加载插件…",
       "noMatchingPluginFound": "没有找到匹配的插件",
+      "pagination": "插件分页",
       "previousPage": "上一页",
       "nextPage": "下一页"
     },

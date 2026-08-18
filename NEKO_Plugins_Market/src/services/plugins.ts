@@ -11,26 +11,29 @@ export type RepositoryReadmeResponse = {
 };
 
 export const pluginsApi = {
-  async list(params: PluginQuery = {}) {
-    const data = await request<PaginatedResponse<Plugin>>(`/plugins${queryString(params)}`);
+  async list(params: PluginQuery = {}, signal?: AbortSignal) {
+    const data = await request<PaginatedResponse<Plugin>>(
+      `/plugins${queryString(params)}`,
+      { signal },
+    );
     return {
       ...data,
       items: data.items.map(toMarketPlugin)
     };
   },
 
-  async featured(limit = 6) {
-    const data = await request<Plugin[]>(`/plugins/featured?limit=${limit}`);
+  async featured(limit = 6, signal?: AbortSignal) {
+    const data = await request<Plugin[]>(`/plugins/featured?limit=${limit}`, { signal });
     return data.map(toMarketPlugin);
   },
 
-  async popular(limit = 6) {
-    const data = await request<Plugin[]>(`/plugins/popular?limit=${limit}`);
+  async popular(limit = 6, signal?: AbortSignal) {
+    const data = await request<Plugin[]>(`/plugins/popular?limit=${limit}`, { signal });
     return data.map(toMarketPlugin);
   },
 
-  async newest(limit = 6) {
-    const data = await request<Plugin[]>(`/plugins/newest?limit=${limit}`);
+  async newest(limit = 6, signal?: AbortSignal) {
+    const data = await request<Plugin[]>(`/plugins/newest?limit=${limit}`, { signal });
     return data.map(toMarketPlugin);
   },
 
@@ -39,15 +42,13 @@ export const pluginsApi = {
     return toMarketPlugin(data);
   },
 
-  /** 返回未经 mapper 转换的 raw plugin 对象（保留 author_id / latest_version 等服务端字段）。
-   *  用于需要权限判断或读取版本元数据的页面（如 PluginDetail 版本 tab）。
-   */
-  async getRawById(id: string) {
-    return request<Plugin>(`/plugins/${id}`);
+  async getDetailById(id: string, signal?: AbortSignal) {
+    const raw = await request<Plugin>(`/plugins/${id}`, { signal });
+    return { raw, plugin: toMarketPlugin(raw) };
   },
 
-  getRepositoryReadme(id: string) {
-    return request<RepositoryReadmeResponse>(`/plugins/${id}/readme`);
+  getRepositoryReadme(id: string, signal?: AbortSignal) {
+    return request<RepositoryReadmeResponse>(`/plugins/${id}/readme`, { signal });
   },
 
   mine() {

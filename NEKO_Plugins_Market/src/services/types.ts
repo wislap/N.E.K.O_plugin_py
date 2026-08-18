@@ -330,8 +330,9 @@ export interface ReviewCreateRequest {
 export type PluginQuery = {
   q?: string;
   category?: string;
+  zone?: string;
   author?: string;
-  sort_by?: "created_at" | "download_count" | "likes" | "name";
+  sort_by?: "catalog" | "created_at" | "updated_at" | "download_count" | "likes" | "name";
   sort_order?: "asc" | "desc";
   featured_only?: boolean;
   page?: number;

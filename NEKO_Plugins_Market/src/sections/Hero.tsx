@@ -1,15 +1,17 @@
 import { copy } from "../i18n/index.js";
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Download, Users, Package, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { stats as fallbackStats } from '@/data';
 import { formatNumber } from '@/lib/utils';
 import { isDebugDataEnabled } from '@/lib/debug';
-import { marketApi } from '@/services/market';
 import type { MarketStats } from '@/services/types';
 import { logError } from '@/lib/error-reporting';
 import projectNekoEnglishLogo from '@/assets/brand/project-neko-en.png';
+import { useReducedMotion } from 'framer-motion';
+import { useQuery } from '@tanstack/react-query';
+import { publicStatsQuery } from '@/services/public-catalog-queries';
 
 const emptyStats: MarketStats = {
   totalPlugins: 0,
@@ -20,9 +22,10 @@ const emptyStats: MarketStats = {
 
 export function Hero() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [stats, setStats] = useState<MarketStats>(
-    isDebugDataEnabled ? fallbackStats : emptyStats
-  );
+  const shouldReduceMotion = useReducedMotion();
+  const statsQuery = useQuery(publicStatsQuery());
+  const stats: MarketStats = statsQuery.data
+    ?? (isDebugDataEnabled ? fallbackStats : emptyStats);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -71,7 +74,9 @@ export function Hero() {
       opacity: number;
     }> = [];
 
-    for (let i = 0; i < 50; i++) {
+    const drawConnections = window.innerWidth >= 768;
+    const particleCount = drawConnections ? 36 : 20;
+    for (let i = 0; i < particleCount; i++) {
       particles.push({
         x: Math.random() * canvas.width,
         y: Math.random() * canvas.height,
@@ -82,9 +87,16 @@ export function Hero() {
       });
     }
 
-    let animationId: number;
+    let animationId: number | null = null;
+    let previousFrame = 0;
+    const minimumFrameInterval = 1000 / 30;
 
-    const animate = () => {
+    const animate = (timestamp: number) => {
+      if (timestamp - previousFrame < minimumFrameInterval) {
+        animationId = requestAnimationFrame(animate);
+        return;
+      }
+      previousFrame = timestamp;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       particles.forEach((particle) => {
@@ -103,8 +115,11 @@ export function Hero() {
       });
 
       // Draw connections
-      particles.forEach((p1, i) => {
-        particles.slice(i + 1).forEach((p2) => {
+      if (drawConnections) {
+        for (let i = 0; i < particles.length; i += 1) {
+          const p1 = particles[i];
+          for (let j = i + 1; j < particles.length; j += 1) {
+            const p2 = particles[j];
           const dx = p1.x - p2.x;
           const dy = p1.y - p2.y;
           const dist = Math.sqrt(dx * dx + dy * dy);
@@ -118,33 +133,40 @@ export function Hero() {
             ctx.stroke();
             ctx.globalAlpha = 1;
           }
-        });
-      });
+          }
+        }
+      }
 
       animationId = requestAnimationFrame(animate);
     };
 
-    animate();
+    const updateAnimationForVisibility = () => {
+      if (document.hidden) {
+        if (animationId !== null) cancelAnimationFrame(animationId);
+        animationId = null;
+        return;
+      }
+      if (animationId === null) {
+        previousFrame = 0;
+        animationId = requestAnimationFrame(animate);
+      }
+    };
+
+    document.addEventListener('visibilitychange', updateAnimationForVisibility);
+    updateAnimationForVisibility();
 
     return () => {
       window.removeEventListener('resize', resizeCanvas);
+      document.removeEventListener('visibilitychange', updateAnimationForVisibility);
       themeObserver.disconnect();
-      cancelAnimationFrame(animationId);
+      if (animationId !== null) cancelAnimationFrame(animationId);
       probe.remove();
     };
-  }, []);
+  }, [shouldReduceMotion]);
 
   useEffect(() => {
-    let isMounted = true;
-
-    marketApi.getStats()
-      .then((data) => {
-        if (isMounted) {
-          setStats(data);
-        }
-      })
-      .catch((error) => {
-        logError(error, {
+    if (statsQuery.error) {
+      logError(statsQuery.error, {
           title: copy("catalog:auto.hero.homePageStatisticsLoadingFailed"),
           severity: 'warn',
           context: {
@@ -152,16 +174,9 @@ export function Hero() {
             action: 'loadMarketStats',
             fallbackEnabled: isDebugDataEnabled
           }
-        });
-        if (isMounted && isDebugDataEnabled) {
-          setStats(fallbackStats);
-        }
       });
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+    }
+  }, [statsQuery.error]);
 
   const statItems = [
     { icon: Package, value: stats.totalPlugins, label: copy("catalog:auto.hero.totalNumberOfPlugins") },
@@ -176,10 +191,13 @@ export function Hero() {
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_30%,rgba(255,255,255,0.98)_0%,rgba(255,255,255,0.56)_30%,rgba(255,255,255,0)_62%)] dark:hidden" />
 
       {/* Particle canvas */}
-      <canvas
-        ref={canvasRef}
-        className="absolute inset-0 pointer-events-none opacity-55 dark:opacity-100"
-      />
+      {!shouldReduceMotion && (
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none opacity-55 dark:opacity-100"
+        />
+      )}
 
       {/* Gradient orbs */}
       <div className="absolute left-[8%] top-[16%] h-80 w-80 rounded-full bg-sky-300/15 blur-[110px] dark:left-1/4 dark:top-1/4 dark:h-96 dark:w-96 dark:bg-primary/20 dark:blur-[128px]" />

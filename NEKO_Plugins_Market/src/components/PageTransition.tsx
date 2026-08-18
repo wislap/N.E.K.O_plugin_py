@@ -17,7 +17,6 @@ export function PageTransition({ children }: PageTransitionProps) {
       variants={pageTransition}
       initial="initial"
       animate="animate"
-      exit="exit"
     >
       {children}
     </motion.div>

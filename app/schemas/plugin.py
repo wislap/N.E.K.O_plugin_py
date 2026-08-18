@@ -5,7 +5,9 @@ from datetime import datetime
 from app.models.plugin import PluginStatus
 
 
-PluginSortBy = Literal["created_at", "download_count", "likes", "name"]
+PluginSortBy = Literal[
+    "catalog", "created_at", "updated_at", "download_count", "likes", "name"
+]
 PluginSortOrder = Literal["asc", "desc"]
 MAX_PLUGIN_DESCRIPTION_CHARS = 20_000
 
@@ -169,9 +171,17 @@ class PluginRepositoryReadme(BaseModel):
     source_ref: Optional[str]
 
 
+class PublicMarketStats(BaseModel):
+    total_plugins: int
+    total_downloads: int
+    active_developers: int
+    new_plugins_this_week: int
+
+
 class PluginSearchParams(BaseModel):
     q: Optional[str] = None
     category: Optional[str] = None
+    zone: Optional[str] = None
     author: Optional[str] = None
     author_id: Optional[int] = None
     sort_by: PluginSortBy = "created_at"

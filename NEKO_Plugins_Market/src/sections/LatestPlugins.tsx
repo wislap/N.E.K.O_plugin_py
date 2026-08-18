@@ -1,36 +1,15 @@
 import { copy } from "../i18n/index.js";
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowRight, Clock } from 'lucide-react';
 import { PluginCard } from '@/components/PluginCard';
 import { Button } from '@/components/ui/button';
-import { pluginsApi } from '@/services/plugins';
-import type { Plugin } from '@/types';
 import { listContainer } from '@/lib/animations';
+import { useQuery } from '@tanstack/react-query';
+import { publicNewestQuery } from '@/services/public-catalog-queries';
 
 export function LatestPlugins() {
-  const [plugins, setPlugins] = useState<Plugin[]>([]);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    pluginsApi.newest(6)
-      .then((data) => {
-        if (isMounted) {
-          setPlugins(data);
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setPlugins([]);
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  const { data: plugins = [] } = useQuery(publicNewestQuery(6));
 
   return (
     <section className="py-20 bg-[#0F0F1A]">

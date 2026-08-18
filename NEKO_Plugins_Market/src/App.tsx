@@ -1,23 +1,26 @@
-import { lazy, Suspense, useLayoutEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { HashRouter, Routes, Route, useLocation } from 'react-router-dom';
-import { AnimatePresence } from 'framer-motion';
 import { ThemeProvider } from 'next-themes';
 import { useTranslation } from 'react-i18next';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { PageTransition } from '@/components/PageTransition';
 import { AppDiagnostics } from '@/components/AppDiagnostics';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Toaster } from '@/components/ui/sonner';
-import { Home } from '@/pages/Home';
-import { Plugins } from '@/pages/Plugins';
-import { PluginDetail } from '@/pages/PluginDetail';
-import { Upload } from '@/pages/Upload';
-import { Auth } from '@/pages/Auth';
-import { OAuthCallback } from '@/pages/OAuthCallback';
-import { LogoutComplete } from '@/pages/LogoutComplete';
-import { MyPlugins } from '@/pages/MyPlugins';
-import { AuthorProfile } from '@/pages/AuthorProfile';
+import { isMarketSessionChangeStorageKey } from '@/services/auth-session';
+import { resetPublicCatalogForSession } from '@/services/public-catalog-queries';
+
+const Home = lazy(() => import('@/pages/Home').then((module) => ({ default: module.Home })));
+const Plugins = lazy(() => import('@/pages/Plugins').then((module) => ({ default: module.Plugins })));
+const PluginDetail = lazy(() => import('@/pages/PluginDetail').then((module) => ({ default: module.PluginDetail })));
+const Upload = lazy(() => import('@/pages/Upload').then((module) => ({ default: module.Upload })));
+const Auth = lazy(() => import('@/pages/Auth').then((module) => ({ default: module.Auth })));
+const OAuthCallback = lazy(() => import('@/pages/OAuthCallback').then((module) => ({ default: module.OAuthCallback })));
+const LogoutComplete = lazy(() => import('@/pages/LogoutComplete').then((module) => ({ default: module.LogoutComplete })));
+const MyPlugins = lazy(() => import('@/pages/MyPlugins').then((module) => ({ default: module.MyPlugins })));
+const AuthorProfile = lazy(() => import('@/pages/AuthorProfile').then((module) => ({ default: module.AuthorProfile })));
 
 const AdminApp = lazy(() => import('@/admin/AdminApp').then((module) => ({ default: module.AdminApp })));
 
@@ -57,14 +60,14 @@ function ScrollToTop() {
   return null;
 }
 
-function PublicRoutes() {
+function PublicRouteTree() {
   const location = useLocation();
 
   return (
     <>
       <Header />
-      <AnimatePresence mode="wait">
-        <Routes location={location} key={location.pathname}>
+      <Suspense fallback={<PageFallback />}>
+        <Routes location={location}>
           <Route path="/" element={withPublicTransition(<Home />)} />
           <Route path="/plugins" element={withPublicTransition(<Plugins />)} />
           <Route path="/plugin/:id" element={withPublicTransition(<PluginDetail />)} />
@@ -76,9 +79,43 @@ function PublicRoutes() {
           <Route path="/oauth/callback" element={withPublicTransition(<OAuthCallback />)} />
           <Route path="/logout/complete" element={withPublicTransition(<LogoutComplete />)} />
         </Routes>
-      </AnimatePresence>
+      </Suspense>
       <Footer />
     </>
+  );
+}
+
+function PublicRoutes() {
+  const [queryClient] = useState(() => new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 60_000,
+        gcTime: 10 * 60_000,
+        refetchOnWindowFocus: false,
+        retry: 1,
+      },
+    },
+  }));
+
+  useEffect(() => {
+    const resetCatalog = () => {
+      void resetPublicCatalogForSession(queryClient);
+    };
+    const resetCatalogForStorageChange = (event: StorageEvent) => {
+      if (isMarketSessionChangeStorageKey(event.key)) resetCatalog();
+    };
+    window.addEventListener('auth:changed', resetCatalog);
+    window.addEventListener('storage', resetCatalogForStorageChange);
+    return () => {
+      window.removeEventListener('auth:changed', resetCatalog);
+      window.removeEventListener('storage', resetCatalogForStorageChange);
+    };
+  }, [queryClient]);
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <PublicRouteTree />
+    </QueryClientProvider>
   );
 }
 

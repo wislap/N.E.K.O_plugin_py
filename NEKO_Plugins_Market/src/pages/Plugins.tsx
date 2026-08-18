@@ -14,14 +14,15 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { zones } from '@/data';
-import { pluginsApi } from '@/services/plugins';
-import type { Plugin } from '@/types';
+import type { PluginQuery } from '@/services/types';
 import { listContainer, softReveal } from '@/lib/animations';
 import { getErrorMessage, reportError } from '@/lib/error-reporting';
 import { localizedZone } from '@/i18n/taxonomy';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { publicPluginListQuery } from '@/services/public-catalog-queries';
 import {
   clampPluginListPage,
-  filterAndSortPlugins,
+  getPluginPaginationItems,
   parsePluginListQuery,
   pluginListPageNeedsCanonicalization,
   type PluginSortOption,
@@ -30,70 +31,70 @@ import {
 
 type ViewMode = 'grid' | 'list';
 
+const serviceSortFields: Record<PluginSortOption, NonNullable<PluginQuery['sort_by']>> = {
+  default: 'catalog',
+  downloads: 'download_count',
+  likes: 'likes',
+  latest: 'updated_at',
+};
+
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debouncedValue, setDebouncedValue] = useState(value);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedValue(value), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [delayMs, value]);
+
+  return debouncedValue;
+}
+
 export function Plugins() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
-  const [plugins, setPlugins] = useState<Plugin[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState('');
+  const [shouldAnimateList, setShouldAnimateList] = useState(true);
   const itemsPerPage = 9;
   const query = parsePluginListQuery(searchParams);
   const searchQuery = query.search;
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 250);
   const selectedZone = query.zone;
   const sortBy = query.sort;
+  const sortField = serviceSortFields[sortBy];
+  const serviceQuery: PluginQuery = {
+    q: debouncedSearchQuery || undefined,
+    zone: selectedZone === 'all' ? undefined : selectedZone,
+    sort_by: sortField,
+    sort_order: 'desc',
+    page: query.page,
+    page_size: itemsPerPage,
+  };
+  const listQuery = useQuery({
+    ...publicPluginListQuery(serviceQuery),
+    placeholderData: keepPreviousData,
+  });
+  const plugins = listQuery.data?.items ?? [];
+  const totalPlugins = listQuery.data?.total ?? 0;
+  const totalPages = listQuery.data?.total_pages ?? 0;
+  const currentPage = clampPluginListPage(query.page, totalPages);
+  const errorMessage = listQuery.error
+    ? getErrorMessage(listQuery.error, copy("catalog:auto.plugins.pluginListLoadingFailed"))
+    : '';
 
   useEffect(() => {
-    let isMounted = true;
-
-    async function fetchPlugins() {
-      try {
-        setIsLoading(true);
-        setErrorMessage('');
-        const data = await pluginsApi.list({ page_size: 100, sort_by: 'created_at', sort_order: 'desc' });
-        if (isMounted) {
-          setPlugins(data.items);
-        }
-      } catch (error) {
-        if (isMounted) {
-          const message = getErrorMessage(error, copy("catalog:auto.plugins.pluginListLoadingFailed"));
-          setErrorMessage(message);
-          setPlugins([]);
-        }
-        reportError(error, {
-          title: copy("catalog:auto.plugins.pluginListLoadingFailed"),
-          context: {
-            module: 'plugins',
-            action: 'list',
-            pageSize: 100
-          }
-        });
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    fetchPlugins();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // Filter and sort plugins
-  const filteredPlugins = filterAndSortPlugins(plugins, query);
-
-  // Pagination
-  const totalPages = Math.ceil(filteredPlugins.length / itemsPerPage);
-  const currentPage = clampPluginListPage(query.page, totalPages);
-  const paginatedPlugins = filteredPlugins.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
+    if (!listQuery.error) return;
+    reportError(listQuery.error, {
+      title: copy("catalog:auto.plugins.pluginListLoadingFailed"),
+      context: {
+        module: 'plugins',
+        action: 'list',
+        pageSize: itemsPerPage,
+      },
+    });
+  }, [listQuery.error]);
 
   if (
-    !isLoading
+    !listQuery.isPending
+    && !listQuery.isPlaceholderData
     && pluginListPageNeedsCanonicalization(searchParams, currentPage)
   ) {
     const canonicalParams = updatePluginListSearchParams(
@@ -133,7 +134,7 @@ export function Plugins() {
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-white mb-2">{copy("catalog:auto.plugins.allPlugins")}</h1>
           <p className="text-slate-400">
-            {copy("catalog:auto.plugins.common")} {filteredPlugins.length} {copy("catalog:auto.zoneCard.plugIns")}
+            {copy("catalog:auto.plugins.common")} {totalPlugins} {copy("catalog:auto.zoneCard.plugIns")}
           </p>
         </div>
 
@@ -235,7 +236,7 @@ export function Plugins() {
         </div>
 
         {/* Plugin Grid/List */}
-        {isLoading ? (
+        {listQuery.isPending ? (
           <div className="text-center py-20">
             <p className="text-slate-400 text-lg">{copy("catalog:auto.plugins.loadingPlugin")}</p>
           </div>
@@ -243,19 +244,28 @@ export function Plugins() {
           <div className="text-center py-20">
             <p className="text-red-400 text-lg">{errorMessage}</p>
           </div>
-        ) : paginatedPlugins.length > 0 ? (
+        ) : plugins.length > 0 ? (
           <motion.div
             variants={listContainer}
             initial="initial"
             animate="animate"
+            onAnimationComplete={() => setShouldAnimateList(false)}
+            aria-busy={listQuery.isFetching}
             className={
-              viewMode === 'grid'
+              `${viewMode === 'grid'
                 ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'
-                : 'flex flex-col gap-4'
+                : 'flex flex-col gap-4'} transition-opacity duration-150 ${
+                listQuery.isFetching ? 'opacity-65' : 'opacity-100'
+              }`
             }
           >
-            {paginatedPlugins.map((plugin) => (
-              <PluginCard key={plugin.id} plugin={plugin} variant={viewMode} />
+            {plugins.map((plugin) => (
+              <PluginCard
+                key={plugin.id}
+                plugin={plugin}
+                variant={viewMode}
+                animateEntrance={shouldAnimateList}
+              />
             ))}
           </motion.div>
         ) : (
@@ -271,7 +281,10 @@ export function Plugins() {
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-center gap-2 mt-12">
+          <nav
+            aria-label={copy("catalog:auto.plugins.pagination")}
+            className="flex items-center justify-center gap-2 mt-12"
+          >
             <Button
               variant="outline"
               size="sm"
@@ -281,19 +294,27 @@ export function Plugins() {
             >
               {copy("catalog:auto.plugins.previousPage")}
             </Button>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+            {getPluginPaginationItems(currentPage, totalPages).map((item, index) => item === 'ellipsis' ? (
+              <span
+                key={`ellipsis-${index}`}
+                aria-hidden="true"
+                className="px-1 text-slate-500"
+              >
+                …
+              </span>
+            ) : (
               <Button
-                key={page}
-                variant={currentPage === page ? 'default' : 'outline'}
+                key={item}
+                variant={currentPage === item ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => handlePageChange(page)}
+                onClick={() => handlePageChange(item)}
                 className={
-                  currentPage === page
+                  currentPage === item
                     ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                     : 'border-slate-700 text-slate-400 hover:text-white hover:bg-slate-800'
                 }
               >
-                {page}
+                {item}
               </Button>
             ))}
             <Button
@@ -305,7 +326,7 @@ export function Plugins() {
             >
               {copy("catalog:auto.plugins.nextPage")}
             </Button>
-          </div>
+          </nav>
         )}
       </div>
     </main>

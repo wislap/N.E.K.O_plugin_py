@@ -1,21 +1,22 @@
 import type { MarketStats } from "./types";
-import { pluginsApi } from "./plugins";
+import { request } from "./http/client";
 
-function recentMarketCount(items: Array<{ createdAt: string }>) {
-  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  return items.filter((item) => new Date(item.createdAt).getTime() >= weekAgo).length;
+interface MarketStatsResponse {
+  total_plugins: number;
+  total_downloads: number;
+  active_developers: number;
+  new_plugins_this_week: number;
 }
 
 export const marketApi = {
   async getStats(): Promise<MarketStats> {
-    const data = await pluginsApi.list({ page_size: 100 });
-    const plugins = data.items;
+    const data = await request<MarketStatsResponse>("/plugins/stats");
 
     return {
-      totalPlugins: data.total,
-      totalDownloads: plugins.reduce((total, plugin) => total + plugin.downloads, 0),
-      activeDevelopers: new Set(plugins.map((plugin) => plugin.author.name)).size,
-      newPluginsThisWeek: recentMarketCount(plugins)
+      totalPlugins: data.total_plugins,
+      totalDownloads: data.total_downloads,
+      activeDevelopers: data.active_developers,
+      newPluginsThisWeek: data.new_plugins_this_week,
     };
   }
 };

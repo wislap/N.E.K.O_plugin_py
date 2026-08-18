@@ -15,6 +15,7 @@ type PluginCardVariant = "grid" | "list";
 interface PluginCardProps {
   plugin: Plugin;
   variant?: PluginCardVariant;
+  animateEntrance?: boolean;
 }
 
 const variantStyles = {
@@ -46,7 +47,11 @@ const variantStyles = {
   showRepositoryLabel: boolean;
 }>;
 
-export function PluginCard({ plugin, variant = "grid" }: PluginCardProps) {
+export function PluginCard({
+  plugin,
+  variant = "grid",
+  animateEntrance = true,
+}: PluginCardProps) {
   const rawZone = getZoneById(plugin.zone);
   const zone = rawZone ? localizedZone(rawZone) : undefined;
   const zoneColor = zone?.color ?? "#64748B";
@@ -56,11 +61,12 @@ export function PluginCard({ plugin, variant = "grid" }: PluginCardProps) {
   return (
     <motion.div
       variants={listItem}
+      initial={animateEntrance ? undefined : false}
       whileHover={{ y: styles.hoverOffset }}
       whileTap={{ scale: 0.985 }}
       className="h-full"
     >
-      <article className="group relative h-full overflow-hidden rounded-xl border border-border/70 bg-card text-card-foreground transition-all duration-300 hover:border-primary/35 hover:shadow-[0_0_20px_oklch(var(--primary)/0.12)]">
+      <article className="group relative h-full overflow-hidden rounded-xl border border-border/70 bg-card text-card-foreground transition-[border-color,box-shadow] duration-200 hover:border-primary/35 hover:shadow-[0_0_20px_oklch(var(--primary)/0.12)]">
         <Link
           to={`/plugin/${plugin.id}`}
           aria-label={plugin.name}

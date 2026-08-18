@@ -1,6 +1,6 @@
 import { copy } from "../i18n/index.js";
-import { lazy, Suspense, useState, useEffect, useMemo } from 'react';
-import { useLocation, useNavigate, useParams, Link, useSearchParams } from 'react-router-dom';
+import { useState, useEffect, useMemo } from 'react';
+import { useParams, Link, useSearchParams } from 'react-router-dom';
 import {
   Download,
   ThumbsUp,
@@ -9,62 +9,75 @@ import {
   ExternalLink,
   ChevronLeft,
   Sparkles,
-  Shield,
-  Bot,
   Plug,
   Heart,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+
 import { formatDate, formatNumber, getZoneById } from '@/lib/utils';
-import { pluginsApi, type RepositoryReadmeResponse } from '@/services/plugins';
-import { meInstallsApi } from '@/services/meInstalls';
-import { authRoute, currentMarketPath } from '@/services/oauth';
+import type { RepositoryReadmeResponse } from '@/services/plugins';
 import { nekoBridge } from '@/lib/neko-bridge';
-import type { Plugin } from '@/types';
-import type { CurrentUser as ApiUser, PluginVersion } from '@/services/types';
+import type { PluginVersion } from '@/services/types';
 import { getErrorMessage, logError, notifySuccess, reportError } from '@/lib/error-reporting';
-import { VersionList } from '@/components/versions/VersionList';
-import { PluginIssuesPanel } from '@/components/issues/PluginIssuesPanel';
-import { PluginCommentsPanel } from '@/components/conversations/PluginCommentsPanel';
 import { localizedTag, localizedZone } from '@/i18n/taxonomy';
-
-const RepositoryReadme = lazy(() => import('@/components/RepositoryReadme'));
-
-const ratingColors: Record<string, string> = {
-  S: '#FFD700',
-  A: '#C084FC',
-  B: '#60A5FA',
-  C: '#4ADE80',
-  D: '#9CA3AF',
-};
+import { useQuery } from '@tanstack/react-query';
+import {
+  publicPluginDetailQuery,
+  publicPluginReadmeQuery,
+} from '@/services/public-catalog-queries';
+import { usePluginDetailActions } from '@/features/plugin-detail/usePluginDetailActions';
+import { usePluginDetailPermissions } from '@/features/plugin-detail/usePluginDetailPermissions';
+import { PluginDetailTabs } from '@/features/plugin-detail/PluginDetailTabs';
 
 export function PluginDetail() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const activeTab = ['readme', 'versions', 'ratings', 'reviews', 'issues'].includes(requestedTab ?? '')
     ? requestedTab ?? 'readme'
     : 'readme';
   const autoOpenPublish = searchParams.get('action') === 'publish';
-  const [plugin, setPlugin] = useState<Plugin | null>(null);
-  const [pluginAuthorId, setPluginAuthorId] = useState<number | null>(null);
-  const [repositoryReadmeState, setRepositoryReadmeState] = useState<{
-    pluginId: string;
-    readme: RepositoryReadmeResponse;
-  } | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isTogglingLike, setIsTogglingLike] = useState(false);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
   const [nekoOnline, setNekoOnline] = useState<boolean | null>(null);
   const [installStatus, setInstallStatus] = useState<'idle' | 'installing' | 'success' | 'error'>('idle');
   const [installMessage, setInstallMessage] = useState('');
-  const [latestVersion, setLatestVersion] = useState<PluginVersion | null>(null);
+  const detailQuery = useQuery({
+    ...publicPluginDetailQuery(id ?? ''),
+    enabled: Boolean(id),
+  });
+  const readmeQuery = useQuery({
+    ...publicPluginReadmeQuery(id ?? ''),
+    enabled: Boolean(id) && activeTab === 'readme',
+  });
+  const plugin = detailQuery.data?.plugin ?? null;
+  const pluginAuthorId = detailQuery.data?.raw.author_id ?? null;
+  const latestVersion = useMemo<PluginVersion | null>(() => {
+    const rawVersion = detailQuery.data?.raw.latest_version;
+    const rawPlugin = detailQuery.data?.raw;
+    if (!rawVersion || !rawPlugin) return null;
+    return {
+      id: 0,
+      plugin_id: rawPlugin.id,
+      version: rawVersion.version,
+      channel: rawVersion.channel,
+      is_latest: true,
+      yanked_at: null,
+      yanked_reason: null,
+      yanked_by: null,
+      published_by: null,
+      package_url: rawVersion.package_url,
+      package_sha256: rawVersion.package_sha256,
+      payload_hash: rawVersion.payload_hash,
+      verification_status: rawVersion.verification_status,
+      verification_summary: rawVersion.verification_summary,
+      created_at: rawVersion.created_at,
+    };
+  }, [detailQuery.data]);
+  const isLoading = Boolean(id) && detailQuery.isPending && plugin === null;
+  const errorMessage = detailQuery.error
+    ? getErrorMessage(detailQuery.error, copy("catalog:auto.pluginDetail.pluginDetailsLoadingFailed"))
+    : '';
   const rawZone = plugin ? getZoneById(plugin.zone) : undefined;
   const zone = rawZone ? localizedZone(rawZone) : undefined;
   const installablePackageUrl = latestVersion?.package_url?.trim() || '';
@@ -74,124 +87,48 @@ export function PluginDetail() {
       && /^[0-9a-fA-F]{64}$/.test(installablePackageSha256)
       && installablePackageSha256 !== '0'.repeat(64),
   );
-  const aiRating = plugin?.aiRating ?? null;
-  const adminRating = plugin?.adminRating ?? null;
-  const repositoryReadme = repositoryReadmeState && repositoryReadmeState.pluginId === id
-    ? repositoryReadmeState.readme
-    : null;
-  const isReadmeLoading = activeTab === 'readme' && id !== undefined && repositoryReadme === null;
+  const repositoryReadme: RepositoryReadmeResponse | null = readmeQuery.data
+    ?? (readmeQuery.error ? {
+      availability: 'temporarily_unavailable',
+      content: '',
+      repository_url: null,
+      source_ref: null,
+    } : null);
+  const isReadmeLoading = activeTab === 'readme' && id !== undefined && readmeQuery.isPending;
+  const {
+    handleDownload,
+    recordInstall,
+    toggleLike,
+    isDownloading,
+    isTogglingLike,
+  } = usePluginDetailActions({
+    id,
+    plugin,
+    latestVersion,
+    installablePackageSha256,
+  });
 
-  const currentUser = useMemo<ApiUser | null>(() => {
-    try {
-      const raw = localStorage.getItem('currentUser');
-      return raw ? (JSON.parse(raw) as ApiUser) : null;
-    } catch {
-      return null;
-    }
-  }, []);
-  const canAuthorManage =
-    currentUser !== null && pluginAuthorId !== null && currentUser.id === pluginAuthorId;
-  const isAdmin = currentUser?.permissions?.includes("plugin:manage") ?? false;
+  const { canAuthorManage, isAdmin } = usePluginDetailPermissions(pluginAuthorId);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [id]);
 
   useEffect(() => {
-    let isMounted = true;
-
-    async function fetchPlugin() {
-      if (!id) {
-        setIsLoading(false);
-        return;
-      }
-
-      try {
-        setIsLoading(true);
-        setErrorMessage('');
-        const [rawData, data] = await Promise.all([
-          pluginsApi.getRawById(id),
-          pluginsApi.getById(id),
-        ]);
-        // 不再单独拉版本列表填充 latestVersion —— Plugin 对象顶层
-        // 已经带 latest_version（由后端 attach_latest_version 投影）。
-        if (isMounted) {
-          setPlugin(data);
-          setPluginAuthorId(rawData.author_id);
-          if (rawData.latest_version) {
-            setLatestVersion({
-              id: 0,
-              plugin_id: rawData.id,
-              version: rawData.latest_version.version,
-              channel: rawData.latest_version.channel,
-              is_latest: true,
-              yanked_at: null,
-              yanked_reason: null,
-              yanked_by: null,
-              published_by: null,
-              package_url: rawData.latest_version.package_url,
-              package_sha256: rawData.latest_version.package_sha256,
-              payload_hash: rawData.latest_version.payload_hash,
-              verification_status: rawData.latest_version.verification_status,
-              verification_summary: rawData.latest_version.verification_summary,
-              created_at: rawData.latest_version.created_at,
-            });
-          } else {
-            setLatestVersion(null);
-          }
-        }
-      } catch (error) {
-        if (isMounted) {
-          setPlugin(null);
-          setErrorMessage(getErrorMessage(error, copy("catalog:auto.pluginDetail.pluginDetailsLoadingFailed")));
-        }
-        reportError(error, {
-          title: copy("catalog:auto.pluginDetail.pluginDetailsLoadingFailed"),
-          context: {
-            module: 'pluginDetail',
-            action: 'load',
-            pluginId: id
-          }
-        });
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    fetchPlugin();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [id]);
+    if (!detailQuery.error) return;
+    reportError(detailQuery.error, {
+      title: copy("catalog:auto.pluginDetail.pluginDetailsLoadingFailed"),
+      context: {
+        module: 'pluginDetail',
+        action: 'load',
+        pluginId: id,
+      },
+    });
+  }, [detailQuery.error, id]);
 
   useEffect(() => {
-    let isMounted = true;
-    if (!id || activeTab !== 'readme') {
-      return () => {
-        isMounted = false;
-      };
-    }
-
-    pluginsApi.getRepositoryReadme(id)
-      .then((readme) => {
-        if (isMounted) setRepositoryReadmeState({ pluginId: id, readme });
-      })
-      .catch((error) => {
-        if (isMounted) {
-          setRepositoryReadmeState({
-            pluginId: id,
-            readme: {
-              availability: 'temporarily_unavailable',
-              content: '',
-              repository_url: null,
-              source_ref: null,
-            },
-          });
-        }
-        logError(error, {
+    if (readmeQuery.error) {
+      logError(readmeQuery.error, {
           title: copy("catalog:auto.pluginDetail.repositoryReadmeLoadingFailed"),
           severity: 'warn',
           context: {
@@ -199,118 +136,9 @@ export function PluginDetail() {
             action: 'loadRepositoryReadme',
             pluginId: id,
           },
-        });
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [activeTab, id]);
-
-  // 探测 N.E.K.O 客户端是否在线
-  useEffect(() => {
-    nekoBridge.probe().then((status) => {
-      setNekoOnline(!!status);
-    });
-  }, []);
-
-  const handleDownload = async () => {
-    if (!plugin || isDownloading) {
-      return;
-    }
-
-    setIsDownloading(true);
-    try {
-      await pluginsApi.recordDownload(plugin.id);
-      setPlugin({
-        ...plugin,
-        downloads: plugin.downloads + 1
-      });
-    } catch (error) {
-      reportError(error, {
-        title: copy("catalog:auto.pluginDetail.downloadCountRecordFailed"),
-        severity: 'warn',
-        userMessage: copy("catalog:auto.pluginDetail.theDownloadCannotBeStartedAtTheMoment"),
-        context: {
-          module: 'pluginDetail',
-          action: 'recordDownload',
-          pluginId: plugin.id
-        }
-      });
-      return;
-    } finally {
-      setIsDownloading(false);
-    }
-
-    const target = plugin.downloadUrl;
-    if (target) {
-      window.open(target, '_blank', 'noopener,noreferrer');
-    }
-  };
-
-  const recordInstall = async () => {
-    if (!plugin || !latestVersion) {
-      return;
-    }
-
-    try {
-      await meInstallsApi.record({
-        plugin_id: Number(plugin.id),
-        version: latestVersion.version,
-        channel: latestVersion.channel,
-        package_sha256: installablePackageSha256,
-        payload_hash: latestVersion.payload_hash || undefined,
-        installed_plugin_id: plugin.slug,
-        client_id: 'neko-web-bridge',
-      });
-    } catch (error) {
-      logError(error, {
-        title: copy("catalog:auto.pluginDetail.installationRecordSynchronizationFailed"),
-        severity: 'warn',
-        context: {
-          module: 'pluginDetail',
-          action: 'recordInstall',
-          pluginId: plugin.id,
-        },
       });
     }
-  };
-
-  const toggleLike = async () => {
-    if (!plugin || isTogglingLike) {
-      return;
-    }
-
-    const token = localStorage.getItem('token');
-    if (!token) {
-      navigate(authRoute('login', currentMarketPath(location)));
-      return;
-    }
-
-    const nextLiked = !plugin.likedByCurrentUser;
-    setIsTogglingLike(true);
-    try {
-      const result = await pluginsApi.setLike(plugin.id, nextLiked);
-      setPlugin({
-        ...plugin,
-        likes: result.likes,
-        likedByCurrentUser: result.liked
-      });
-    } catch (error) {
-      reportError(error, {
-        title: nextLiked ? copy("catalog:auto.pluginDetail.failedToLike") : copy("catalog:auto.pluginDetail.failedToCancelLike"),
-        userMessage: copy("catalog:auto.pluginDetail.theOperationFailedPleaseTryAgainLater"),
-        context: {
-          module: 'pluginDetail',
-          action: 'toggleLike',
-          pluginId: plugin.id,
-          liked: nextLiked
-        }
-      });
-    } finally {
-      setIsTogglingLike(false);
-    }
-  };
+  }, [id, readmeQuery.error]);
 
   if (isLoading) {
     return (
@@ -484,7 +312,16 @@ export function PluginDetail() {
                 onClick={async () => {
                   if (!plugin) return;
 
-                  if (nekoOnline && nekoBridge.hasToken && canInstallVerifiedPackage) {
+                  let clientOnline = nekoOnline;
+                  if (clientOnline === null && nekoBridge.hasToken && canInstallVerifiedPackage) {
+                    setInstallStatus('installing');
+                    setInstallMessage(copy("catalog:auto.pluginDetail.installing"));
+                    clientOnline = Boolean(await nekoBridge.probe());
+                    setNekoOnline(clientOnline);
+                    if (!clientOnline) setInstallStatus('idle');
+                  }
+
+                  if (clientOnline && nekoBridge.hasToken && canInstallVerifiedPackage) {
                     // 一键安装到本地 N.E.K.O
                     setInstallStatus('installing');
                     setInstallMessage(copy("catalog:auto.pluginDetail.installing"));
@@ -583,201 +420,18 @@ export function PluginDetail() {
           </div>
         </div>
 
-        {/* Tabs */}
-        <Tabs
-          value={activeTab}
-          onValueChange={(value) => {
-            const next = new URLSearchParams(searchParams);
-            if (value === 'readme') {
-              next.delete('tab');
-              next.delete('issue');
-            } else {
-              next.set('tab', value);
-              if (value !== 'issues') next.delete('issue');
-            }
-            setSearchParams(next, { replace: true });
-          }}
-        >
-          <TabsList className="bg-[#1A1A2E] border border-slate-800/50 p-1 mb-6">
-            <TabsTrigger
-              value="readme"
-              className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
-            >
-              README
-            </TabsTrigger>
-            <TabsTrigger
-              value="versions"
-              className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
-            >
-              {copy("catalog:auto.pluginDetail.version")}
-            </TabsTrigger>
-            <TabsTrigger
-              value="ratings"
-              className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
-            >
-              {copy("catalog:auto.pluginDetail.rating")}
-            </TabsTrigger>
-            <TabsTrigger
-              value="issues"
-              className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
-            >
-              Issue
-            </TabsTrigger>
-            <TabsTrigger
-              value="reviews"
-              className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-slate-400"
-            >
-              {copy("catalog:auto.pluginDetail.comment")}
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="readme" className="mt-0">
-            <div className="bg-[#1A1A2E] border border-slate-800/50 rounded-2xl p-6 md:p-8">
-              {isReadmeLoading ? (
-                <p className="text-slate-400">{copy("catalog:auto.pluginDetail.repositoryReadmeLoading")}</p>
-              ) : repositoryReadme?.availability === 'available' && repositoryReadme.content ? (
-                <Suspense fallback={(
-                  <p className="text-slate-400">{copy("catalog:auto.pluginDetail.repositoryReadmeRendering")}</p>
-                )}>
-                  <RepositoryReadme
-                    content={repositoryReadme.content}
-                    repositoryUrl={repositoryReadme.repository_url}
-                    sourceRef={repositoryReadme.source_ref}
-                  />
-                </Suspense>
-              ) : repositoryReadme?.availability === 'temporarily_unavailable' ? (
-                <p className="text-slate-400">{copy("catalog:auto.pluginDetail.repositoryReadmeTemporarilyUnavailable")}</p>
-              ) : (
-                <p className="text-slate-400">{copy("catalog:auto.pluginDetail.repositoryReadmeUnavailable")}</p>
-              )}
-            </div>
-          </TabsContent>
-
-          <TabsContent value="versions" className="mt-0">
-            <div className="bg-[#1A1A2E] border border-slate-800/50 rounded-2xl p-6 md:p-8">
-              <VersionList
-                pluginId={Number(plugin.id)}
-                canAuthorManage={canAuthorManage}
-                isAdmin={isAdmin}
-                autoOpenPublish={autoOpenPublish}
-                onAutoOpenConsumed={() => {
-                  // 消费完 ?action=publish 之后从 URL 上抹掉，避免刷新或返回时重复触发
-                  const next = new URLSearchParams(searchParams);
-                  next.delete('action');
-                  setSearchParams(next, { replace: true });
-                }}
-              />
-            </div>
-          </TabsContent>
-
-          <TabsContent value="ratings" className="mt-0">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* AI Rating */}
-              <div className="bg-[#1A1A2E] border border-slate-800/50 rounded-2xl p-6">
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center">
-                    <Bot className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-semibold text-white">
-                      {copy("catalog:auto.pluginDetail.aiIntelligentRating")}
-                    </h3>
-                    <p className="text-sm text-slate-500">
-                      {copy("catalog:auto.pluginDetail.basedOnCodeAnalysisAndFunctionalEvaluation")}
-                    </p>
-                  </div>
-                </div>
-                {aiRating ? (
-                  <>
-                    <div className="space-y-3">
-                      {[
-                        [copy("catalog:auto.ratingBadge.functional"), aiRating.functionality],
-                        [copy("catalog:auto.ratingBadge.security"), aiRating.security],
-                        [copy("catalog:auto.ratingBadge.documentationCompleteness"), aiRating.documentation],
-                      ].map(([label, grade]) => (
-                        <div key={label} className="flex items-center justify-between p-3 bg-[#0F0F1A] rounded-lg">
-                          <span className="text-slate-400">{label}</span>
-                          <span
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-lg font-bold"
-                            style={{
-                              backgroundColor: `${ratingColors[grade]}20`,
-                              color: ratingColors[grade],
-                            }}
-                          >
-                            {grade}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                    <p className="text-sm text-slate-500 mt-4">
-                      {copy("catalog:auto.pluginDetail.ratingTime")} {aiRating.ratedAt ? formatDate(aiRating.ratedAt) : copy("catalog:auto.pluginDetail.unknown")}
-                    </p>
-                  </>
-                ) : (
-                  <div className="rounded-lg bg-[#0F0F1A] p-4 text-sm text-slate-500">
-                    {copy("catalog:auto.pluginDetail.noAiRatingYet")}
-                  </div>
-                )}
-              </div>
-
-              {/* Admin Rating */}
-              <div className="bg-[#1A1A2E] border border-slate-800/50 rounded-2xl p-6">
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center">
-                    <Shield className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-semibold text-white">
-                      {copy("catalog:auto.pluginDetail.officialRating")}
-                    </h3>
-                    <p className="text-sm text-slate-500">
-                      {copy("catalog:auto.pluginDetail.administratorManualReviewAndRating")}
-                    </p>
-                  </div>
-                </div>
-                {adminRating ? (
-                  <>
-                    <div className="space-y-3">
-                      {[
-                        [copy("catalog:auto.ratingBadge.functional"), adminRating.functionality],
-                        [copy("catalog:auto.ratingBadge.security"), adminRating.security],
-                        [copy("catalog:auto.ratingBadge.documentationCompleteness"), adminRating.documentation],
-                      ].map(([label, grade]) => (
-                        <div key={label} className="flex items-center justify-between p-3 bg-[#0F0F1A] rounded-lg">
-                          <span className="text-slate-400">{label}</span>
-                          <span
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-lg font-bold"
-                            style={{
-                              backgroundColor: `${ratingColors[grade]}20`,
-                              color: ratingColors[grade],
-                            }}
-                          >
-                            {grade}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                    <p className="text-sm text-slate-500 mt-4">
-                      {copy("catalog:auto.pluginDetail.ratingTime")} {adminRating.ratedAt ? formatDate(adminRating.ratedAt) : copy("catalog:auto.pluginDetail.unknown")}
-                    </p>
-                  </>
-                ) : (
-                  <div className="rounded-lg bg-[#0F0F1A] p-4 text-sm text-slate-500">
-                    {copy("catalog:auto.pluginDetail.noOfficialRatingYet")}
-                  </div>
-                )}
-              </div>
-            </div>
-          </TabsContent>
-
-          <TabsContent value="issues" className="mt-0">
-            <PluginIssuesPanel key={plugin.id} pluginId={Number(plugin.id)} />
-          </TabsContent>
-
-          <TabsContent value="reviews" className="mt-0">
-            <PluginCommentsPanel key={plugin.id} pluginId={Number(plugin.id)} />
-          </TabsContent>
-        </Tabs>
+        <PluginDetailTabs
+          activeTab={activeTab}
+          autoOpenPublish={autoOpenPublish}
+          canAuthorManage={canAuthorManage}
+          isAdmin={isAdmin}
+          isReadmeLoading={isReadmeLoading}
+          plugin={plugin}
+          pluginId={Number(plugin.id)}
+          readme={repositoryReadme}
+          searchParams={searchParams}
+          setSearchParams={setSearchParams}
+        />
       </div>
     </main>
   );

@@ -9,7 +9,7 @@ from app.models.user import User
 from app.schemas.plugin import (
     PluginUpdate, PublicPluginList, PublicCatalogPluginList, PluginDetail, PluginRepositoryReadme,
     PluginSearchParams, Plugin as PluginSchema, PluginLikeState,
-    PluginSortBy, PluginSortOrder,
+    PluginSortBy, PluginSortOrder, PublicMarketStats,
 )
 from app.schemas.common import PaginatedResponse, MessageResponse
 from app.services.plugin_projection import (
@@ -29,6 +29,7 @@ LatestChannel = Literal["stable", "beta"]
 async def list_plugins(
     q: Optional[str] = Query(None, description="搜索关键词"),
     category: Optional[str] = Query(None, description="分类slug"),
+    zone: Optional[str] = Query(None, description="分区slug"),
     author: Optional[str] = Query(
         None,
         description="兼容筛选：Market 本地作者名；公开页面应优先使用 author_id",
@@ -58,6 +59,7 @@ async def list_plugins(
     params = PluginSearchParams(
         q=q,
         category=category,
+        zone=zone,
         author=author,
         author_id=author_id,
         sort_by=sort_by,
@@ -73,6 +75,12 @@ async def list_plugins(
         db, result.items, current_user.id if current_user else None
     )
     return result
+
+
+@router.get("/plugins/stats", response_model=PublicMarketStats)
+async def get_public_market_stats(db: AsyncSession = Depends(get_db)):
+    """Return lightweight aggregate values used by the public home page."""
+    return await PluginService.get_public_market_stats(db)
 
 
 @router.get("/plugins/featured", response_model=List[PublicCatalogPluginList])
