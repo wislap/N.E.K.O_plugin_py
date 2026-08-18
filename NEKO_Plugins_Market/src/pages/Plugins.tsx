@@ -1,5 +1,5 @@
 import { copy } from "../i18n/index.js";
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Search, Grid3X3, List, SlidersHorizontal } from 'lucide-react';
@@ -18,7 +18,7 @@ import type { PluginQuery } from '@/services/types';
 import { listContainer, softReveal } from '@/lib/animations';
 import { getErrorMessage, reportError } from '@/lib/error-reporting';
 import { localizedZone } from '@/i18n/taxonomy';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { publicPluginListQuery } from '@/services/public-catalog-queries';
 import {
   clampPluginListPage,
@@ -53,6 +53,7 @@ export function Plugins() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [shouldAnimateList, setShouldAnimateList] = useState(true);
+  const queryClient = useQueryClient();
   const itemsPerPage = 9;
   const query = parsePluginListQuery(searchParams);
   const searchQuery = query.search;
@@ -60,14 +61,14 @@ export function Plugins() {
   const selectedZone = query.zone;
   const sortBy = query.sort;
   const sortField = serviceSortFields[sortBy];
-  const serviceQuery: PluginQuery = {
+  const serviceQuery = useMemo<PluginQuery>(() => ({
     q: debouncedSearchQuery || undefined,
     zone: selectedZone === 'all' ? undefined : selectedZone,
     sort_by: sortField,
     sort_order: 'desc',
     page: query.page,
     page_size: itemsPerPage,
-  };
+  }), [debouncedSearchQuery, query.page, selectedZone, sortField]);
   const listQuery = useQuery({
     ...publicPluginListQuery(serviceQuery),
     placeholderData: keepPreviousData,
@@ -91,6 +92,25 @@ export function Plugins() {
       },
     });
   }, [listQuery.error]);
+
+  useEffect(() => {
+    if (!listQuery.data || listQuery.isPlaceholderData) return;
+
+    for (const page of [currentPage - 1, currentPage + 1]) {
+      if (page < 1 || page > totalPages) continue;
+      void queryClient.prefetchQuery(publicPluginListQuery({
+        ...serviceQuery,
+        page,
+      }));
+    }
+  }, [
+    currentPage,
+    listQuery.data,
+    listQuery.isPlaceholderData,
+    queryClient,
+    serviceQuery,
+    totalPages,
+  ]);
 
   if (
     !listQuery.isPending

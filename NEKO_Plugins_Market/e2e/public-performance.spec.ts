@@ -357,6 +357,9 @@ test('catalog controls issue a paged server query and keep current cards while t
     page: '1',
     page_size: '9',
   });
+  await expect.poll(() => requestedQueries.some(
+    (params) => params.get('page') === '2',
+  )).toBe(true);
 
   await page.getByRole('button', { name: '2', exact: true }).click();
   await expect(page).toHaveURL(/page=2/);
