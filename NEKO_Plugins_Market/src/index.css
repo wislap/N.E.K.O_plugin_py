@@ -1,4 +1,4 @@
-@import 'highlight.js/styles/github-dark.css';
+@import 'highlight.js/styles/github.css';
 
 @tailwind base;
 @tailwind components;
@@ -37,6 +37,8 @@
     --sidebar-accent-foreground: 222 47% 16%;
     --sidebar-border: 214 25% 86%;
     --sidebar-ring: 251 70% 55%;
+    --readme-table-header: 220 20% 94%;
+    --readme-table-divider: 220 18% 82%;
     --radius: 0.75rem;
   }
 
@@ -72,6 +74,8 @@
     --sidebar-accent-foreground: 220 14% 96%;
     --sidebar-border: 240 4% 20%;
     --sidebar-ring: 251 75% 70%;
+    --readme-table-header: 240 15% 25%;
+    --readme-table-divider: 240 14% 32%;
     --radius: 0.75rem;
   }
 }
@@ -394,38 +398,116 @@
   border-radius: 0 0.5rem 0.5rem 0;
 }
 
-.prose table {
-  border-collapse: collapse;
-  width: 100%;
-}
-
-.prose th,
-.prose td {
-  border: 1px solid hsl(var(--border));
-  padding: 0.75rem;
-}
-
-.prose th {
-  background: hsl(var(--muted));
-  color: hsl(var(--foreground));
-}
-
-.prose tr:nth-child(even) {
-  background: hsl(var(--muted) / 0.5);
-}
-
 /* Preserve the established dark README treatment while light mode uses tokens. */
 .dark .prose pre {
-  background: #0a0a12 !important;
-  border-color: #1e293b;
+  background: hsl(var(--readme-table-header)) !important;
+  border-color: hsl(var(--readme-table-divider));
 }
 
 .dark .prose code {
-  background: #1e293b;
+  background: hsl(var(--readme-table-header));
 }
 
 .dark .prose pre code {
   background: transparent;
+}
+
+/* Highlight.js ships an unscoped theme. Keep the light palette as the base
+ * and apply its GitHub Dark counterpart only inside dark-mode READMEs. */
+.plugin-readme .hljs {
+  color: #24292e;
+  background: #ffffff;
+}
+
+.plugin-readme pre .hljs {
+  background: transparent;
+}
+
+.dark .plugin-readme .hljs {
+  color: #c9d1d9;
+  background: #0d1117;
+}
+
+.dark .plugin-readme pre .hljs {
+  background: transparent;
+}
+
+.dark .plugin-readme .hljs-doctag,
+.dark .plugin-readme .hljs-keyword,
+.dark .plugin-readme .hljs-meta .hljs-keyword,
+.dark .plugin-readme .hljs-template-tag,
+.dark .plugin-readme .hljs-template-variable,
+.dark .plugin-readme .hljs-type,
+.dark .plugin-readme .hljs-variable.language_ {
+  color: #ff7b72;
+}
+
+.dark .plugin-readme .hljs-title,
+.dark .plugin-readme .hljs-title.class_,
+.dark .plugin-readme .hljs-title.class_.inherited__,
+.dark .plugin-readme .hljs-title.function_ {
+  color: #d2a8ff;
+}
+
+.dark .plugin-readme .hljs-attr,
+.dark .plugin-readme .hljs-attribute,
+.dark .plugin-readme .hljs-literal,
+.dark .plugin-readme .hljs-meta,
+.dark .plugin-readme .hljs-number,
+.dark .plugin-readme .hljs-operator,
+.dark .plugin-readme .hljs-variable,
+.dark .plugin-readme .hljs-selector-attr,
+.dark .plugin-readme .hljs-selector-class,
+.dark .plugin-readme .hljs-selector-id {
+  color: #79c0ff;
+}
+
+.dark .plugin-readme .hljs-regexp,
+.dark .plugin-readme .hljs-string,
+.dark .plugin-readme .hljs-meta .hljs-string {
+  color: #a5d6ff;
+}
+
+.dark .plugin-readme .hljs-built_in,
+.dark .plugin-readme .hljs-symbol {
+  color: #ffa657;
+}
+
+.dark .plugin-readme .hljs-comment,
+.dark .plugin-readme .hljs-code,
+.dark .plugin-readme .hljs-formula {
+  color: #8b949e;
+}
+
+.dark .plugin-readme .hljs-name,
+.dark .plugin-readme .hljs-quote,
+.dark .plugin-readme .hljs-selector-tag,
+.dark .plugin-readme .hljs-selector-pseudo {
+  color: #7ee787;
+}
+
+.dark .plugin-readme .hljs-subst,
+.dark .plugin-readme .hljs-emphasis,
+.dark .plugin-readme .hljs-strong {
+  color: #c9d1d9;
+}
+
+.dark .plugin-readme .hljs-section {
+  color: #1f6feb;
+}
+
+.dark .plugin-readme .hljs-bullet {
+  color: #f2cc60;
+}
+
+.dark .plugin-readme .hljs-addition {
+  color: #aff5b4;
+  background-color: #033a16;
+}
+
+.dark .plugin-readme .hljs-deletion {
+  color: #ffdcd7;
+  background-color: #67060c;
 }
 
 .dark .prose h1,
@@ -438,20 +520,6 @@
 .dark .prose p,
 .dark .prose li {
   color: #cbd5e1;
-}
-
-.dark .prose th,
-.dark .prose td {
-  border-color: #1e293b;
-}
-
-.dark .prose th {
-  background: #1a1a2e;
-  color: #f8fafc;
-}
-
-.dark .prose tr:nth-child(even) {
-  background: rgba(26, 26, 46, 0.5);
 }
 
 /* Repository README presentation */
@@ -485,6 +553,40 @@
 
 .plugin-readme :where(th) {
   white-space: nowrap;
+}
+
+/* Tables are rendered inside `not-prose`, so define their theme colors
+ * explicitly instead of inheriting Typography's inverted table palette. */
+.plugin-readme .not-prose table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.plugin-readme .not-prose {
+  background: transparent;
+}
+
+.plugin-readme .not-prose th,
+.plugin-readme .not-prose td {
+  border-bottom: 1px solid hsl(var(--readme-table-divider));
+  color: hsl(var(--foreground));
+  padding: 0.8rem 1rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.plugin-readme .not-prose th {
+  background: hsl(var(--readme-table-header));
+  border-bottom-color: hsl(var(--readme-table-divider));
+  font-weight: 600;
+}
+
+.plugin-readme .not-prose tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.plugin-readme .readme-table-shell {
+  border-color: hsl(var(--readme-table-divider));
 }
 
 /* Selection color */

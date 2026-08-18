@@ -156,3 +156,55 @@ test('dark theme preserves the existing markdown code surface', async ({ page })
     codeBorder: 'rgb(30, 41, 59)',
   });
 });
+
+test('repository README code and tables remain readable in both themes', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('theme', 'light'));
+  await mockThemeApis(page);
+  await page.goto('/#/login');
+
+  const styles = await page.evaluate(() => {
+    const prose = document.createElement('div');
+    prose.className = 'plugin-readme prose max-w-none dark:prose-invert';
+    const pre = document.createElement('pre');
+    const code = document.createElement('code');
+    code.className = 'hljs';
+    const keyword = document.createElement('span');
+    keyword.className = 'hljs-keyword';
+    keyword.textContent = 'const';
+    code.append(keyword);
+    pre.append(code);
+
+    const tableWrapper = document.createElement('div');
+    tableWrapper.className = 'not-prose';
+    const table = document.createElement('table');
+    const row = document.createElement('tr');
+    const header = document.createElement('th');
+    header.textContent = 'Name';
+    row.append(header);
+    table.append(row);
+    tableWrapper.append(table);
+    prose.append(pre, tableWrapper);
+    document.body.append(prose);
+
+    const read = () => ({
+      code: getComputedStyle(keyword).color,
+      codeBackground: getComputedStyle(pre).backgroundColor,
+      table: getComputedStyle(header).color,
+      tableBackground: getComputedStyle(header).backgroundColor,
+    });
+    const light = read();
+    document.documentElement.classList.remove('light');
+    document.documentElement.classList.add('dark');
+    const dark = read();
+    return { light, dark };
+  });
+
+  expect(contrastRatio(rgbChannels(styles.light.code), rgbChannels(styles.light.codeBackground)))
+    .toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(rgbChannels(styles.light.table), rgbChannels(styles.light.tableBackground)))
+    .toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(rgbChannels(styles.dark.code), rgbChannels(styles.dark.codeBackground)))
+    .toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(rgbChannels(styles.dark.table), rgbChannels(styles.dark.tableBackground)))
+    .toBeGreaterThanOrEqual(4.5);
+});

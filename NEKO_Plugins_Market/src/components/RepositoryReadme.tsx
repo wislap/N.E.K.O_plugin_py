@@ -79,7 +79,7 @@ export default function RepositoryReadme({
   sourceRef,
 }: RepositoryReadmeProps) {
   return (
-    <div className="plugin-readme prose prose-invert max-w-none">
+    <div className="plugin-readme prose max-w-none dark:prose-invert">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeHighlight]}
@@ -99,7 +99,7 @@ export default function RepositoryReadme({
             />
           ),
           table: ({ children }) => (
-            <div className="not-prose my-6 overflow-x-auto rounded-lg border border-slate-800/70">
+            <div className="readme-table-shell not-prose my-6 overflow-x-auto rounded-lg border">
               <table className="min-w-full text-sm">{children}</table>
             </div>
           ),
