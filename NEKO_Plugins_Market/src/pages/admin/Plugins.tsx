@@ -1,6 +1,6 @@
 import { copy, currentLocale } from "../../i18n/index.js";
 import { formatDate as formatLocalizedDate } from "../../i18n/format.js";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Calendar,
   ChevronLeft,
@@ -115,6 +115,8 @@ export default function AdminPlugins() {
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isEditorLoading, setIsEditorLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const listRequestVersion = useRef(0);
+  const editorRequestVersion = useRef(0);
   const [editorForm, setEditorForm] = useState<PluginEditorForm>({
     name: "",
     short_description: "",
@@ -136,6 +138,7 @@ export default function AdminPlugins() {
   }, [searchQuery]);
 
   const fetchPlugins = useCallback(async () => {
+    const requestVersion = ++listRequestVersion.current;
     const [sortBy, sortOrder] = sort.split(":") as [SortValue extends `${infer Field}:${string}` ? Field : string, "asc" | "desc"];
     try {
       setIsLoading(true);
@@ -148,10 +151,12 @@ export default function AdminPlugins() {
         page,
         page_size: pageSize
       });
+      if (requestVersion !== listRequestVersion.current) return;
       setPlugins(data.items);
       setTotal(data.total);
       setTotalPages(data.total_pages ?? 0);
     } catch (error) {
+      if (requestVersion !== listRequestVersion.current) return;
       reportError(error, {
         title: copy("admin:auto.plugins.failedToGetPluginList"),
         userMessage: copy("admin:auto.plugins.unableToLoadPluginListPleaseTryAgain"),
@@ -161,7 +166,9 @@ export default function AdminPlugins() {
       setTotal(0);
       setTotalPages(0);
     } finally {
-      setIsLoading(false);
+      if (requestVersion === listRequestVersion.current) {
+        setIsLoading(false);
+      }
     }
   }, [debouncedSearch, featured, page, pageSize, sort, status]);
 
@@ -175,11 +182,13 @@ export default function AdminPlugins() {
   };
 
   const openEditor = async (plugin: Plugin) => {
+    const requestVersion = ++editorRequestVersion.current;
     setEditingPlugin(plugin);
     setIsEditorOpen(true);
     setIsEditorLoading(true);
     try {
       const detail = await adminApi.getAdminPlugin(plugin.id);
+      if (requestVersion !== editorRequestVersion.current) return;
       setEditingPlugin(detail);
       setEditorForm({
         name: detail.name,
@@ -192,6 +201,7 @@ export default function AdminPlugins() {
         is_featured: detail.is_featured > 0
       });
     } catch (error) {
+      if (requestVersion !== editorRequestVersion.current) return;
       reportError(error, {
         title: copy("admin:auto.plugins.failedToLoadPluginInformation"),
         userMessage: copy("admin:auto.plugins.unableToLoadPluginInformation"),
@@ -199,7 +209,9 @@ export default function AdminPlugins() {
       });
       setIsEditorOpen(false);
     } finally {
-      setIsEditorLoading(false);
+      if (requestVersion === editorRequestVersion.current) {
+        setIsEditorLoading(false);
+      }
     }
   };
 
@@ -442,7 +454,7 @@ export default function AdminPlugins() {
                         </div>
                       </TableCell>
                       <TableCell className="text-right">
-                        <DropdownMenu>
+                        <DropdownMenu modal={false}>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon">
                               <MoreHorizontal className="h-4 w-4" />
@@ -524,7 +536,10 @@ export default function AdminPlugins() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isEditorOpen} onOpenChange={setIsEditorOpen}>
+      <Dialog open={isEditorOpen} onOpenChange={(open) => {
+        setIsEditorOpen(open);
+        if (!open) editorRequestVersion.current += 1;
+      }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{copy("admin:auto.plugins.editPluginInformation")}</DialogTitle>

@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
 import type { CurrentUser } from '../../services/types.js';
+import { useCurrentUser } from '../../hooks/use-current-user.js';
 
 export function resolvePluginDetailPermissions(
   currentUser: CurrentUser | null,
@@ -14,14 +14,7 @@ export function resolvePluginDetailPermissions(
 }
 
 export function usePluginDetailPermissions(pluginAuthorId: number | null) {
-  const currentUser = useMemo<CurrentUser | null>(() => {
-    try {
-      const raw = localStorage.getItem('currentUser');
-      return raw ? (JSON.parse(raw) as CurrentUser) : null;
-    } catch {
-      return null;
-    }
-  }, []);
+  const currentUser = useCurrentUser();
 
   return resolvePluginDetailPermissions(currentUser, pluginAuthorId);
 }
