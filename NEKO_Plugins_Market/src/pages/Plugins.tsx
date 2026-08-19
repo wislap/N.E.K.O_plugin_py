@@ -1,7 +1,7 @@
 import { copy } from "../i18n/index.js";
 import { useState, useEffect, useMemo } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { Search, Grid3X3, List, SlidersHorizontal } from 'lucide-react';
 import { PluginCard } from '@/components/PluginCard';
 import { Input } from '@/components/ui/input';
@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/select';
 import { zones } from '@/data';
 import type { PluginQuery } from '@/services/types';
-import { listContainer, softReveal } from '@/lib/animations';
+import { softReveal } from '@/lib/animations';
 import { getErrorMessage, reportError } from '@/lib/error-reporting';
 import { localizedZone } from '@/i18n/taxonomy';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -52,8 +52,8 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
 export function Plugins() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
-  const [shouldAnimateList, setShouldAnimateList] = useState(true);
   const queryClient = useQueryClient();
+  const prefersReducedMotion = useReducedMotion();
   const itemsPerPage = 9;
   const query = parsePluginListQuery(searchParams);
   const searchQuery = query.search;
@@ -257,46 +257,65 @@ export function Plugins() {
 
         {/* Plugin Grid/List */}
         {listQuery.isPending ? (
-          <div className="text-center py-20">
-            <p className="text-slate-400 text-lg">{copy("catalog:auto.plugins.loadingPlugin")}</p>
+          <div className="py-20 text-center">
+            <p className="text-lg text-slate-400">{copy("catalog:auto.plugins.loadingPlugin")}</p>
           </div>
         ) : errorMessage ? (
-          <div className="text-center py-20">
-            <p className="text-red-400 text-lg">{errorMessage}</p>
+          <div className="py-20 text-center">
+            <p className="text-lg text-red-400">{errorMessage}</p>
           </div>
-        ) : plugins.length > 0 ? (
-          <motion.div
-            variants={listContainer}
-            initial="initial"
-            animate="animate"
-            onAnimationComplete={() => setShouldAnimateList(false)}
-            aria-busy={listQuery.isFetching}
-            className={
-              `${viewMode === 'grid'
-                ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'
-                : 'flex flex-col gap-4'} transition-opacity duration-150 ${
-                listQuery.isFetching ? 'opacity-65' : 'opacity-100'
-              }`
-            }
-          >
-            {plugins.map((plugin) => (
-              <PluginCard
-                key={plugin.id}
-                plugin={plugin}
-                variant={viewMode}
-                animateEntrance={shouldAnimateList}
-              />
-            ))}
-          </motion.div>
         ) : (
-          <motion.div
-            variants={softReveal}
-            initial="initial"
-            animate="animate"
-            className="text-center py-20"
-          >
-            <p className="text-slate-400 text-lg">{copy("catalog:auto.plugins.noMatchingPluginFound")}</p>
-          </motion.div>
+          <LayoutGroup id="plugin-catalog">
+            <motion.section layout className="min-h-[24rem]">
+              <motion.div
+                layout
+                aria-busy={listQuery.isFetching}
+                className={`${viewMode === 'grid'
+                  ? 'grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3'
+                  : 'flex flex-col gap-4'} transition-opacity duration-150 ${
+                  listQuery.isFetching ? 'opacity-65' : 'opacity-100'
+                }`}
+              >
+                <AnimatePresence initial={false} mode="popLayout">
+                  {plugins.map((plugin) => (
+                    <motion.div
+                      key={plugin.id}
+                      layout
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.985 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.985 }}
+                      transition={prefersReducedMotion
+                        ? { duration: 0.01 }
+                        : {
+                            layout: { duration: 0.34, ease: [0.22, 1, 0.36, 1] },
+                            opacity: { duration: 0.2 },
+                            y: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+                            scale: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+                          }}
+                      className="h-full"
+                    >
+                      <PluginCard plugin={plugin} variant={viewMode} animateEntrance={false} />
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
+              </motion.div>
+
+              <AnimatePresence initial={false}>
+                {plugins.length === 0 && (
+                  <motion.div
+                    key="empty-catalog"
+                    variants={softReveal}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    className="flex min-h-[24rem] items-center justify-center text-center"
+                  >
+                    <p className="text-lg text-slate-400">{copy("catalog:auto.plugins.noMatchingPluginFound")}</p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.section>
+          </LayoutGroup>
         )}
 
         {/* Pagination */}

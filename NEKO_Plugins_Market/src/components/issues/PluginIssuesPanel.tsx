@@ -10,6 +10,7 @@ import { copy } from "@/i18n";
 import { getErrorMessage, reportError } from "@/lib/error-reporting";
 import { formatDate } from "@/lib/utils";
 import { authRoute, currentMarketPath } from "@/services/oauth";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import {
   pluginIssuesApi,
   type ConversationMessage,
@@ -60,7 +61,7 @@ export function PluginIssuesPanel({ pluginId }: { pluginId: number }) {
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
   const mutationRequest = useRef(0);
-  const signedIn = Boolean(localStorage.getItem("token"));
+  const signedIn = useCurrentUser() !== null;
 
   const openIssue = useCallback(async (issueId: number, updateUrl = true) => {
     const request = ++detailRequest.current;

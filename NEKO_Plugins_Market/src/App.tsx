@@ -55,7 +55,7 @@ function ScrollToTop() {
 
   useLayoutEffect(() => {
     resetWindowScroll();
-  }, [location.pathname, location.search]);
+  }, [location.pathname]);
 
   return null;
 }

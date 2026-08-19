@@ -1,5 +1,5 @@
 import { copy } from "../../i18n/index.js";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Edit, FolderTree, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -40,13 +40,17 @@ export default function AdminCategories() {
   const [form, setForm] = useState<CategoryPayload>(emptyForm);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const requestVersion = useRef(0);
 
   const fetchCategories = useCallback(async () => {
+    const version = ++requestVersion.current;
     try {
       setIsLoading(true);
       const data = await adminApi.getCategories();
+      if (version !== requestVersion.current) return;
       setCategories(data);
     } catch (error) {
+      if (version !== requestVersion.current) return;
       reportError(error, {
         title: copy("admin:auto.categories.failedToGetCategoryList"),
         userMessage: copy("admin:auto.categories.unableToLoadCategoryListPleaseTryAgain"),
@@ -54,7 +58,7 @@ export default function AdminCategories() {
       });
       setCategories([]);
     } finally {
-      setIsLoading(false);
+      if (version === requestVersion.current) setIsLoading(false);
     }
   }, []);
 

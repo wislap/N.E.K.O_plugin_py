@@ -1,5 +1,5 @@
 import { copy } from "../../i18n/index.js";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,8 +20,10 @@ export default function AdminLogs() {
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isCleaning, setIsCleaning] = useState(false);
+  const requestVersion = useRef(0);
 
   const fetchLogs = useCallback(async () => {
+    const version = ++requestVersion.current;
     setIsLoading(true);
     setMessage("");
     try {
@@ -29,9 +31,11 @@ export default function AdminLogs() {
         adminApi.getLogStats(),
         adminApi.getRetentionSettings().catch(() => ({}))
       ]);
+      if (version !== requestVersion.current) return;
       setStats(statsData);
       setRetention(retentionData);
     } catch (error) {
+      if (version !== requestVersion.current) return;
       const message = getErrorMessage(error, copy("admin:auto.logs.failedToReadLogInformation"));
       setMessage(message);
       reportError(error, {
@@ -41,7 +45,7 @@ export default function AdminLogs() {
       });
       setStats({});
     } finally {
-      setIsLoading(false);
+      if (version === requestVersion.current) setIsLoading(false);
     }
   }, []);
 

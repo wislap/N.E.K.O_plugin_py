@@ -1,5 +1,5 @@
 import { copy } from "../i18n/index.js";
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Download, ExternalLink, Package, ThumbsUp } from 'lucide-react';
 
@@ -23,10 +23,12 @@ export function AuthorProfile() {
   const [pluginPage, setPluginPage] = useState(1);
   const [hasMorePlugins, setHasMorePlugins] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadingMoreAuthorId, setLoadingMoreAuthorId] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const authorGeneration = useRef(0);
 
   useEffect(() => {
+    ++authorGeneration.current;
     let isMounted = true;
 
     async function loadAuthor() {
@@ -64,24 +66,30 @@ export function AuthorProfile() {
     void loadAuthor();
     return () => {
       isMounted = false;
+      authorGeneration.current += 1;
     };
   }, [authorId]);
 
   async function loadMorePlugins() {
-    if (isLoadingMore || !hasMorePlugins) return;
-    setIsLoadingMore(true);
+    if (loadingMoreAuthorId === authorId || !hasMorePlugins) return;
+    const generation = authorGeneration.current;
+    setLoadingMoreAuthorId(authorId);
     try {
       const nextPage = await authorsApi.plugins(authorId, pluginPage + 1);
+      if (generation !== authorGeneration.current) return;
       setPlugins((current) => [...current, ...nextPage.items]);
       setPluginPage(nextPage.page ?? pluginPage + 1);
       setHasMorePlugins(Boolean(nextPage.has_next));
     } catch (error) {
+      if (generation !== authorGeneration.current) return;
       reportError(error, {
         title: copy("catalog:auto.authorProfile.morePluginsFailedToLoad"),
         context: { module: 'authorProfile', action: 'loadMore', authorId },
       });
     } finally {
-      setIsLoadingMore(false);
+      if (generation === authorGeneration.current) {
+        setLoadingMoreAuthorId(null);
+      }
     }
   }
 
@@ -161,10 +169,10 @@ export function AuthorProfile() {
               <button
                 type="button"
                 onClick={() => void loadMorePlugins()}
-                disabled={isLoadingMore}
+                disabled={loadingMoreAuthorId === authorId}
                 className="rounded-lg border border-slate-700 px-5 py-2 text-sm text-slate-200 hover:border-primary hover:text-primary disabled:cursor-wait disabled:opacity-60"
               >
-                {isLoadingMore ? copy("catalog:auto.authorProfile.loading") : copy("catalog:auto.authorProfile.loadMore")}
+                {loadingMoreAuthorId === authorId ? copy("catalog:auto.authorProfile.loading") : copy("catalog:auto.authorProfile.loadMore")}
               </button>
             </div>
           )}

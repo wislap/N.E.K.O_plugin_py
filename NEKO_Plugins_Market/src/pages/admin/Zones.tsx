@@ -1,5 +1,5 @@
 import { copy } from "../../i18n/index.js";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Edit, Layers3, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -41,13 +41,17 @@ export default function AdminZones() {
   const [form, setForm] = useState<ZonePayload>(emptyForm);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const requestVersion = useRef(0);
 
   const fetchZones = useCallback(async () => {
+    const version = ++requestVersion.current;
     try {
       setIsLoading(true);
       const data = await adminApi.getAdminZones();
+      if (version !== requestVersion.current) return;
       setZones(data);
     } catch (error) {
+      if (version !== requestVersion.current) return;
       reportError(error, {
         title: copy("admin:auto.zones.failedToGetPartitionList"),
         userMessage: copy("admin:auto.zones.unableToLoadPartitionListPleaseTryAgain"),
@@ -55,7 +59,7 @@ export default function AdminZones() {
       });
       setZones([]);
     } finally {
-      setIsLoading(false);
+      if (version === requestVersion.current) setIsLoading(false);
     }
   }, []);
 

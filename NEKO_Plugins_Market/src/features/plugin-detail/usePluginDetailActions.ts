@@ -47,13 +47,12 @@ export function usePluginDetailActions({
       );
       void invalidatePublicPluginProjections(queryClient);
     } catch (error) {
-      reportError(error, {
+      logError(error, {
         title: copy("catalog:auto.pluginDetail.downloadCountRecordFailed"),
         severity: 'warn',
-        userMessage: copy("catalog:auto.pluginDetail.theDownloadCannotBeStartedAtTheMoment"),
         context: { module: 'pluginDetail', action: 'recordDownload', pluginId: plugin.id },
       });
-      return;
+      // Download metrics are best effort; never block the requested package.
     } finally {
       setIsDownloading(false);
     }

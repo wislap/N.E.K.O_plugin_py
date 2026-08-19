@@ -20,6 +20,7 @@ import { authApi } from '@/services/auth';
 import {
   clearMarketSession,
   clearStoredCurrentUser,
+  broadcastCurrentUserChanged,
   getStoredAccessToken,
   isMarketSessionChangeStorageKey,
   shouldClearStoredCredentials,
@@ -210,6 +211,7 @@ export function Header() {
           setCurrentUser(user);
           setCanAccessAdmin(hasAnyAdminAccess(permissions));
           storeCurrentUser(user);
+          broadcastCurrentUserChanged();
         }
       } catch (error) {
         logError(error, {
@@ -227,6 +229,7 @@ export function Header() {
             setCurrentUser(null);
             setCanAccessAdmin(false);
             clearStoredCurrentUser();
+            broadcastCurrentUserChanged();
             clearMarketSession({ notify: false });
           }
         }
@@ -678,7 +681,7 @@ export function Header() {
                   >
                     <Package className="h-4 w-4" />
                   </Link>
-                  <DropdownMenu onOpenChange={(open) => {
+                  <DropdownMenu modal={false} onOpenChange={(open) => {
                     if (open) {
                       window.dispatchEvent(new Event('notifications:changed'));
                     }
@@ -765,7 +768,7 @@ export function Header() {
                     </DropdownMenuContent>
                   </DropdownMenu>
 
-                  <DropdownMenu>
+                  <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"

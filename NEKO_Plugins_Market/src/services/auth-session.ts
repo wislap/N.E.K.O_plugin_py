@@ -48,6 +48,10 @@ export function clearStoredCurrentUser() {
   localStorage.removeItem(CURRENT_USER_KEY);
 }
 
+export function broadcastCurrentUserChanged() {
+  window.dispatchEvent(new Event("auth:user-changed"));
+}
+
 export function clearMarketSession(options: { notify?: boolean } = {}) {
   clearStoredCredentialsWithoutNotify();
 

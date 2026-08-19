@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ConversationPanel } from "@/components/conversations/ConversationPanel";
 import { copy } from "@/i18n";
 import { authRoute, currentMarketPath } from "@/services/oauth";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import {
   pluginCommentsApi,
   type ConversationMessage,
@@ -13,7 +14,7 @@ import {
 export function PluginCommentsPanel({ pluginId }: { pluginId: number }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const signedIn = Boolean(localStorage.getItem("token"));
+  const signedIn = useCurrentUser() !== null;
   const load = useCallback(
     (afterId?: number) => pluginCommentsApi.get(pluginId, afterId),
     [pluginId],

@@ -29,6 +29,7 @@
     "src/i18n/index.ts",
     "src/services/reviewTimeline.ts",
     "src/services/auth-session.ts",
+    "src/hooks/use-current-user.ts",
     "src/services/http/errors.ts",
     "src/services/oauth.ts",
     "test/**/*.ts"
