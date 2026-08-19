@@ -16,6 +16,7 @@ from app.core.database_dialects import conflict_insert
 from app.core.time import utc_now
 from app.schemas.plugin import PluginUpdate, PluginSearchParams
 from app.schemas.common import PaginatedResponse
+from app.utils.plugin_validator import validate_github_repository_icon_url
 
 
 class PluginService:
@@ -254,7 +255,17 @@ class PluginService:
     ) -> Plugin:
         """更新插件"""
         update_dict = update_data.model_dump(exclude_unset=True)
-        
+
+        # Icon resources are loaded by every marketplace visitor. Restrict them to
+        # the plugin's own GitHub repository instead of accepting arbitrary hosts.
+        if {"icon_url", "repo_url"} & update_dict.keys():
+            icon_url = update_dict.get("icon_url", plugin.icon_url)
+            repo_url = update_dict.get("repo_url", plugin.repo_url)
+            if icon_url:
+                if not repo_url:
+                    raise ValueError("设置图标时必须同时设置 GitHub 仓库地址")
+                validate_github_repository_icon_url(icon_url, repo_url)
+
         # 处理分类更新
         category_ids = update_dict.pop('category_ids', None)
         zone_slug = update_dict.pop('zone_slug', None)

@@ -141,6 +141,7 @@ class PluginSubmissionSnapshot(Base):
     plugin_slug = Column(String(100), nullable=False)
     description = Column(Text, nullable=True)
     short_description = Column(String(255), nullable=True)
+    icon_url = Column(String(500), nullable=True)
     zone_slug = Column(String(50), nullable=True)
     tags = Column(JSON, nullable=False, default=list)
     snapshot_metadata = Column("metadata", JSON, nullable=False, default=dict)

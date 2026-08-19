@@ -81,34 +81,44 @@ export function PluginCard({
         >
           <div className="min-w-0">
             <div className="mb-3 flex items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="mb-2 flex min-h-6 flex-wrap items-center gap-2">
-                  {presentation.recommended && (
-                    <Badge className="bg-gradient-to-r from-amber-500 to-orange-500 px-2 py-0.5 text-xs text-white">
-                      <Sparkles className="mr-1 h-3 w-3" />
-                      {copy("catalog:auto.pluginCard.recommend")}
+              <div className="flex min-w-0 flex-1 gap-3">
+                {plugin.iconUrl && (
+                  <img
+                    src={plugin.iconUrl}
+                    alt=""
+                    className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                    onError={(event) => event.currentTarget.remove()}
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="mb-2 flex min-h-6 flex-wrap items-center gap-2">
+                    {presentation.recommended && (
+                      <Badge className="bg-gradient-to-r from-amber-500 to-orange-500 px-2 py-0.5 text-xs text-white">
+                        <Sparkles className="mr-1 h-3 w-3" />
+                        {copy("catalog:auto.pluginCard.recommend")}
+                      </Badge>
+                    )}
+                    <Badge
+                      variant="secondary"
+                      className="border px-2 py-0.5 text-xs font-medium"
+                      style={{
+                        backgroundColor: `${zoneColor}18`,
+                        borderColor: `${zoneColor}55`,
+                        color: zoneColor,
+                      }}
+                    >
+                      {zone?.name}
                     </Badge>
-                  )}
-                  <Badge
-                    variant="secondary"
-                    className="border px-2 py-0.5 text-xs font-medium"
-                    style={{
-                      backgroundColor: `${zoneColor}18`,
-                      borderColor: `${zoneColor}55`,
-                      color: zoneColor,
-                    }}
+                  </div>
+                  <h3
+                    className={cn(
+                      "line-clamp-2 font-semibold leading-7 transition-colors group-hover:text-primary",
+                      styles.title,
+                    )}
                   >
-                    {zone?.name}
-                  </Badge>
+                    {plugin.name}
+                  </h3>
                 </div>
-                <h3
-                  className={cn(
-                    "line-clamp-2 font-semibold leading-7 transition-colors group-hover:text-primary",
-                    styles.title,
-                  )}
-                >
-                  {plugin.name}
-                </h3>
               </div>
               <span className="shrink-0 font-mono text-sm text-muted-foreground">
                 {presentation.version

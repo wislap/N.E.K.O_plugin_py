@@ -29,6 +29,7 @@ async def create_plugin(
     owner_token: str,
     admin_token: str,
     slug: str = "plugin-permissions",
+    icon_url: str | None = None,
 ) -> dict:
     repo_slug = slug.replace("-", "_")
     draft_response = await client.post(
@@ -40,6 +41,7 @@ async def create_plugin(
             "plugin_slug": repo_slug,
             "description": "Permission checks",
             "short_description": "Permission checks",
+            "icon_url": icon_url,
         },
     )
     assert draft_response.status_code == 201
@@ -72,6 +74,43 @@ async def create_plugin(
     plugin_response = await client.get(f"/api/v1/plugins/{plugin_id}")
     assert plugin_response.status_code == 200
     return plugin_response.json()
+
+
+async def test_submission_icon_is_stored_and_published_from_plugin_information(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    await create_test_user(db_session, "icon_owner", "icon-owner@example.com")
+    await create_test_user(db_session, "icon_reviewer", "icon-reviewer@example.com", is_admin=True)
+
+    plugin = await create_plugin(
+        client,
+        db_session,
+        await login(client, "icon_owner"),
+        await login(client, "icon_reviewer"),
+        "icon_submission",
+        icon_url=(
+            "https://raw.githubusercontent.com/neko/"
+            "n.e.k.o_plugin_icon_submission/main/assets/icon.png"
+        ),
+    )
+
+    assert plugin["icon_url"] == (
+        "https://raw.githubusercontent.com/neko/"
+        "n.e.k.o_plugin_icon_submission/main/assets/icon.png"
+    )
+
+    invalid_icon = await client.post(
+        "/api/v1/review/submissions/drafts",
+        headers={"Authorization": f"Bearer {await login(client, 'icon_owner')}"},
+        json={
+            "repo_url": "https://github.com/neko/n.e.k.o_plugin_invalid_icon",
+            "plugin_name": "Invalid icon",
+            "plugin_slug": "invalid_icon",
+            "icon_url": "https://raw.githubusercontent.com/other/repository/main/icon.png",
+        },
+    )
+    assert invalid_icon.status_code == 422
 
 
 async def test_public_plugin_detail_matches_for_id_and_slug(

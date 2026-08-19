@@ -108,6 +108,83 @@ async def test_admin_plugin_author_filter_keeps_snapshot_name_semantics(
     ]
 
 
+async def test_plugin_manager_can_edit_plugin_metadata_and_featured_status(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    make_plugin,
+):
+    operator = await create_test_user(
+        db_session,
+        "plugin_metadata_operator",
+        "plugin-metadata-operator@example.com",
+    )
+    author = await create_test_user(
+        db_session,
+        "plugin_metadata_author",
+        "plugin-metadata-author@example.com",
+    )
+    await grant_permission(db_session, operator, "plugin:manage")
+    plugin = await make_plugin(
+        author=author,
+        slug="editable-plugin",
+        name="Editable Plugin",
+    )
+    plugin.description = "Original full description"
+    plugin.short_description = "Original summary"
+    await db_session.commit()
+
+    token = await login(client, operator.username)
+    detail_response = await client.get(
+        f"/api/v1/admin/plugins/{plugin.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert detail_response.status_code == 200
+    assert detail_response.json()["description"] == "Original full description"
+
+    update_response = await client.put(
+        f"/api/v1/admin/plugins/{plugin.id}",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "name": "Updated Plugin",
+            "short_description": "Updated summary",
+            "description": "Updated full description",
+            "icon_url": "https://raw.githubusercontent.com/neko/updated-plugin/main/assets/icon.png",
+            "repo_url": "https://github.com/neko/updated-plugin",
+            "tags": ["tools", "featured"],
+            "is_featured": True,
+        },
+    )
+    assert update_response.status_code == 200
+    assert update_response.json()["is_featured"] == 1
+    assert update_response.json()["description"] == "Updated full description"
+
+    await db_session.refresh(plugin)
+    assert plugin.name == "Updated Plugin"
+    assert plugin.short_description == "Updated summary"
+    assert plugin.description == "Updated full description"
+    assert plugin.tags == ["tools", "featured"]
+    assert plugin.is_featured == 1
+
+    cross_repository_icon = await client.put(
+        f"/api/v1/admin/plugins/{plugin.id}",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"icon_url": "https://raw.githubusercontent.com/other/repository/main/icon.png"},
+    )
+    assert cross_repository_icon.status_code == 422
+
+    plain_user = await create_test_user(
+        db_session,
+        "plugin_metadata_plain",
+        "plugin-metadata-plain@example.com",
+    )
+    denied_response = await client.put(
+        f"/api/v1/admin/plugins/{plugin.id}",
+        headers={"Authorization": f"Bearer {await login(client, plain_user.username)}"},
+        json={"is_featured": False},
+    )
+    assert denied_response.status_code == 403
+
+
 async def test_zone_management_permission_allows_non_admin_operator(
     client: AsyncClient,
     db_session: AsyncSession,

@@ -1,4 +1,5 @@
 import { copy } from "../i18n/index.js";
+import { isGitHubRepositoryIconUrl } from "@/lib/github-repository-icon";
 import type { Plugin as MarketPlugin, Rating, Review as MarketReview } from "@/types";
 import type { Plugin, ReviewDto } from "./types";
 
@@ -50,6 +51,7 @@ export function toMarketPlugin(plugin: Plugin): MarketPlugin {
     slug: plugin.slug,
     name: plugin.name,
     description,
+    iconUrl: isGitHubRepositoryIconUrl(plugin.icon_url, plugin.repo_url) ? plugin.icon_url ?? "" : "",
     // market-version-management spec：版本号与下载 URL 一律由 latest_version 决定。
     // 没有 latest_version 时返回空字符串，前端 UI 应展示"暂无可下载版本"，
     // **不再** fallback 到 repo_url（仓库主页不是合法插件包）。

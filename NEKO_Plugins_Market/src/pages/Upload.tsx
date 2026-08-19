@@ -50,6 +50,7 @@ import {
   repositoryWorkflowPresentation,
 } from '@/lib/repository-preview-presentation';
 import { localizedZone } from '@/i18n/taxonomy';
+import { isGitHubRepositoryIconUrl } from '@/lib/github-repository-icon';
 
 const standardTagKeys = [
   "submission:auto.upload.game", "submission:auto.upload.query", "submission:auto.upload.strategy", "submission:auto.upload.auxiliary", "submission:auto.upload.playWith", "submission:auto.upload.interactive", "submission:auto.upload.emotion", "submission:auto.upload.enhance",
@@ -199,6 +200,7 @@ function UploadForm({ prefill }: { prefill: ResubmitPrefill<TranslationKey> | nu
   const [githubUrl, setGithubUrl] = useState(prefill?.githubUrl ?? '');
   const [pluginName, setPluginName] = useState(prefill?.pluginName ?? '');
   const [description, setDescription] = useState(prefill?.description ?? '');
+  const [iconUrl, setIconUrl] = useState(prefill?.iconUrl ?? '');
   const [selectedZone, setSelectedZone] = useState(prefill?.zoneSlug ?? '');
   const [selectedTags, setSelectedTags] = useState<TranslationKey[]>(prefill?.tagKeys ?? []);
   /**
@@ -228,6 +230,8 @@ function UploadForm({ prefill }: { prefill: ResubmitPrefill<TranslationKey> | nu
   const hasValidRepoName = repoName ? /^n\.e\.k\.o_plugin_[a-z_][a-z0-9_]*$/.test(repoName) : false;
   const repoPluginId = hasValidRepoName ? repoName.replace(/^n\.e\.k\.o_plugin_/, '') : '';
   const pluginSlug = repoPluginId || slugify(pluginName);
+  const trimmedIconUrl = iconUrl.trim();
+  const hasValidIconUrl = !trimmedIconUrl || isGitHubRepositoryIconUrl(trimmedIconUrl, trimmedGithubUrl);
 
   const handleTagToggle = (tag: TranslationKey) => {
     setSelectedTags((prev) =>
@@ -303,6 +307,7 @@ function UploadForm({ prefill }: { prefill: ResubmitPrefill<TranslationKey> | nu
         short_description: previewSnapshot?.short_description
           || description.trim().slice(0, 255)
           || undefined,
+        icon_url: trimmedIconUrl || undefined,
         repo_url: githubUrl.trim(),
         submitted_ref: previewSnapshot?.submitted_ref,
         resolved_commit: previewSnapshot?.resolved_commit,
@@ -357,6 +362,7 @@ function UploadForm({ prefill }: { prefill: ResubmitPrefill<TranslationKey> | nu
     pluginName.trim() &&
     selectedZone &&
     selectedTags.length > 0 &&
+    hasValidIconUrl &&
     (!prefill || isPrefillConfirmed);
 
   return (
@@ -606,6 +612,23 @@ function UploadForm({ prefill }: { prefill: ResubmitPrefill<TranslationKey> | nu
                   onChange={(e) => setDescription(e.target.value)}
                   className="mt-2 bg-[#0F0F1A] border-slate-700 text-slate-200 placeholder:text-slate-600 min-h-[100px]"
                 />
+              </div>
+              <div>
+                <Label htmlFor="plugin-icon-url" className="text-slate-300">
+                  {copy("submission:auto.upload.pluginIcon")} <span className="text-slate-500">{copy("submission:auto.upload.optional")}</span>
+                </Label>
+                <Input
+                  id="plugin-icon-url"
+                  type="url"
+                  placeholder="https://raw.githubusercontent.com/username/n.e.k.o_plugin_demo/main/assets/icon.png"
+                  value={iconUrl}
+                  onChange={(e) => setIconUrl(e.target.value)}
+                  className="mt-2 bg-[#0F0F1A] border-slate-700 text-slate-200 placeholder:text-slate-600"
+                />
+                <p className="mt-2 text-sm text-slate-500">{copy("submission:auto.upload.pluginIconHint")}</p>
+                {trimmedIconUrl && !hasValidIconUrl && (
+                  <p className="mt-2 text-sm text-red-300">{copy("submission:auto.upload.pluginIconInvalid")}</p>
+                )}
               </div>
             </div>
           </div>

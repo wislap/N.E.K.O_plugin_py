@@ -11,6 +11,7 @@ export interface SubmissionDraftCreateRequest {
   plugin_slug: string;
   description?: string;
   short_description?: string;
+  icon_url?: string;
   zone_slug?: string;
   tags?: string[];
   submitted_ref?: string;
@@ -40,6 +41,7 @@ export interface SubmissionRevisionRequest {
   plugin_slug?: string;
   description?: string | null;
   short_description?: string | null;
+  icon_url?: string | null;
   zone_slug?: string | null;
   tags?: string[];
   submitted_ref?: string | null;
@@ -67,6 +69,7 @@ export interface PluginSubmissionSnapshot {
   plugin_slug: string;
   description?: string | null;
   short_description?: string | null;
+  icon_url?: string | null;
   zone_slug?: string | null;
   tags: string[];
   metadata?: Record<string, unknown>;

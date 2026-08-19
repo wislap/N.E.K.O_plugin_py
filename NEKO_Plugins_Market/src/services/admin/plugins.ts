@@ -1,5 +1,6 @@
 import {
   del,
+  put,
   request
 } from "@/services/http/client";
 import type { PaginatedResponse, Plugin } from "@/services/types";
@@ -16,9 +17,32 @@ export interface AdminPluginListParams extends Record<string, unknown> {
   page_size?: number;
 }
 
+export interface AdminPluginDetail extends Plugin {
+  description?: string | null;
+}
+
+export interface AdminPluginUpdatePayload {
+  name?: string;
+  short_description?: string | null;
+  description?: string | null;
+  icon_url?: string | null;
+  repo_url?: string | null;
+  zone_slug?: string | null;
+  tags?: string[];
+  is_featured?: boolean;
+}
+
 export function getAdminPlugins(params: AdminPluginListParams = {}) {
   const query = queryString(params);
   return request<PaginatedResponse<Plugin>>(`/admin/plugins${query}`);
+}
+
+export function getAdminPlugin(pluginId: number) {
+  return request<AdminPluginDetail>(`/admin/plugins/${pluginId}`);
+}
+
+export function updateAdminPlugin(pluginId: number, data: AdminPluginUpdatePayload) {
+  return put<AdminPluginDetail>(`/admin/plugins/${pluginId}`, data);
 }
 
 export function deleteAdminPlugin(pluginId: number) {

@@ -26,6 +26,7 @@ from app.models.plugin_submission import (
 )
 from app.schemas.common import PaginatedResponse
 from app.schemas.review_check import ReviewCheckConclusion, ReviewCheckExecutionState
+from app.utils.plugin_validator import validate_github_repository_icon_url
 
 
 MAX_SUBMISSION_DESCRIPTION_CHARS = 20_000
@@ -170,6 +171,7 @@ class SubmissionDraftCreate(StrictSubmissionWrite):
     plugin_slug: str = Field(..., min_length=1, max_length=100)
     description: str | None = Field(None, max_length=MAX_SUBMISSION_DESCRIPTION_CHARS)
     short_description: str | None = Field(None, max_length=255)
+    icon_url: str | None = Field(None, max_length=500)
     zone_slug: str | None = Field(None, max_length=50)
     tags: list[str] = Field(default_factory=list)
     submitted_ref: str | None = Field(None, max_length=120)
@@ -177,6 +179,12 @@ class SubmissionDraftCreate(StrictSubmissionWrite):
     commit_url: str | None = Field(None, max_length=500)
     license_name: str | None = Field(None, max_length=100)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_icon_url(self):
+        if self.icon_url:
+            validate_github_repository_icon_url(self.icon_url, self.repo_url)
+        return self
 
 
 class RepositoryPreviewRequest(StrictSubmissionWrite):
@@ -203,6 +211,7 @@ class SubmissionDraftUpdate(StrictSubmissionWrite):
     plugin_slug: str | None = Field(None, min_length=1, max_length=100)
     description: str | None = Field(None, max_length=MAX_SUBMISSION_DESCRIPTION_CHARS)
     short_description: str | None = Field(None, max_length=255)
+    icon_url: str | None = Field(None, max_length=500)
     zone_slug: str | None = Field(None, max_length=50)
     tags: list[str] | None = None
     submitted_ref: str | None = Field(None, max_length=120)
@@ -319,6 +328,7 @@ class SubmissionSnapshot(UtcSubmissionResponse):
     plugin_slug: str
     description: str | None
     short_description: str | None
+    icon_url: str | None
     zone_slug: str | None
     tags: list[str]
     metadata: dict[str, Any] = Field(default_factory=dict, validation_alias="snapshot_metadata")

@@ -13,6 +13,7 @@ export interface ResubmitSourceSnapshot {
   plugin_name: string;
   description?: string | null;
   short_description?: string | null;
+  icon_url?: string | null;
   zone_slug?: string | null;
   tags?: string[] | null;
 }
@@ -29,6 +30,7 @@ export interface ResubmitPrefill<TagKey extends string = string> {
   githubUrl: string;
   pluginName: string;
   description: string;
+  iconUrl: string;
   zoneSlug: string;
   tagKeys: TagKey[];
 }
@@ -89,6 +91,7 @@ export function resubmitPrefill<TagKey extends string>(
     pluginName: snapshot.plugin_name?.trim() ?? "",
     description:
       snapshot.description?.trim() || snapshot.short_description?.trim() || "",
+    iconUrl: snapshot.icon_url?.trim() ?? "",
     zoneSlug: options.knownZoneSlugs.includes(zoneSlug) ? zoneSlug : "",
     tagKeys,
   };

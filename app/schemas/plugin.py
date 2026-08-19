@@ -134,6 +134,18 @@ class PluginList(Plugin):
     categories: List[PluginCategory] = []
 
 
+class AdminPluginDetail(PluginList):
+    """Full metadata projection used only by the plugin-management editor."""
+
+    description: Optional[str] = Field(None, max_length=MAX_PLUGIN_DESCRIPTION_CHARS)
+
+
+class AdminPluginUpdate(PluginUpdate):
+    """Plugin metadata that a Market plugin manager may edit."""
+
+    is_featured: Optional[bool] = None
+
+
 class PublicPluginList(PluginList):
     model_config = ConfigDict(from_attributes=True)
 

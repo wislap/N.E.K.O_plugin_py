@@ -46,6 +46,48 @@ def parse_github_repository(repo_url: str) -> CanonicalGitHubRepository:
     return CanonicalGitHubRepository(owner=owner, repository=repository)
 
 
+def validate_github_repository_icon_url(icon_url: str, repo_url: str) -> None:
+    """Ensure an icon is a raw file served from its own GitHub repository.
+
+    GitHub's normal file page URLs are deliberately not accepted: they return HTML
+    and redirect behaviour would make the final source harder to reason about.
+    """
+    repository = parse_github_repository(repo_url)
+    try:
+        parsed = urlsplit(icon_url)
+        port = parsed.port
+    except ValueError as error:
+        raise ValueError("图标地址不是有效的 GitHub 原始文件地址") from error
+
+    if (
+        parsed.scheme.casefold() != "https"
+        or parsed.username
+        or parsed.password
+        or port is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("图标地址必须是 HTTPS GitHub 原始文件地址，且不能包含凭证、端口或参数")
+
+    parts = parsed.path.strip("/").split("/")
+    if not all(parts):
+        raise ValueError("图标地址必须指向仓库中的文件")
+
+    hostname = (parsed.hostname or "").casefold()
+    if hostname == "raw.githubusercontent.com" and len(parts) >= 4:
+        owner, repo = parts[0], parts[1]
+    elif hostname == "github.com" and len(parts) >= 5 and parts[2] == "raw":
+        owner, repo = parts[0], parts[1]
+    else:
+        raise ValueError(
+            "图标地址必须使用 raw.githubusercontent.com/<owner>/<repo>/... "
+            "或 github.com/<owner>/<repo>/raw/... 格式"
+        )
+
+    if (owner.casefold(), repo.casefold()) != repository.comparison_key:
+        raise ValueError("图标地址必须属于该插件的 GitHub 仓库")
+
+
 class PluginValidator:
     """插件验证器"""
     

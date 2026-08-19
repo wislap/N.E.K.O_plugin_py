@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     DEBUG_AUTH_USERNAME: str = "debug_user"
     DEBUG_AUTH_EMAIL: str = "debug@example.com"
     DEBUG_AUTH_IS_ADMIN: bool = False
+    DEBUG_AUTH_TOKEN: str = ""
 
     # Initial administrator bootstrap. Used only when no admin user exists.
     # 分页配置

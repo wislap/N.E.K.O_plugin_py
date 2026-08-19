@@ -78,6 +78,7 @@ from app.services.transactions import commit_or_rollback
 from app.utils.plugin_validator import (
     PluginValidator,
     parse_github_repository,
+    validate_github_repository_icon_url,
     validate_plugin_repo,
 )
 
@@ -209,6 +210,7 @@ class SubmissionReviewService:
     ) -> PluginSubmission:
         self._validate_repo(data.repo_url)
         self._validate_slug_matches_repo(data.repo_url, data.plugin_slug)
+        self._validate_icon_url(data.icon_url, data.repo_url)
         async with self._serialized_repository_write(db):
             await self._ensure_repository_available(
                 db,
@@ -259,6 +261,7 @@ class SubmissionReviewService:
             plugin_slug=data.plugin_slug if data.plugin_slug is not None else base.plugin_slug,
             description=content.description,
             short_description=data.short_description if data.short_description is not None else base.short_description,
+            icon_url=(data.icon_url if "icon_url" in data.model_fields_set else base.icon_url),
             zone_slug=data.zone_slug if data.zone_slug is not None else base.zone_slug,
             tags=content.tags,
             submitted_ref=data.submitted_ref if data.submitted_ref is not None else base.submitted_ref,
@@ -269,6 +272,7 @@ class SubmissionReviewService:
         )
         self._validate_repo(merged.repo_url)
         self._validate_slug_matches_repo(merged.repo_url, merged.plugin_slug)
+        self._validate_icon_url(merged.icon_url, merged.repo_url)
 
         next_revision = len(submission.snapshots or []) + 1
         try:
@@ -348,6 +352,7 @@ class SubmissionReviewService:
                 if "short_description" in supplied
                 else base.short_description
             ),
+            icon_url=data.icon_url if "icon_url" in supplied else base.icon_url,
             zone_slug=data.zone_slug if "zone_slug" in supplied else base.zone_slug,
             tags=content.tags,
             submitted_ref=data.submitted_ref if data.submitted_ref is not None else base.submitted_ref,
@@ -360,6 +365,7 @@ class SubmissionReviewService:
         )
         self._validate_repo(merged.repo_url)
         self._validate_slug_matches_repo(merged.repo_url, merged.plugin_slug)
+        self._validate_icon_url(merged.icon_url, merged.repo_url)
 
         repository_target_requested = (
             (data.repo_url is not None and data.repo_url != base.repo_url)
@@ -1781,6 +1787,7 @@ class SubmissionReviewService:
             slug=snapshot.plugin_slug,
             description=snapshot.description,
             short_description=snapshot.short_description,
+            icon_url=snapshot.icon_url,
             author_id=submission.author_id,
             author_name=author.username if author else "",
             repo_url=snapshot.repo_url,
@@ -1862,6 +1869,7 @@ class SubmissionReviewService:
             plugin_slug=data.plugin_slug,
             description=data.description,
             short_description=data.short_description,
+            icon_url=data.icon_url,
             zone_slug=data.zone_slug,
             tags=data.tags,
             snapshot_metadata=data.metadata,
@@ -1874,6 +1882,11 @@ class SubmissionReviewService:
         except ValueError:
             return None, None
         return repository.owner, repository.repository
+
+    @staticmethod
+    def _validate_icon_url(icon_url: str | None, repo_url: str) -> None:
+        if icon_url:
+            validate_github_repository_icon_url(icon_url, repo_url)
 
     @staticmethod
     def _validate_slug_matches_repo(repo_url: str, plugin_slug: str) -> None:

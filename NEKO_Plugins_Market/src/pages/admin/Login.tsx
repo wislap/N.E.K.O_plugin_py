@@ -1,17 +1,41 @@
 import { copy } from "../../i18n/index.js";
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { Shield } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { startOryLogin } from "@/services/oauth";
+import { getStoredAccessToken, storeAccessToken } from "@/services/auth-session";
+import { debugAuthToken, isDebugAuthEnabled } from "@/lib/debug";
 
 export default function AdminLogin() {
+  const navigate = useNavigate();
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (
+      !isDebugAuthEnabled
+      || !debugAuthToken
+      || getStoredAccessToken() === debugAuthToken
+    ) {
+      return;
+    }
+    storeAccessToken(debugAuthToken);
+    navigate("/admin", { replace: true });
+  }, [navigate]);
 
   const handleContinue = () => {
     setError("");
+    if (isDebugAuthEnabled) {
+      if (!debugAuthToken) {
+        setError(copy("admin:auto.login.unableToStartOryLogin"));
+        return;
+      }
+      storeAccessToken(debugAuthToken);
+      navigate("/admin", { replace: true });
+      return;
+    }
     void startOryLogin("/admin").catch((reason) => {
       setError(reason instanceof Error ? reason.message : copy("admin:auto.login.unableToStartOryLogin"));
     });

@@ -2,8 +2,9 @@ from app.i18n import tr
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import get_current_user
+from app.core.security import DEBUG_AUTH_USER_ID, get_current_user
 from app.models.user import User as UserModel
 from app.schemas.common import MessageResponse
 from app.schemas.user import CurrentUser
@@ -25,7 +26,11 @@ async def get_current_user_info(
 ):
     """Return the current Ory-backed Market user projection."""
     account_summary = await build_account_summary(db, current_user)
-    if current_user.auth_user_id is None:
+    if current_user.auth_user_id is None or (
+        settings.debug_auth_enabled
+        and settings.DEBUG_AUTH_IS_ADMIN
+        and current_user.auth_user_id == DEBUG_AUTH_USER_ID
+    ):
         return CurrentUser(
             id=current_user.id,
             username=current_user.username,

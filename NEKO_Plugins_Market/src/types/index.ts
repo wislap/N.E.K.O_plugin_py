@@ -17,6 +17,7 @@ export interface Plugin {
   name: string;
   description: string;
   version: string;
+  iconUrl?: string;
   author: Author;
   githubRepo: string;
   downloadUrl?: string;

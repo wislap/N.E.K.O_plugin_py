@@ -2,16 +2,19 @@ from __future__ import annotations
 from app.i18n import tr
 
 from datetime import timedelta
+import secrets
 from typing import Any, Optional
 
 import httpx
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from passlib.context import CryptContext
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.time import utc_now
 from app.models.user import User
 from app.services.ory_identity_service import OryIdentityConflictError, sync_ory_user
 from app.services.auth_authorization_service import (
@@ -22,6 +25,20 @@ from app.services.auth_authorization_service import (
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security = HTTPBearer(auto_error=False)
+
+DEBUG_AUTH_USER_ID = "local-debug-admin"
+DEBUG_ADMIN_PERMISSION_CODES = frozenset({
+    "authorization:manage",
+    "plugin:category",
+    "plugin:manage",
+    "plugin:review",
+    "plugin:signature",
+    "plugin:zone",
+    "system:logs",
+    "system:role",
+    "system:settings",
+    "system:user",
+})
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
@@ -79,6 +96,9 @@ async def _authenticate_ory_user(
         headers={"WWW-Authenticate": "Bearer"},
     )
 
+    if _is_local_debug_admin_token(credentials):
+        return await get_or_create_debug_user(db), {"client_id": "local-debug-admin"}
+
     if credentials is None or not credentials.credentials:
         raise credentials_exception
 
@@ -133,7 +153,26 @@ def require_verified_user(current_user: User = Depends(get_current_user)) -> Use
 
 
 async def get_or_create_debug_user(db: AsyncSession) -> User:
-    raise RuntimeError("Debug auth has been removed; use Ory Auth Web.")
+    """Return the explicit local-only administrator used for UI/API debugging."""
+    result = await db.execute(
+        select(User).where(User.auth_user_id == DEBUG_AUTH_USER_ID)
+    )
+    user = result.scalar_one_or_none()
+    if user is None:
+        user = User(
+            username=settings.DEBUG_AUTH_USERNAME,
+            email=settings.DEBUG_AUTH_EMAIL,
+            auth_user_id=DEBUG_AUTH_USER_ID,
+            ory_subject=DEBUG_AUTH_USER_ID,
+            display_name="Local Debug Administrator",
+            is_active=True,
+            email_verified_at=utc_now(),
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+    user.set_authorization_access(permissions=set(DEBUG_ADMIN_PERMISSION_CODES))
+    return user
 
 
 async def get_current_active_user(current_user: User = Depends(get_current_user)) -> User:
@@ -207,6 +246,20 @@ async def _prepare_authorization(user: User) -> None:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=tr('api.auto.security.authPermissionServiceIsNotAvailable'),
         ) from exc
+
+
+def _is_local_debug_admin_token(
+    credentials: Optional[HTTPAuthorizationCredentials],
+) -> bool:
+    """Accept the configured debug token only when development debug auth is enabled."""
+    return bool(
+        settings.debug_auth_enabled
+        and settings.DEBUG_AUTH_IS_ADMIN
+        and settings.DEBUG_AUTH_TOKEN
+        and credentials is not None
+        and credentials.credentials
+        and secrets.compare_digest(credentials.credentials, settings.DEBUG_AUTH_TOKEN)
+    )
 
 
 async def _introspect_token(token: str) -> dict[str, Any]:
