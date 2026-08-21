@@ -45,6 +45,7 @@ import {
 import projectNekoChineseLogo from '@/assets/brand/project-neko-zh.png';
 import projectNekoEnglishLogo from '@/assets/brand/project-neko-en.png';
 import { copy, currentLocale, docsUrl } from '@/i18n';
+import { COMMUNITY_URL } from '@/lib/project-links';
 
 const AUTH_CHECK_TIMEOUT_MS = 5000;
 
@@ -98,7 +99,7 @@ export function Header() {
     };
 
     const handleResize = () => {
-      if (window.innerWidth >= 768) {
+      if (window.innerWidth >= 1280) {
         setIsMobileMenuOpen(false);
       }
     };
@@ -295,10 +296,15 @@ export function Header() {
   const navLinks = [
     { label: copy('common:navigation.plugins'), href: '/plugins' },
     { label: copy('common:navigation.upload'), href: '/upload' },
+    { label: copy('common:navigation.community'), href: COMMUNITY_URL, external: true },
     { label: copy('common:navigation.documentation'), href: docsUrl(), external: true },
   ];
   const authedNavLinks = currentUser
-    ? [...navLinks.slice(0, 2), { label: copy('common:navigation.myPlugins'), href: '/my/plugins' }, navLinks[2]]
+    ? [
+        ...navLinks.slice(0, 2),
+        { label: copy('common:navigation.myPlugins'), href: '/my/plugins' },
+        ...navLinks.slice(2),
+      ]
     : navLinks;
 
   const logout = async () => {
@@ -415,7 +421,7 @@ export function Header() {
           <>
             <motion.div
               aria-hidden="true"
-              className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-md md:hidden"
+              className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-md xl:hidden"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -427,7 +433,7 @@ export function Header() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="mobile-navigation-title"
-              className="fixed inset-y-0 right-0 z-[100] flex w-full flex-col overflow-y-auto overscroll-contain border-l border-white/10 bg-[#10101D]/95 text-slate-200 shadow-2xl shadow-black/60 backdrop-blur-2xl md:hidden sm:max-w-sm"
+              className="fixed inset-y-0 right-0 z-[100] flex w-full flex-col overflow-y-auto overscroll-contain border-l border-white/10 bg-[#10101D]/95 text-slate-200 shadow-2xl shadow-black/60 backdrop-blur-2xl xl:hidden sm:max-w-sm"
               initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: '100%' }}
               animate={{ opacity: 1, x: 0 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: '100%' }}
@@ -611,7 +617,7 @@ export function Header() {
             {/* Logo */}
             <Link
               to="/"
-              className="flex items-center transition-[filter,opacity] hover:opacity-90 hover:drop-shadow-[0_0_14px_rgba(64,197,241,0.34)]"
+              className="flex shrink-0 items-center transition-[filter,opacity] hover:opacity-90 hover:drop-shadow-[0_0_14px_rgba(64,197,241,0.34)]"
               aria-label={copy('common:brand.homeLabel')}
             >
               <img
@@ -622,7 +628,7 @@ export function Header() {
             </Link>
 
             {/* Desktop Search */}
-            <form onSubmit={handleSearch} className="hidden md:flex flex-1 max-w-md mx-8">
+            <form onSubmit={handleSearch} className="mx-8 hidden min-w-0 max-w-md flex-1 xl:flex">
               <div className="relative w-full">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <Input
@@ -636,7 +642,7 @@ export function Header() {
             </form>
 
             {/* Desktop Navigation */}
-            <nav className="hidden md:flex items-center gap-1">
+            <nav className="hidden shrink-0 items-center gap-1 xl:flex">
               {navLinks.map((link) => (
                 link.external ? (
                   <a
@@ -781,7 +787,7 @@ export function Header() {
                             {userInitial}
                           </AvatarFallback>
                         </Avatar>
-                        <span className="hidden max-w-28 truncate lg:inline">{userLabel}</span>
+                        <span className="hidden max-w-28 truncate 2xl:inline">{userLabel}</span>
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
@@ -877,7 +883,7 @@ export function Header() {
                 : copy('common:header.openMenu')}
               aria-controls="mobile-navigation"
               aria-expanded={isMobileMenuOpen}
-              className="relative grid h-10 w-10 place-items-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:border-primary/40 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 md:hidden"
+              className="relative grid h-10 w-10 place-items-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:border-primary/40 hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 xl:hidden"
               onClick={() => setIsMobileMenuOpen((open) => !open)}
             >
               <AnimatePresence initial={false} mode="wait">

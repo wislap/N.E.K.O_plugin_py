@@ -14,6 +14,7 @@
   "navigation": {
     "plugins": "插件",
     "upload": "上传",
+    "community": "社区",
     "documentation": "文档",
     "myPlugins": "我的插件",
     "admin": "管理员面板",
@@ -44,6 +45,7 @@
     "product": "产品",
     "resources": "资源",
     "community": "社区",
+    "communitySite": "N.E.K.O. 社区",
     "pluginMarket": "插件市场",
     "uploadPlugin": "上传插件",
     "popular": "热门排行",

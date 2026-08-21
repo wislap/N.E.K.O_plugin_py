@@ -14,6 +14,7 @@
   "navigation": {
     "plugins": "Plugins",
     "upload": "Upload",
+    "community": "Community",
     "documentation": "Documentation",
     "myPlugins": "My plugins",
     "admin": "Admin dashboard",
@@ -44,6 +45,7 @@
     "product": "Product",
     "resources": "Resources",
     "community": "Community",
+    "communitySite": "N.E.K.O. Community",
     "pluginMarket": "Plugin Market",
     "uploadPlugin": "Upload a plugin",
     "popular": "Popular plugins",

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Cat, Github, MessageCircle, Heart } from 'lucide-react';
 import { copy, docsUrl } from '@/i18n';
+import { COMMUNITY_URL } from '@/lib/project-links';
 
 export function Footer() {
   const currentYear = new Date().getFullYear();
@@ -18,7 +19,7 @@ export function Footer() {
       { label: 'Steam', href: 'https://store.steampowered.com/app/4099310/Project_NEKO/', external: true },
     ],
     community: [
-      { label: 'Discord', href: '#', external: true },
+      { label: copy('common:footer.communitySite'), href: COMMUNITY_URL, external: true },
       { label: copy('common:footer.qqGroup'), href: '#', external: true },
     ],
   };
@@ -50,7 +51,10 @@ export function Footer() {
                 <Github className="w-5 h-5" />
               </a>
               <a
-                href="#"
+                href={COMMUNITY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={copy('common:footer.communitySite')}
                 className="p-2 text-slate-400 hover:text-white bg-slate-800/50 hover:bg-slate-700/50 rounded-lg transition-colors"
               >
                 <MessageCircle className="w-5 h-5" />
