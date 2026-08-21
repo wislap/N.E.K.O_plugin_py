@@ -597,7 +597,7 @@
 }
 
 /* Focus styles */
-*:focus-visible {
+*:focus-visible:not(.button-focus-ring) {
   outline: 2px solid oklch(var(--ring));
   outline-offset: 2px;
 }

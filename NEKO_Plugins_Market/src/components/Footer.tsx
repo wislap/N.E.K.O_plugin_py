@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Cat, Github, MessageCircle, Heart } from 'lucide-react';
-import { copy } from '@/i18n';
+import { copy, docsUrl } from '@/i18n';
 
 export function Footer() {
   const currentYear = new Date().getFullYear();
@@ -13,7 +13,7 @@ export function Footer() {
       { label: copy('common:footer.latest'), href: '/plugins?sort=latest' },
     ],
     resources: [
-      { label: copy('common:footer.developerDocs'), href: 'https://project-neko.online/plugins/', external: true },
+      { label: copy('common:footer.developerDocs'), href: docsUrl(), external: true },
       { label: 'GitHub', href: 'https://github.com/Project-N-E-K-O/N.E.K.O', external: true },
       { label: 'Steam', href: 'https://store.steampowered.com/app/4099310/Project_NEKO/', external: true },
     ],

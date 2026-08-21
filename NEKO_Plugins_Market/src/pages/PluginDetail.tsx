@@ -395,12 +395,17 @@ export function PluginDetail() {
                 )}
               </Button>
 
-              {nekoOnline !== null && (
-                <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
-                  <span className={`w-2 h-2 rounded-full ${nekoOnline ? 'bg-green-500' : 'bg-slate-600'}`} />
-                  {nekoOnline ? copy("catalog:auto.pluginDetail.nekoClientConnected") : copy("catalog:auto.pluginDetail.nekoNotDetectedInstallationPackageWillBeDownloaded")}
-                </div>
-              )}
+              <div
+                className={`flex h-4 items-center justify-center gap-2 text-xs text-slate-500 ${
+                  nekoOnline === null ? 'invisible' : ''
+                }`}
+                aria-hidden={nekoOnline === null}
+              >
+                <span className={`w-2 h-2 rounded-full ${nekoOnline ? 'bg-green-500' : 'bg-slate-600'}`} />
+                {nekoOnline
+                  ? copy("catalog:auto.pluginDetail.nekoClientConnected")
+                  : copy("catalog:auto.pluginDetail.nekoNotDetectedInstallationPackageWillBeDownloaded")}
+              </div>
 
               <a
                 href={plugin.githubRepo}

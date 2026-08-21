@@ -111,5 +111,14 @@ export function copy(key: TranslationKey, options?: TOptions): string {
   return i18next.t(key, options as never) as unknown as string;
 }
 
+const DOCS_URLS: Record<MarketLocale, string> = {
+  "zh-CN": "https://project-neko.online/zh-CN/plugins/",
+  "en-US": "https://project-neko.online/plugins/",
+};
+
+export function docsUrl(): string {
+  return DOCS_URLS[currentLocale()] ?? DOCS_URLS[DEFAULT_LOCALE];
+}
+
 export { i18next };
 export type { MarketLocale } from "./locale.js";

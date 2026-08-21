@@ -44,7 +44,7 @@ import {
 } from '@/lib/plugin-list-state';
 import projectNekoChineseLogo from '@/assets/brand/project-neko-zh.png';
 import projectNekoEnglishLogo from '@/assets/brand/project-neko-en.png';
-import { copy, currentLocale } from '@/i18n';
+import { copy, currentLocale, docsUrl } from '@/i18n';
 
 const AUTH_CHECK_TIMEOUT_MS = 5000;
 
@@ -295,7 +295,7 @@ export function Header() {
   const navLinks = [
     { label: copy('common:navigation.plugins'), href: '/plugins' },
     { label: copy('common:navigation.upload'), href: '/upload' },
-    { label: copy('common:navigation.documentation'), href: 'https://project-neko.online/plugins/', external: true },
+    { label: copy('common:navigation.documentation'), href: docsUrl(), external: true },
   ];
   const authedNavLinks = currentUser
     ? [...navLinks.slice(0, 2), { label: copy('common:navigation.myPlugins'), href: '/my/plugins' }, navLinks[2]]

@@ -29,7 +29,7 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
           size={compact ? "icon" : "sm"}
           aria-label={copy("common:language.label")}
           title={copy("common:language.label")}
-          className="shrink-0 rounded-full border border-border bg-background/70 text-foreground hover:bg-muted"
+          className="shrink-0 rounded-full border border-border bg-background/70 text-foreground transition-colors hover:bg-muted hover:text-foreground dark:hover:bg-muted"
         >
           <Languages className="h-4 w-4" />
           {!compact && <span>{copy(activeOption.labelKey)}</span>}
