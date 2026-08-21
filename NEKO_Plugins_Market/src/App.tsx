@@ -23,6 +23,7 @@ const MyPlugins = lazy(() => import('@/pages/MyPlugins').then((module) => ({ def
 const AuthorProfile = lazy(() => import('@/pages/AuthorProfile').then((module) => ({ default: module.AuthorProfile })));
 
 const AdminApp = lazy(() => import('@/admin/AdminApp').then((module) => ({ default: module.AdminApp })));
+const DeveloperApp = lazy(() => import('@/developer/DeveloperApp').then((module) => ({ default: module.DeveloperApp })));
 
 function PageFallback() {
   return (
@@ -122,10 +123,15 @@ function PublicRoutes() {
 function MainLayout() {
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith('/admin');
+  const isDeveloperRoute = location.pathname.startsWith('/developer');
 
-  return isAdminRoute
-    ? <Suspense fallback={<PageFallback />}><AdminApp /></Suspense>
-    : <PublicRoutes />;
+  if (isAdminRoute) {
+    return <Suspense fallback={<PageFallback />}><AdminApp /></Suspense>;
+  }
+  if (isDeveloperRoute) {
+    return <Suspense fallback={<PageFallback />}><DeveloperApp /></Suspense>;
+  }
+  return <PublicRoutes />;
 }
 
 function App() {

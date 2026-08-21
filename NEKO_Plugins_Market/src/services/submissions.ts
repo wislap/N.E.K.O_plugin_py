@@ -299,9 +299,9 @@ export const submissionsApi = {
     );
   },
 
-  mine() {
+  mine(page = 1) {
     return request<PaginatedResponse<PluginSubmission>>(
-      "/review/submissions/mine?page_size=100",
+      `/review/submissions/mine?page=${page}&page_size=100`,
     );
   },
 

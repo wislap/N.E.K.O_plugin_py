@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Search, Github, Menu, X, LogOut, Package, Upload, ShieldCheck, Bell, Settings } from 'lucide-react';
+import { Search, Github, Menu, X, LogOut, Package, Upload, ShieldCheck, Bell, Settings, LayoutDashboard } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -540,6 +540,14 @@ export function Header() {
                 <div className="mt-auto border-t border-white/10 pt-4">
                   {currentUser ? (
                     <div className="flex flex-col gap-1">
+                      <Link
+                        to="/developer"
+                        onClick={closeMobileMenu}
+                        className="flex items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white"
+                      >
+                        <LayoutDashboard className="h-4 w-4" />
+                        {copy('common:navigation.developerDashboard')}
+                      </Link>
                       {canAccessAdmin && (
                         <Link
                           to="/admin"
@@ -810,6 +818,13 @@ export function Header() {
                       </div>
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator className="bg-slate-800" />
+                    <DropdownMenuItem
+                      className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
+                      onClick={() => navigate('/developer')}
+                    >
+                      <LayoutDashboard className="h-4 w-4" />
+                      {copy('common:navigation.developerDashboard')}
+                    </DropdownMenuItem>
                     <DropdownMenuItem
                       className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
                       onClick={() => navigate('/my/plugins')}

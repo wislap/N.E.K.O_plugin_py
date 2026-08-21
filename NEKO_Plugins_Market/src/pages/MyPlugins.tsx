@@ -67,6 +67,15 @@ function statusMeta(): Record<
   };
 }
 
+const embeddedStatusClasses: Record<string, string> = {
+  draft: "border-border bg-muted text-muted-foreground",
+  submitted: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  in_review: "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+  closed_approved: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  closed_rejected: "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300",
+  closed: "border-border bg-muted text-muted-foreground",
+};
+
 function formatDate(value?: string | null) {
   if (!value) {
     return "-";
@@ -114,7 +123,7 @@ function submissionStatusKey(submission: PluginSubmission) {
   return "closed";
 }
 
-export function MyPlugins() {
+export function MyPlugins({ embedded = false }: { embedded?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const searchParams = useMemo(
@@ -126,6 +135,10 @@ export function MyPlugins() {
   const deepLinkFindingId = parseDeepLinkFindingId(searchParams.get("finding"));
   const [submissions, setSubmissions] = useState<PluginSubmission[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState("");
+  const [nextPage, setNextPage] = useState<number | null>(null);
+  const [submissionTotal, setSubmissionTotal] = useState(0);
   const [errorMessage, setErrorMessage] = useState("");
   const [activeView, setActiveView] = useState<"submissions" | "published">(
     "submissions",
@@ -134,24 +147,47 @@ export function MyPlugins() {
   const autoOpenedSubmissionId = useRef<number | null>(null);
   const detailOpenerRef = useRef<HTMLButtonElement | null>(null);
 
-  const loadSubmissions = useCallback(async (showLoading = false) => {
+  const loadSubmissions = useCallback(async (
+    showLoading = false,
+    page = 1,
+    append = false,
+  ) => {
     try {
       if (showLoading) setIsLoading(true);
-      setErrorMessage("");
-      const data = await submissionsApi.mine();
-      setSubmissions(data.items);
+      if (append) {
+        setIsLoadingMore(true);
+        setLoadMoreError("");
+      } else {
+        setErrorMessage("");
+      }
+      const data = await submissionsApi.mine(page);
+      setSubmissions((current) => {
+        if (!append) return data.items;
+        const byId = new Map(current.map((submission) => [submission.id, submission]));
+        for (const submission of data.items) byId.set(submission.id, submission);
+        return [...byId.values()];
+      });
+      setSubmissionTotal(data.total);
+      setNextPage(data.has_next ? page + 1 : null);
     } catch (loadError) {
-      setErrorMessage(getErrorMessage(loadError, copy("submission:auto.myPlugins.myPluginFailedToLoad")));
+      const message = getErrorMessage(loadError, copy("submission:auto.myPlugins.myPluginFailedToLoad"));
+      if (append) {
+        setLoadMoreError(copy("submission:auto.myPlugins.loadMoreFailed"));
+      } else {
+        setErrorMessage(message);
+      }
       reportError(loadError, {
         title: copy("submission:auto.myPlugins.myPluginFailedToLoad"),
         context: { module: "myPlugins", action: "submissionsMine" },
       });
     } finally {
       if (showLoading) setIsLoading(false);
+      if (append) setIsLoadingMore(false);
     }
   }, []);
 
   useEffect(() => {
+    if (embedded) return;
     const protectedPath = currentMarketPath(location);
     const redirectToLoginIfSignedOut = () => {
       if (localStorage.getItem("token") || isDebugAuthEnabled) return;
@@ -173,7 +209,7 @@ export function MyPlugins() {
       window.removeEventListener("auth:changed", redirectToLoginIfSignedOut);
       window.removeEventListener("storage", syncStoredSession);
     };
-  }, [location, navigate]);
+  }, [embedded, location, navigate]);
 
   useEffect(() => {
     if (!localStorage.getItem("token") && !isDebugAuthEnabled) return;
@@ -184,7 +220,7 @@ export function MyPlugins() {
 
   const stats = useMemo(
     () => ({
-      total: submissions.length,
+      total: submissionTotal,
       pending: submissions.filter(
         (submission) =>
           submission.status === "submitted" ||
@@ -197,7 +233,7 @@ export function MyPlugins() {
         (submission) => submission.decision === "rejected",
       ).length,
     }),
-    [submissions],
+    [submissionTotal, submissions],
   );
 
   const publishedSubmissions = useMemo(
@@ -208,8 +244,9 @@ export function MyPlugins() {
       ),
     [submissions],
   );
-  const visibleSubmissions =
-    activeView === "published" ? publishedSubmissions : submissions;
+  const visibleSubmissions = embedded || activeView === "submissions"
+    ? submissions
+    : publishedSubmissions;
 
   const openSubmissionDetail = useCallback((
     submissionId: number,
@@ -243,6 +280,35 @@ export function MyPlugins() {
     openSubmissionDetail(highlightedSubmissionId);
   }, [highlightedSubmissionId, isLoading, openSubmissionDetail, submissions]);
 
+  const deepLinkLookupId = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      isLoading
+      || !highlightedSubmissionId
+      || submissions.some((submission) => submission.id === highlightedSubmissionId)
+      || deepLinkLookupId.current === highlightedSubmissionId
+    ) {
+      return;
+    }
+    deepLinkLookupId.current = highlightedSubmissionId;
+    void submissionsApi.detail(highlightedSubmissionId).then((submission) => {
+      setSubmissions((current) => (
+        current.some((item) => item.id === submission.id)
+          ? current
+          : [submission, ...current]
+      ));
+    }).catch((lookupError) => {
+      reportError(lookupError, {
+        title: copy("submission:auto.myPlugins.myPluginFailedToLoad"),
+        context: {
+          module: "myPlugins",
+          action: "submissionDeepLink",
+          submissionId: highlightedSubmissionId,
+        },
+      });
+    });
+  }, [highlightedSubmissionId, isLoading, submissions]);
+
   const selectedSubmission =
     submissions.find((submission) => submission.id === selectedDetailId) ??
     null;
@@ -253,12 +319,28 @@ export function MyPlugins() {
   const detailFollowsDeepLink =
     selectedDetailId !== null && selectedDetailId === highlightedSubmissionId;
   const localizedStatusMeta = statusMeta();
+  const Root = embedded ? "section" : "main";
+  const primaryText = embedded ? "text-foreground" : "text-white";
+  const secondaryText = embedded ? "text-muted-foreground" : "text-slate-400";
+  const quietText = embedded ? "text-muted-foreground" : "text-slate-500";
+  const surface = embedded
+    ? "border-border bg-card"
+    : "border-slate-800/70 bg-[#171728]";
+  const emptySurface = embedded
+    ? "border-border bg-card"
+    : "border-slate-800/50 bg-[#1A1A2E]";
   return (
-    <main className="min-h-screen bg-[#0F0F1A] pt-24 pb-20">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <h1 className="mb-6 text-3xl font-bold text-white">{copy("submission:auto.myPlugins.myPluginApplication")}</h1>
+    <Root className={embedded ? "mx-auto w-full max-w-6xl" : "min-h-screen bg-[#0F0F1A] pb-20 pt-24"}>
+      <div className={embedded ? "w-full" : "mx-auto max-w-6xl px-4 sm:px-6 lg:px-8"}>
+        {embedded ? (
+          <p className="mb-5 text-sm text-muted-foreground">
+            {copy("common:developerDashboard.submissionsPageDescription")}
+          </p>
+        ) : (
+          <h1 className="mb-6 text-3xl font-bold text-white">{copy("submission:auto.myPlugins.myPluginApplication")}</h1>
+        )}
 
-        <div className="mb-5 flex border-b border-slate-800">
+        {!embedded && <div className="mb-5 flex border-b border-slate-800">
           {[
             ["submissions", copy("submission:auto.myPlugins.reviewApplication"), stats.total],
             ["published", copy("submission:auto.myPlugins.publishedPlugin"), publishedSubmissions.length],
@@ -277,7 +359,7 @@ export function MyPlugins() {
               <span className="ml-2 text-xs text-slate-500">{count}</span>
             </button>
           ))}
-        </div>
+        </div>}
 
         {isLoading ? (
           <motion.div
@@ -286,7 +368,7 @@ export function MyPlugins() {
             animate="animate"
             className="py-20 text-center"
           >
-            <p className="text-lg text-slate-400">{copy("submission:auto.myPlugins.loadingMyPlugin")}</p>
+            <p className={`text-lg ${secondaryText}`}>{copy("submission:auto.myPlugins.loadingMyPlugin")}</p>
           </motion.div>
         ) : errorMessage ? (
           <motion.div
@@ -302,13 +384,13 @@ export function MyPlugins() {
             variants={softReveal}
             initial="initial"
             animate="animate"
-            className="rounded-2xl border border-slate-800/50 bg-[#1A1A2E] p-12 text-center"
+            className={`rounded-2xl border p-12 text-center ${emptySurface}`}
           >
-            <Package className="mx-auto mb-4 h-12 w-12 text-slate-500" />
-            <h2 className="text-xl font-semibold text-white">
+            <Package className={`mx-auto mb-4 h-12 w-12 ${quietText}`} />
+            <h2 className={`text-xl font-semibold ${primaryText}`}>
               {copy("submission:auto.myPlugins.noPlugInApplicationHasBeenSubmittedYet")}
             </h2>
-            <p className="mt-2 text-slate-400">
+            <p className={`mt-2 ${secondaryText}`}>
               {copy("submission:auto.myPlugins.afterYouSubmitYourFirstPluginRequestIt")}
             </p>
             <Button
@@ -326,13 +408,13 @@ export function MyPlugins() {
             variants={softReveal}
             initial="initial"
             animate="animate"
-            className="rounded-2xl border border-slate-800/50 bg-[#1A1A2E] p-12 text-center"
+            className={`rounded-2xl border p-12 text-center ${emptySurface}`}
           >
-            <Package className="mx-auto mb-4 h-12 w-12 text-slate-500" />
-            <h2 className="text-xl font-semibold text-white">
+            <Package className={`mx-auto mb-4 h-12 w-12 ${quietText}`} />
+            <h2 className={`text-xl font-semibold ${primaryText}`}>
               {copy("submission:auto.myPlugins.noPluginsHaveBeenPublishedYet")}
             </h2>
-            <p className="mt-2 text-slate-400">
+            <p className={`mt-2 ${secondaryText}`}>
               {copy("submission:auto.myPlugins.afterItIsApprovedAndPublishedTheCorresponding")}
             </p>
           </motion.div>
@@ -341,13 +423,17 @@ export function MyPlugins() {
             variants={listContainer}
             initial="initial"
             animate="animate"
-            className="divide-y divide-slate-800/70 overflow-hidden rounded-xl border border-slate-800/70 bg-[#171728]"
+            className={`divide-y divide-border overflow-hidden rounded-xl border ${surface}`}
           >
             {visibleSubmissions.map((submission) => {
               const snapshot = submission.current_snapshot;
+              const statusKey = submissionStatusKey(submission);
               const meta =
-                localizedStatusMeta[submissionStatusKey(submission)] ??
+                localizedStatusMeta[statusKey] ??
                 localizedStatusMeta.submitted;
+              const statusClassName = embedded
+                ? embeddedStatusClasses[statusKey] ?? embeddedStatusClasses.submitted
+                : meta.className;
               const progress = submission.review_progress
                 ? presentSubmissionReviewProgress(submission.review_progress)
                 : null;
@@ -359,13 +445,13 @@ export function MyPlugins() {
                 <article
                   key={submission.id}
                   className={`p-4 opacity-100 transition-colors ${
-                    isHighlighted ? "bg-primary/10" : "hover:bg-slate-900/40"
+                    isHighlighted ? "bg-primary/10" : embedded ? "hover:bg-muted/50" : "hover:bg-slate-900/40"
                   }`}
                 >
                   <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                     <div className="min-w-0">
                       <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                        <Badge variant="outline" className={meta.className}>
+                        <Badge variant="outline" className={statusClassName}>
                           <StatusIcon className="mr-1 h-3 w-3" />
                           {meta.label}
                         </Badge>
@@ -377,21 +463,21 @@ export function MyPlugins() {
                             {copy("submission:auto.myPlugins.justSubmitted")}
                           </Badge>
                         )}
-                        <span className="text-xs font-mono text-slate-500">
+                        <span className={`font-mono text-xs ${quietText}`}>
                           {copy("submission:auto.submissionDetailWorkspace.apply")}{submission.id}
                         </span>
                       </div>
-                      <h2 className="truncate text-base font-semibold text-white [overflow-wrap:anywhere]">
+                      <h2 className={`truncate text-base font-semibold [overflow-wrap:anywhere] ${primaryText}`}>
                         {snapshot?.plugin_name ?? copy("submission:auto.myPlugins.submitValue", { value1: submission.id })}
                       </h2>
-                      <p className="mt-1 line-clamp-1 max-w-3xl text-sm text-slate-400">
+                      <p className={`mt-1 line-clamp-1 max-w-3xl text-sm ${secondaryText}`}>
                         {snapshot?.description ||
                           snapshot?.short_description ||
                           copy("submission:auto.myPlugins.noProfileYet")}
                       </p>
                       {progress && submission.status !== "closed" && (
                         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                          <span className="font-medium text-slate-200">
+                          <span className={`font-medium ${embedded ? "text-foreground" : "text-slate-200"}`}>
                             {progress.title}
                           </span>
                           <span className="rounded-full border border-primary/20 bg-primary/5 px-2 py-0.5 text-xs text-primary">
@@ -399,7 +485,7 @@ export function MyPlugins() {
                           </span>
                         </div>
                       )}
-                      <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-500">
+                      <div className={`mt-2 flex flex-wrap items-center gap-3 text-sm ${quietText}`}>
                         <span className="inline-flex items-center gap-1">
                           <Calendar className="h-4 w-4" />
                           {copy("submission:auto.myPlugins.submittedUnder")}{" "}
@@ -412,7 +498,7 @@ export function MyPlugins() {
                             href={snapshot.repo_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-slate-400 hover:text-white"
+                            className={`inline-flex items-center gap-1 ${secondaryText} hover:text-foreground`}
                           >
                             <Github className="h-4 w-4" />
                             GitHub
@@ -424,18 +510,22 @@ export function MyPlugins() {
                         {(snapshot?.tags ?? []).map((tag) => (
                           <span
                             key={tag}
-                            className="rounded-md border border-slate-800 bg-slate-950/60 px-2 py-1 text-xs text-slate-400"
+                            className={embedded
+                              ? "rounded-md border border-border bg-muted px-2 py-1 text-xs text-muted-foreground"
+                              : "rounded-md border border-slate-800 bg-slate-950/60 px-2 py-1 text-xs text-slate-400"}
                           >
                             {tag}
                           </span>
                         ))}
                       </div>
                       {closedAt && (
-                        <div className="mt-4 rounded-xl border border-slate-800/70 bg-slate-950/40 p-4">
-                          <div className="mb-1 text-sm font-medium text-slate-300">
+                        <div className={embedded
+                          ? "mt-4 rounded-xl border border-border bg-muted/50 p-4"
+                          : "mt-4 rounded-xl border border-slate-800/70 bg-slate-950/40 p-4"}>
+                          <div className={`mb-1 text-sm font-medium ${embedded ? "text-foreground" : "text-slate-300"}`}>
                             {copy("submission:auto.myPlugins.reviewStatus")}
                           </div>
-                          <div className="text-xs text-slate-500">
+                          <div className={`text-xs ${quietText}`}>
                             {copy("submission:auto.myPlugins.closingTime")} {formatDate(closedAt)}
                           </div>
                         </div>
@@ -449,7 +539,9 @@ export function MyPlugins() {
                         onClick={(event) =>
                           openSubmissionDetail(submission.id, event.currentTarget)
                         }
-                        className="h-9 border-slate-700 bg-transparent text-slate-200 hover:border-primary/60 hover:bg-primary/10 hover:text-primary"
+                        className={embedded
+                          ? "h-9"
+                          : "h-9 border-slate-700 bg-transparent text-slate-200 hover:border-primary/60 hover:bg-primary/10 hover:text-primary"}
                       >
                         <Eye className="mr-2 h-4 w-4 text-primary" />
                         {copy("submission:auto.myPlugins.checkTheDetails")}
@@ -471,7 +563,9 @@ export function MyPlugins() {
                             <Button
                               asChild
                               variant="outline"
-                              className="border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white"
+                              className={embedded
+                                ? ""
+                                : "border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white"}
                             >
                               <Link to={`/plugin/${submission.plugin_id}`}>
                                 {copy("submission:auto.myPlugins.viewThePluginPage")}
@@ -484,6 +578,30 @@ export function MyPlugins() {
                 </article>
               );
             })}
+            {nextPage !== null && (
+              <div className="p-4 text-center">
+                {loadMoreError && (
+                  <p className={`mb-3 text-sm ${embedded ? "text-destructive" : "text-red-300"}`} role="status">
+                    {loadMoreError}
+                  </p>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isLoadingMore}
+                  onClick={() => void loadSubmissions(false, nextPage, true)}
+                  className={embedded
+                    ? ""
+                    : "border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white"}
+                >
+                  {isLoadingMore
+                    ? copy("submission:auto.myPlugins.loadingMore")
+                    : loadMoreError
+                      ? copy("submission:auto.myPlugins.retryLoadMore")
+                      : copy("submission:auto.myPlugins.loadMore")}
+                </Button>
+              </div>
+            )}
           </motion.div>
         )}
       </div>
@@ -501,6 +619,6 @@ export function MyPlugins() {
           void loadSubmissions(false);
         }}
       />
-    </main>
+    </Root>
   );
 }

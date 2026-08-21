@@ -294,7 +294,11 @@
       "reviewStatus": "Review status",
       "closingTime": "closing time",
       "checkTheDetails": "check the details",
-      "viewThePluginPage": "View the plugin page"
+      "viewThePluginPage": "View the plugin page",
+      "loadMore": "Load more submissions",
+      "loadingMore": "Loading…",
+      "loadMoreFailed": "Could not load more submissions. Already loaded items are unchanged.",
+      "retryLoadMore": "Retry loading more"
     },
     "upload": {
       "game": "game",

@@ -294,7 +294,11 @@
       "reviewStatus": "审核状态",
       "closingTime": "关闭时间",
       "checkTheDetails": "查看详情",
-      "viewThePluginPage": "查看插件页"
+      "viewThePluginPage": "查看插件页",
+      "loadMore": "加载更多投稿",
+      "loadingMore": "正在加载…",
+      "loadMoreFailed": "更多投稿加载失败，已加载的内容不受影响。",
+      "retryLoadMore": "重试加载更多"
     },
     "upload": {
       "game": "游戏",
