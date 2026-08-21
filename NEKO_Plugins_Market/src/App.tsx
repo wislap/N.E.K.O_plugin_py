@@ -19,7 +19,6 @@ const Upload = lazy(() => import('@/pages/Upload').then((module) => ({ default: 
 const Auth = lazy(() => import('@/pages/Auth').then((module) => ({ default: module.Auth })));
 const OAuthCallback = lazy(() => import('@/pages/OAuthCallback').then((module) => ({ default: module.OAuthCallback })));
 const LogoutComplete = lazy(() => import('@/pages/LogoutComplete').then((module) => ({ default: module.LogoutComplete })));
-const MyPlugins = lazy(() => import('@/pages/MyPlugins').then((module) => ({ default: module.MyPlugins })));
 const AuthorProfile = lazy(() => import('@/pages/AuthorProfile').then((module) => ({ default: module.AuthorProfile })));
 
 const AdminApp = lazy(() => import('@/admin/AdminApp').then((module) => ({ default: module.AdminApp })));

@@ -138,7 +138,9 @@ export function DeveloperAnalytics() {
               size="sm"
               onClick={() => handlePeriodChange(p)}
             >
-              {copy(`common:developerDashboard.period${p.toUpperCase()}`)}
+              {p === "7d" && copy("common:developerDashboard.period7D")}
+              {p === "30d" && copy("common:developerDashboard.period30D")}
+              {p === "90d" && copy("common:developerDashboard.period90D")}
             </Button>
           ))}
         </div>

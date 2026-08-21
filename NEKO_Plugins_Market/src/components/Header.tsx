@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Search, Github, Menu, X, LogOut, Package, Upload, ShieldCheck, Bell, Settings, LayoutDashboard } from 'lucide-react';
+import { Search, Github, Menu, X, LogOut, Upload, ShieldCheck, Bell, Settings, LayoutDashboard } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
