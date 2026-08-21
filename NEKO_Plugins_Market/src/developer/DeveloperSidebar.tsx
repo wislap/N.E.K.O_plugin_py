@@ -67,7 +67,7 @@ export function DeveloperSidebar() {
 
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel>{copy("common:developerDashboard.primaryNavigation")}</SidebarGroupLabel>
+          {/* Removed SidebarGroupLabel to avoid duplication with header */}
           <SidebarGroupContent>
             <nav aria-label={copy("common:developerDashboard.primaryNavigation")}>
               <SidebarMenu>

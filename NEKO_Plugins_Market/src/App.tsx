@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
-import { HashRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { HashRouter, Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import { ThemeProvider } from 'next-themes';
 import { useTranslation } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -74,7 +74,7 @@ function PublicRouteTree() {
           <Route path="/plugin/:id" element={withPublicTransition(<PluginDetail />)} />
           <Route path="/authors/:id" element={withPublicTransition(<AuthorProfile />)} />
           <Route path="/upload" element={withPublicTransition(<Upload />)} />
-          <Route path="/my/plugins" element={withPublicTransition(<MyPlugins />)} />
+          <Route path="/my/plugins" element={<Navigate to="/developer/plugins" replace />} />
           <Route path="/login" element={withPublicTransition(<Auth />)} />
           <Route path="/register" element={withPublicTransition(<Auth />)} />
           <Route path="/oauth/callback" element={withPublicTransition(<OAuthCallback />)} />

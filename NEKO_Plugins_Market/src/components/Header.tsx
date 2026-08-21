@@ -299,13 +299,8 @@ export function Header() {
     { label: copy('common:navigation.community'), href: COMMUNITY_URL, external: true },
     { label: copy('common:navigation.documentation'), href: docsUrl(), external: true },
   ];
-  const authedNavLinks = currentUser
-    ? [
-        ...navLinks.slice(0, 2),
-        { label: copy('common:navigation.myPlugins'), href: '/my/plugins' },
-        ...navLinks.slice(2),
-      ]
-    : navLinks;
+  // Remove authedNavLinks - no longer inserting "My Plugins" link
+  const authedNavLinks = navLinks;
 
   const logout = async () => {
     try {
@@ -687,14 +682,7 @@ export function Header() {
                 <LanguageSwitcher compact />
                 {currentUser ? (
                   <div className="ml-1 flex items-center gap-2 border-l border-border/70 pl-3">
-                  <Link
-                    to="/my/plugins"
-                    aria-label={copy('common:navigation.myPlugins')}
-                    title={copy('common:navigation.myPlugins')}
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border bg-background/70 text-foreground transition-colors hover:border-primary/40 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  >
-                    <Package className="h-4 w-4" />
-                  </Link>
+                  {/* Removed Package icon shortcut - use avatar menu instead */}
                   <DropdownMenu modal={false} onOpenChange={(open) => {
                     if (open) {
                       window.dispatchEvent(new Event('notifications:changed'));
@@ -825,13 +813,7 @@ export function Header() {
                       <LayoutDashboard className="h-4 w-4" />
                       {copy('common:navigation.developerDashboard')}
                     </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
-                      onClick={() => navigate('/my/plugins')}
-                    >
-                      <Package className="h-4 w-4" />
-                      {copy('common:navigation.myPlugins')}
-                    </DropdownMenuItem>
+                    {/* Removed duplicate "My Plugins" menu item - use /developer/plugins instead */}
                     <DropdownMenuItem
                       className="cursor-pointer rounded-lg px-3 py-2 text-slate-300 focus:bg-white/10 focus:text-white"
                       onClick={() => navigate('/upload')}
