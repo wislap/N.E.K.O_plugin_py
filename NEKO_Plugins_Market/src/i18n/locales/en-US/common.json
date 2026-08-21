@@ -23,7 +23,7 @@
     "loginInProgress": "Signing in"
   },
   "header": {
-    "searchPlaceholder": "Search plugins…",
+    "searchPlaceholder": "Search plugins or authors…",
     "appearance": "Appearance",
     "openMenu": "Open menu",
     "closeMenu": "Close menu",

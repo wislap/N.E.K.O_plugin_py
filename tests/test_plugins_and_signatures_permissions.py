@@ -289,6 +289,10 @@ async def test_public_catalog_filters_and_pages_on_the_server(
         "/api/v1/plugins",
         params={"q": "工具", "page_size": 9},
     )
+    author_search = await client.get(
+        "/api/v1/plugins",
+        params={"q": "catalog_query_author", "page_size": 9},
+    )
     literal_wildcard_search = await client.get(
         "/api/v1/plugins",
         params={"q": "%", "page_size": 9},
@@ -307,6 +311,12 @@ async def test_public_catalog_filters_and_pages_on_the_server(
     assert [item["slug"] for item in translated_tag_search.json()["items"]] == [
         "catalog_tagged",
     ]
+    assert {item["slug"] for item in author_search.json()["items"]} == {
+        "catalog_featured",
+        "catalog_popular",
+        "catalog_tagged",
+        "catalog_literal_wildcard",
+    }
     assert [item["slug"] for item in literal_wildcard_search.json()["items"]] == [
         "catalog_literal_wildcard",
     ]

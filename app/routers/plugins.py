@@ -27,7 +27,7 @@ LatestChannel = Literal["stable", "beta"]
 
 @router.get("/plugins", response_model=PaginatedResponse[PublicCatalogPluginList])
 async def list_plugins(
-    q: Optional[str] = Query(None, description="搜索关键词"),
+    q: Optional[str] = Query(None, description="搜索插件名称、描述、标签或作者名"),
     category: Optional[str] = Query(None, description="分类slug"),
     zone: Optional[str] = Query(None, description="分区slug"),
     author: Optional[str] = Query(

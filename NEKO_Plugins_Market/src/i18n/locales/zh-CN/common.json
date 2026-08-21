@@ -23,7 +23,7 @@
     "loginInProgress": "授权登录中"
   },
   "header": {
-    "searchPlaceholder": "搜索插件…",
+    "searchPlaceholder": "搜索插件或作者…",
     "appearance": "外观模式",
     "openMenu": "打开菜单",
     "closeMenu": "关闭菜单",

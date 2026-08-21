@@ -164,6 +164,7 @@ class PluginService:
                 Plugin.name.ilike(search_pattern, escape="\\"),
                 Plugin.description.ilike(search_pattern, escape="\\"),
                 Plugin.short_description.ilike(search_pattern, escape="\\"),
+                Plugin.author_name.ilike(search_pattern, escape="\\"),
                 PluginService._tag_search_filter(db, search_pattern),
             )
             filters.append(search_filter)
