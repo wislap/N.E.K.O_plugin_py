@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardCheck, LayoutDashboard, Package, Store } from "lucide-react";
+import { BarChart3, BookOpen, ClipboardCheck, LayoutDashboard, Package, Store } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 
 import {
@@ -32,6 +32,12 @@ const primaryItems = [
     path: "/developer/submissions",
     label: () => copy("common:developerDashboard.submissionsNavigation"),
     icon: ClipboardCheck,
+    exact: false,
+  },
+  {
+    path: "/developer/analytics",
+    label: () => copy("common:developerDashboard.analyticsNavigation"),
+    icon: BarChart3,
     exact: false,
   },
 ] as const;

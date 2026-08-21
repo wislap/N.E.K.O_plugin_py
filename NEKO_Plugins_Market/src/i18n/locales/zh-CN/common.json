@@ -164,6 +164,22 @@
     "pluginNotifications": "需要关注",
     "pluginNotificationsDescription": "最近3天的新评论和新Issues",
     "newCommentsCount": "{{count}}条新评论",
-    "newIssuesCount": "{{count}}个新Issue"
+    "newIssuesCount": "{{count}}个新Issue",
+    "analyticsNavigation": "数据分析",
+    "analyticsTitle": "数据分析",
+    "analyticsDescription": "查看插件浏览、下载和互动趋势",
+    "period7D": "最近7天",
+    "period30D": "最近30天",
+    "period90D": "最近90天",
+    "trendChartTitle": "趋势图",
+    "noTrendData": "暂无趋势数据，数据正在采集中",
+    "pluginSummaryTitle": "按插件统计（最近30天）",
+    "noPluginData": "暂无数据",
+    "pluginName": "插件名称",
+    "views": "浏览量",
+    "downloads": "下载量",
+    "conversionRate": "转化率",
+    "comments": "评论数",
+    "issues": "Issues"
   }
 }

@@ -11,7 +11,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import utc_now
-from app.models.analytics import PluginViewLog
+from app.models.analytics import PluginDailyStats, PluginViewLog
 from app.models.conversation import ConversationMessage, PluginCommentThread, PluginIssue
 from app.models.plugin import Plugin
 
@@ -209,6 +209,131 @@ class AnalyticsService:
                 )
         
         return notifications
+
+    @staticmethod
+    async def get_trend(
+        db: AsyncSession,
+        *,
+        plugin_id: int | None = None,
+        author_id: int | None = None,
+        days: int = 7,
+    ) -> list[dict]:
+        """Get trend data from aggregated daily stats.
+        
+        Complexity:
+        - Query uses ix_plugin_daily_stats_plugin_date index: O(M * log N)
+          where M = days, N = total daily stats rows
+        - Single aggregation query, no N+1 problem
+        
+        Args:
+            db: Database session
+            plugin_id: Single plugin ID (optional)
+            author_id: Author ID to aggregate all plugins (optional)
+            days: Number of days to look back (7/30/90)
+            
+        Returns:
+            List of daily trend data, ordered by date
+        """
+        from datetime import date, timedelta
+        
+        start_date = date.today() - timedelta(days=days - 1)
+        
+        # Build query
+        query = select(
+            PluginDailyStats.stat_date,
+            func.sum(PluginDailyStats.view_count).label("views"),
+            func.sum(PluginDailyStats.download_count).label("downloads"),
+            func.sum(PluginDailyStats.comment_count).label("comments"),
+            func.sum(PluginDailyStats.issue_count).label("issues"),
+        ).where(
+            PluginDailyStats.stat_date >= start_date
+        ).group_by(
+            PluginDailyStats.stat_date
+        ).order_by(
+            PluginDailyStats.stat_date
+        )
+        
+        # Filter by plugin or author
+        if plugin_id:
+            query = query.where(PluginDailyStats.plugin_id == plugin_id)
+        elif author_id:
+            query = query.join(Plugin).where(Plugin.author_id == author_id)
+        
+        result = await db.execute(query)
+        
+        # Transform to dict list
+        trends = [
+            {
+                "date": row.stat_date.isoformat(),
+                "views": int(row.views or 0),
+                "downloads": int(row.downloads or 0),
+                "comments": int(row.comments or 0),
+                "issues": int(row.issues or 0),
+            }
+            for row in result.all()
+        ]
+        
+        return trends
+
+    @staticmethod
+    async def get_plugin_summary(
+        db: AsyncSession,
+        author_id: int,
+        days: int = 30,
+    ) -> list[dict]:
+        """Get per-plugin summary statistics.
+        
+        Args:
+            db: Database session
+            author_id: Plugin author user ID
+            days: Look back N days
+            
+        Returns:
+            List of plugin summaries with aggregated stats
+        """
+        from datetime import date, timedelta
+        
+        start_date = date.today() - timedelta(days=days - 1)
+        
+        # Aggregate per plugin
+        result = await db.execute(
+            select(
+                Plugin.id,
+                Plugin.name,
+                Plugin.slug,
+                func.sum(PluginDailyStats.view_count).label("views"),
+                func.sum(PluginDailyStats.download_count).label("downloads"),
+                func.sum(PluginDailyStats.comment_count).label("comments"),
+                func.sum(PluginDailyStats.issue_count).label("issues"),
+            )
+            .join(PluginDailyStats, Plugin.id == PluginDailyStats.plugin_id)
+            .where(
+                Plugin.author_id == author_id,
+                PluginDailyStats.stat_date >= start_date,
+            )
+            .group_by(Plugin.id, Plugin.name, Plugin.slug)
+            .order_by(func.sum(PluginDailyStats.view_count).desc())
+        )
+        
+        summaries = [
+            {
+                "plugin_id": row.id,
+                "plugin_name": row.name,
+                "plugin_slug": row.slug,
+                "views": int(row.views or 0),
+                "downloads": int(row.downloads or 0),
+                "comments": int(row.comments or 0),
+                "issues": int(row.issues or 0),
+                "conversion_rate": (
+                    round(row.downloads / row.views * 100, 2)
+                    if row.views and row.views > 0
+                    else 0.0
+                ),
+            }
+            for row in result.all()
+        ]
+        
+        return summaries
 
 
 analytics_service = AnalyticsService()

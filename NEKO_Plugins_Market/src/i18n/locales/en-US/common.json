@@ -164,6 +164,22 @@
     "pluginNotifications": "Needs Attention",
     "pluginNotificationsDescription": "New comments and issues in the last 3 days",
     "newCommentsCount": "{{count}} new comment(s)",
-    "newIssuesCount": "{{count}} new issue(s)"
+    "newIssuesCount": "{{count}} new issue(s)",
+    "analyticsNavigation": "Analytics",
+    "analyticsTitle": "Analytics",
+    "analyticsDescription": "View plugin trends for views, downloads, and interactions",
+    "period7D": "Last 7 days",
+    "period30D": "Last 30 days",
+    "period90D": "Last 90 days",
+    "trendChartTitle": "Trend Chart",
+    "noTrendData": "No trend data yet, data is being collected",
+    "pluginSummaryTitle": "By Plugin (Last 30 days)",
+    "noPluginData": "No data available",
+    "pluginName": "Plugin Name",
+    "views": "Views",
+    "downloads": "Downloads",
+    "conversionRate": "Conversion Rate",
+    "comments": "Comments",
+    "issues": "Issues"
   }
 }
