@@ -154,6 +154,16 @@
     "manageSubmissions": "Manage review submissions",
     "browsePlugins": "Browse plugin market",
     "accountSettings": "Account settings",
-    "retry": "Reload"
+    "retry": "Reload",
+    "weekStats": "Weekly Activity",
+    "weekStatsDescription": "Views, downloads, and interactions in the last 7 days",
+    "weekViews": "Views This Week",
+    "weekDownloads": "Downloads This Week",
+    "weekComments": "Comments This Week",
+    "weekIssues": "Issues This Week",
+    "pluginNotifications": "Needs Attention",
+    "pluginNotificationsDescription": "New comments and issues in the last 3 days",
+    "newCommentsCount": "{{count}} new comment(s)",
+    "newIssuesCount": "{{count}} new issue(s)"
   }
 }

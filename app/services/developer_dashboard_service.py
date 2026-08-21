@@ -8,9 +8,11 @@ from app.schemas.developer_dashboard import (
     DeveloperDashboard,
     DeveloperDashboardMetrics,
     DeveloperDashboardPlugin,
+    PluginNotificationItem,
 )
 from app.schemas.plugin import LatestVersionPublic
 from app.schemas.plugin_submission import ReviewProgressActor
+from app.services.analytics_service import analytics_service
 from app.services.plugin_projection import attach_latest_version
 from app.services.submission_review_service import (
     SubmissionFilters,
@@ -33,6 +35,15 @@ class DeveloperDashboardService:
         open_candidate_limit: int = 100,
     ) -> DeveloperDashboard:
         metrics = await self._metrics(db, author_id=user.id)
+        
+        # Get weekly statistics
+        week_stats = await analytics_service.get_week_stats(db, author_id=user.id)
+        
+        # Get plugin notifications
+        plugin_notifications = await analytics_service.get_plugin_notifications(
+            db, author_id=user.id
+        )
+        
         draft_page = await self.submissions.list_submissions(
             db,
             filters=SubmissionFilters(status=SubmissionStatus.DRAFT),
@@ -72,10 +83,21 @@ class DeveloperDashboardService:
         )[:preview_limit]
 
         return DeveloperDashboard(
-            metrics=metrics,
+            metrics=DeveloperDashboardMetrics(
+                published_plugins=metrics["published_plugins"],
+                total_downloads=metrics["total_downloads"],
+                total_likes=metrics["total_likes"],
+                total_views=metrics["total_views"],
+                week_views=week_stats["week_views"],
+                week_comments=week_stats["week_comments"],
+                week_issues=week_stats["week_issues"],
+            ),
             action_total=draft_page.total + len(author_actions),
             action_total_capped=open_overflow,
             actions=actions,
+            plugin_notifications=[
+                PluginNotificationItem(**item) for item in plugin_notifications
+            ],
         )
 
     @staticmethod
@@ -83,24 +105,26 @@ class DeveloperDashboardService:
         db: AsyncSession,
         *,
         author_id: int,
-    ) -> DeveloperDashboardMetrics:
+    ) -> dict:
         row = (
             await db.execute(
                 select(
                     func.count(Plugin.id),
                     func.coalesce(func.sum(Plugin.download_count), 0),
                     func.coalesce(func.sum(Plugin.likes), 0),
+                    func.coalesce(func.sum(Plugin.view_count), 0),
                 ).where(
                     Plugin.author_id == author_id,
                     Plugin.status == PluginStatus.APPROVED,
                 )
             )
         ).one()
-        return DeveloperDashboardMetrics(
-            published_plugins=int(row[0] or 0),
-            total_downloads=int(row[1] or 0),
-            total_likes=int(row[2] or 0),
-        )
+        return {
+            "published_plugins": int(row[0] or 0),
+            "total_downloads": int(row[1] or 0),
+            "total_likes": int(row[2] or 0),
+            "total_views": int(row[3] or 0),
+        }
 
     @staticmethod
     async def list_plugins(

@@ -6,6 +6,7 @@ from app.models.version import Version
 from app.models.plugin_category import PluginCategory
 from app.models.plugin_signature import PluginSignature, ServerKeyPair
 from app.models.zone import Zone
+from app.models.analytics import PluginViewLog
 from app.models.plugin_rating import PluginRating, RatingGrade
 from app.models.permission import Permission, PermissionGroup, PermissionAuditLog
 from app.models.jwt_key import JWTKeyRecord

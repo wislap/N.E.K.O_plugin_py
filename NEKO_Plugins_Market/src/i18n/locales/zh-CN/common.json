@@ -154,6 +154,16 @@
     "manageSubmissions": "管理审核申请",
     "browsePlugins": "浏览插件市场",
     "accountSettings": "账号设置",
-    "retry": "重新加载"
+    "retry": "重新加载",
+    "weekStats": "本周动态",
+    "weekStatsDescription": "最近7天的浏览、下载和互动数据",
+    "weekViews": "本周浏览",
+    "weekDownloads": "本周下载",
+    "weekComments": "本周评论",
+    "weekIssues": "本周Issues",
+    "pluginNotifications": "需要关注",
+    "pluginNotificationsDescription": "最近3天的新评论和新Issues",
+    "newCommentsCount": "{{count}}条新评论",
+    "newIssuesCount": "{{count}}个新Issue"
   }
 }

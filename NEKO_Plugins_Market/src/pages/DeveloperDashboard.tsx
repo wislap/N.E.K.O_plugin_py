@@ -4,6 +4,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Eye,
+  MessageSquare,
   Package,
   Plus,
   RefreshCw,
@@ -179,6 +181,86 @@ export function DeveloperDashboard() {
           </article>
         ))}
       </div>
+
+      {/* 本周统计 */}
+      <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
+        <h2 className="font-semibold">{copy("common:developerDashboard.weekStats")}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {copy("common:developerDashboard.weekStatsDescription")}
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          {[
+            {
+              label: copy("common:developerDashboard.weekViews"),
+              value: formatNumber(data.metrics.week_views),
+              icon: Eye,
+              tone: "text-blue-500",
+            },
+            {
+              label: copy("common:developerDashboard.weekDownloads"),
+              value: formatNumber(data.metrics.total_downloads),
+              icon: Download,
+              tone: "text-green-500",
+            },
+            {
+              label: copy("common:developerDashboard.weekComments"),
+              value: formatNumber(data.metrics.week_comments),
+              icon: MessageSquare,
+              tone: "text-purple-500",
+            },
+          ].map((stat) => (
+            <div key={stat.label} className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-3">
+              <stat.icon className={`h-5 w-5 ${stat.tone}`} />
+              <div className="min-w-0">
+                <div className="text-sm text-muted-foreground">{stat.label}</div>
+                <div className="text-lg font-semibold tabular-nums">{stat.value}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 插件通知 */}
+      {data.plugin_notifications && data.plugin_notifications.length > 0 && (
+        <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
+          <h2 className="font-semibold">{copy("common:developerDashboard.pluginNotifications")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {copy("common:developerDashboard.pluginNotificationsDescription")}
+          </p>
+          <div className="mt-4 divide-y divide-border rounded-lg border border-border">
+            {data.plugin_notifications.map((notification) => (
+              <Link
+                key={notification.plugin_id}
+                to={`/plugins/${notification.plugin_slug}`}
+                className="flex items-center justify-between p-4 transition-colors hover:bg-muted/50"
+              >
+                <div className="min-w-0">
+                  <div className="font-medium">{notification.plugin_name}</div>
+                  <div className="mt-1 flex gap-3 text-sm text-muted-foreground">
+                    {notification.new_comments > 0 && (
+                      <span>
+                        {copy("common:developerDashboard.newCommentsCount", {
+                          count: notification.new_comments,
+                        })}
+                      </span>
+                    )}
+                    {notification.new_issues > 0 && (
+                      <span>
+                        {copy("common:developerDashboard.newIssuesCount", {
+                          count: notification.new_issues,
+                        })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <Badge variant="secondary">
+                  {notification.new_comments + notification.new_issues}
+                </Badge>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">

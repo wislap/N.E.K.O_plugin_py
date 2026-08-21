@@ -1,5 +1,5 @@
 from app.i18n import tr
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Literal, Optional, List
 
@@ -18,6 +18,7 @@ from app.services.plugin_projection import (
 )
 from app.services.plugin_service import PluginService
 from app.services.public_author_projection_service import attach_public_authors
+from app.services.analytics_service import analytics_service
 from app.services.repository_readme_service import repository_readme_service
 from app.models.plugin import PluginStatus
 
@@ -160,6 +161,7 @@ async def get_my_plugins(
 async def get_plugin_by_slug(
     slug: str,
     channel: LatestChannel = Query("stable", description="latest_version channel"),
+    background_tasks: BackgroundTasks = BackgroundTasks(),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
@@ -172,6 +174,14 @@ async def get_plugin_by_slug(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
+    
+    # Record view in background (non-blocking)
+    background_tasks.add_task(
+        analytics_service.record_view,
+        db=db,
+        plugin_id=plugin.id,
+    )
+    
     await attach_latest_version_single(db, plugin, channel=channel)
     await attach_public_authors(db, [plugin])
     await PluginService.attach_liked_by_current_user(
@@ -184,6 +194,7 @@ async def get_plugin_by_slug(
 async def get_plugin(
     plugin_id: int,
     channel: LatestChannel = Query("stable", description="latest_version channel"),
+    background_tasks: BackgroundTasks = BackgroundTasks(),
     db: AsyncSession = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
@@ -196,6 +207,14 @@ async def get_plugin(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=tr('api.auto.reviews.thePluginDoesNotExistOrHasNot3')
         )
+    
+    # Record view in background (non-blocking)
+    background_tasks.add_task(
+        analytics_service.record_view,
+        db=db,
+        plugin_id=plugin.id,
+    )
+    
     await attach_latest_version_single(db, plugin, channel=channel)
     await attach_public_authors(db, [plugin])
     await PluginService.attach_liked_by_current_user(

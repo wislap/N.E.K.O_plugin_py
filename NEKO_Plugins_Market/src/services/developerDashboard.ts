@@ -6,6 +6,18 @@ export interface DeveloperDashboardMetrics {
   published_plugins: number;
   total_downloads: number;
   total_likes: number;
+  total_views: number;
+  week_views: number;
+  week_comments: number;
+  week_issues: number;
+}
+
+export interface PluginNotificationItem {
+  plugin_id: number;
+  plugin_name: string;
+  plugin_slug: string;
+  new_comments: number;
+  new_issues: number;
 }
 
 export interface DeveloperDashboardPlugin {
@@ -26,6 +38,7 @@ export interface DeveloperDashboardData {
   action_total: number;
   action_total_capped: boolean;
   actions: PluginSubmission[];
+  plugin_notifications: PluginNotificationItem[];
 }
 
 export const developerDashboardApi = {

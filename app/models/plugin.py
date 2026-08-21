@@ -65,6 +65,7 @@ class Plugin(Base):
     user_installs = relationship("UserPluginInstall", back_populates="plugin", cascade="all, delete-orphan")
     user_likes = relationship("PluginLike", back_populates="plugin", cascade="all, delete-orphan")
     issues = relationship("PluginIssue", back_populates="plugin", cascade="all, delete-orphan")
+    view_logs = relationship("PluginViewLog", back_populates="plugin", cascade="all, delete-orphan")
     
     def __repr__(self):
         return f"<Plugin(id={self.id}, name='{self.name}', status='{self.status}')>"
